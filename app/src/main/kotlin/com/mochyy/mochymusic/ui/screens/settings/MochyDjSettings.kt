@@ -73,7 +73,7 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Context Intelligence 1.4 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Intelligence Extended 1.6 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -133,6 +133,7 @@ internal fun MochyDjSettings() {
             }
             Text("Las categorías activadas se alternan en un intervalo común; no se inventan datos si falta información.", style = MaterialTheme.typography.bodySmall)
         }
+        FmBulletinSettings()
         DjSwitch("Cultura musical general", facts) { facts = it; prefs.edit().putBoolean("fmFacts", it).apply() }
         if (facts) {
             Text("Intervalo de cultura musical: $factsInterval min de reproducción")

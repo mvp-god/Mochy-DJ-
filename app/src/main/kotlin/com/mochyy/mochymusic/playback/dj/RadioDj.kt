@@ -19,6 +19,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
     private val hours = HourSchedule()
     private val facts = HourSchedule()
     private val intelligence = FmIntelligence()
+    private val bulletins = FmBulletinCoordinator(app, prefs, scope)
     private val contextSchedule = HourSchedule()
     private val contextEngine = FmContextEngine()
     private val contextLoader = FmContextLoader(app, database, scope)
@@ -68,6 +69,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
             contextEnabled, prefs.getInt("fmContextInterval", 15), false)
         if (!contextEnabled || OfflineMode.isOn) contextLoader.clear()
         if (!contextEnabled) contextEngine.reset()
+        bulletins.tick(now, System.currentTimeMillis(), playing && blocked == null, enabled)
         if (!enabled) {
             intelligence.resetGreeting()
             if (currentKey != null) { generation++; currentKey = null; gate.reset() }
@@ -101,9 +103,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
         val greetingDue = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
         // Do not delay established song/hour announcements or combine several long interventions.
         val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
-        val contextFact = if (contextPending && !songDue && !hourDue && !factDue && !greetingDue && metadata != null)
+        val traditionalDue = songDue || hourDue || factDue || greetingDue
+        val external = if (!traditionalDue) bulletins.select(now, System.currentTimeMillis()) else null
+        val contextFact = if (external == null && contextPending && !traditionalDue && metadata != null)
             contextEngine.select(contextLoader.snapshot(metadata), enabledKinds) else null
-        if (!songDue && !hourDue && !factDue && !greetingDue && contextFact == null) {
+        if (!traditionalDue && contextFact == null && external == null) {
             updateStatus(if (gate.wasAnnounced()) "Canción anunciada · esperando siguiente evento" else "Esperando siguiente evento")
             return
         }
@@ -117,11 +121,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
         val songText = if (songDue) (if (phrasesEnabled) cycle.message(index,title,artist,null) else detail) else null
         val greeting = if (greetingDue) intelligence.greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) else null
         val fact = if (factDue) intelligence.fact() else null
-        val message = listOfNotNull(greeting, hourText, fact, songText, contextFact?.text).joinToString(" ")
-        val provider = if (contextFact != null && OfflineMode.isOn) "android" else DjVoice.provider(app)
+        val message = listOfNotNull(greeting, hourText, fact, songText, contextFact?.text, external?.text).joinToString(" ")
+        val provider = if (external != null || (contextFact != null && OfflineMode.isOn)) "android" else DjVoice.provider(app)
         val currentGeneration = generation
         target = player
-        updateStatus(if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
+        updateStatus(if (external != null) "Preparando boletín · ${external.source}" else if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         active = scope.launch {
             val clips = mutableListOf<File>()
             var started = false
@@ -147,6 +151,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                 if (hourDue && !hours.pending(SystemClock.elapsedRealtime())) return@launch
                 if (factDue && !facts.pending(SystemClock.elapsedRealtime())) return@launch
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
+                if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
                 for (clip in clips) {
                     DjVoice.play(app, clip, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
@@ -155,6 +160,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                         if (hourDue && !started && !hours.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale hour")
                         if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
                         if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true) || (OfflineMode.isOn && provider != "android"))) throw CancellationException("Stale or disabled context")
+                        if (external != null && !started && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) throw CancellationException("Stale bulletin")
                         if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                     }, onStart = {
                         if (!started) {
@@ -167,12 +173,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                             if (factDue) { facts.consumed(); intelligence.consumeFact() }
                             if (greetingDue) intelligence.consumeGreeting()
                             if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact) }
+                            if (external != null) bulletins.consume(external)
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
                     })
                 }
                 ramp(1f, DjVoice.release(app))
-                updateStatus(if (contextFact != null) "Contexto musical anunciado · ${contextFact.source}" else if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
+                updateStatus(if (external != null) "Boletín anunciado · ${external.source}" else if (contextFact != null) "Contexto musical anunciado · ${contextFact.source}" else if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
                 prefs.edit().putString("lastStatus", "Última locución reproducida").apply()
             } catch (e: TimeoutCancellationException) {
                 if (generation == currentGeneration && !started) {
@@ -181,6 +188,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                     if (factDue) facts.failed(SystemClock.elapsedRealtime())
                     if (greetingDue) intelligence.failGreeting(SystemClock.elapsedRealtime())
                     if (contextFact != null) contextSchedule.failed(SystemClock.elapsedRealtime())
+                    if (external != null) bulletins.failed(external, SystemClock.elapsedRealtime())
                     updateStatus("Tiempo de espera de locución agotado")
                 }
             } catch (e: CancellationException) { throw e }
@@ -191,6 +199,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                     if (factDue) facts.failed(SystemClock.elapsedRealtime())
                     if (greetingDue) intelligence.failGreeting(SystemClock.elapsedRealtime())
                     if (contextFact != null) contextSchedule.failed(SystemClock.elapsedRealtime())
+                    if (external != null) bulletins.failed(external, SystemClock.elapsedRealtime())
                 }
                 updateStatus("Error de locución: " + e.javaClass.simpleName)
             } finally {
@@ -217,5 +226,5 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
         active?.cancel()
         if (musicMultiplier != 1f) volume(1f)
     }
-    fun close() { contextLoader.clear(); contextEngine.reset(); cancel(); scope.cancel() }
+    fun close() { bulletins.close(); contextLoader.clear(); contextEngine.reset(); cancel(); scope.cancel() }
 }
