@@ -40,6 +40,9 @@ internal fun MochyDjSettings() {
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var fish by remember { mutableStateOf(DjVoice.provider(context) == "fish") }
     var time by remember { mutableStateOf(prefs.getBoolean("time", false)) }
+    var greeting by remember { mutableStateOf(prefs.getBoolean("fmGreeting", false)) }
+    var facts by remember { mutableStateOf(prefs.getBoolean("fmFacts", false)) }
+    var factsInterval by remember { mutableStateOf(prefs.getInt("fmFactsInterval", 30)) }
     var songs by remember { mutableStateOf(prefs.getBoolean("announceSongs", true)) }
     var hourInterval by remember { mutableStateOf(DjVoice.hourInterval(context)) }
     var clockAligned by remember { mutableStateOf(prefs.getBoolean("clockAligned", true)) }
@@ -86,7 +89,7 @@ internal fun MochyDjSettings() {
         }
         Text("Conserva las recomendaciones y sustituye videos solo por equivalencias verificadas de título, artista y duración. No altera la canción actual ni las añadidas a mano.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
-        Text("Locutor FM Pro", style = MaterialTheme.typography.titleLarge)
+        Text("Locutor FM Intelligence · experimental", style = MaterialTheme.typography.titleLarge)
         DjSwitch("Activar locutor", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }
         DjSwitch("Anunciar cada canción", songs) { songs = it; prefs.edit().putBoolean("announceSongs", it).apply() }
         DjSwitch("Anunciar hora de forma independiente", time) { time = it; prefs.edit().putBoolean("time", it).apply() }
@@ -105,6 +108,20 @@ internal fun MochyDjSettings() {
             }
             Text(if (clockAligned) "Interviene a las horas exactas, incluso a mitad de canción."
                 else "Cuenta solo el tiempo que la música está reproduciéndose.", style = MaterialTheme.typography.bodySmall)
+        }
+        DjSwitch("Saludo según la hora del día", greeting) { greeting = it; prefs.edit().putBoolean("fmGreeting", it).apply() }
+        DjSwitch("Cultura musical", facts) { facts = it; prefs.edit().putBoolean("fmFacts", it).apply() }
+        if (facts) {
+            Text("Intervalo de cultura musical: $factsInterval min de reproducción")
+            for (minutes in listOf(15, 30, 60)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = factsInterval == minutes, onClick = {
+                        factsInterval = minutes; prefs.edit().putInt("fmFactsInterval", minutes).apply()
+                    })
+                    Text("$minutes minutos")
+                }
+            }
+            Text("Datos musicales generales, sin conexión ni modelo generativo.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
         DjSwitch("Fish Audio (voz por Internet)", fish) {

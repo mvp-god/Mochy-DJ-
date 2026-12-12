@@ -14,6 +14,8 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val gate = DjAnnouncementGate()
     private val hours = HourSchedule()
+    private val facts = HourSchedule()
+    private val intelligence = FmIntelligence()
     private var currentKey: String? = null
     private var active: Job? = null
     private var target: ExoPlayer? = null
@@ -53,7 +55,10 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
         val hourDue = hours.tick(now, System.currentTimeMillis(), playing,
             enabled && prefs.getBoolean("time", false), DjVoice.hourInterval(app),
             prefs.getBoolean("clockAligned", true))
+        val factDue = facts.tick(now, System.currentTimeMillis(), playing,
+            enabled && prefs.getBoolean("fmFacts", false), prefs.getInt("fmFactsInterval", 30), false)
         if (!enabled) {
+            intelligence.resetGreeting()
             if (currentKey != null) { generation++; currentKey = null; gate.reset() }
             cancel()
             updateStatus("Locutor desactivado")
@@ -74,7 +79,8 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
         val songDue = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
             gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
-        if (!songDue && !hourDue) {
+        val greetingDue = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
+        if (!songDue && !hourDue && !factDue && !greetingDue) {
             updateStatus(if (gate.wasAnnounced()) "Canción anunciada · esperando siguiente evento" else "Esperando siguiente evento")
             return
         }
@@ -86,7 +92,9 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
         val prefix = phrases[index].trimEnd(':', '.', '…') + "."
         val detail = "Suena " + title + if (artist.isBlank()) "." else ", de " + artist + "."
         val songText = if (songDue) (if (phrasesEnabled) cycle.message(index,title,artist,null) else detail) else null
-        val message = listOfNotNull(hourText, songText).joinToString(" ")
+        val greeting = if (greetingDue) intelligence.greeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) else null
+        val fact = if (factDue) intelligence.fact() else null
+        val message = listOfNotNull(greeting, hourText, fact, songText).joinToString(" ")
         val provider = DjVoice.provider(app)
         val currentGeneration = generation
         target = player
@@ -96,7 +104,7 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
             var started = false
             try {
                 if (provider == "android") clips += DjVoice.local(app, message)
-                else if (!hourDue && songDue && phrasesEnabled && prefs.getBoolean("fishCache", false)) {
+                else if (!hourDue && !factDue && !greetingDue && songDue && phrasesEnabled && prefs.getBoolean("fishCache", false)) {
                     try {
                         clips += DjVoice.cloud(app, provider, prefix, cache = true)
                         clips += DjVoice.local(app, detail)
@@ -114,12 +122,15 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
                 if (!valid()) return@launch
                 // A stale time announcement is never played after a slow response.
                 if (hourDue && !hours.pending(SystemClock.elapsedRealtime())) return@launch
+                if (factDue && !facts.pending(SystemClock.elapsedRealtime())) return@launch
                 for (clip in clips) {
                     DjVoice.play(app, clip, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
                         if (!started) ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
                         if (!valid()) throw CancellationException("Track changed")
                         if (hourDue && !started && !hours.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale hour")
+                        if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
+                        if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                     }, onStart = {
                         if (!started) {
                             started = true
@@ -128,17 +139,21 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
                                 if (phrasesEnabled) prefs.edit().putString("used", next.joinToString(",")).putInt("last", index).apply()
                             }
                             if (hourDue) { hours.consumed(); hourPhrase++ }
+                            if (factDue) { facts.consumed(); intelligence.consumeFact() }
+                            if (greetingDue) intelligence.consumeGreeting()
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
                     })
                 }
                 ramp(1f, DjVoice.release(app))
-                updateStatus(if (hourDue && !songDue) "Hora anunciada" else "Canción anunciada")
+                updateStatus(if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
                 prefs.edit().putString("lastStatus", "Última locución reproducida").apply()
             } catch (e: TimeoutCancellationException) {
                 if (generation == currentGeneration && !started) {
                     if (songDue) gate.failed(SystemClock.elapsedRealtime())
                     if (hourDue) hours.failed(SystemClock.elapsedRealtime())
+                    if (factDue) facts.failed(SystemClock.elapsedRealtime())
+                    if (greetingDue) intelligence.failGreeting(SystemClock.elapsedRealtime())
                     updateStatus("Tiempo de espera de locución agotado")
                 }
             } catch (e: CancellationException) { throw e }
@@ -146,6 +161,8 @@ internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
                 if (generation == currentGeneration && !started) {
                     if (songDue) gate.failed(SystemClock.elapsedRealtime())
                     if (hourDue) hours.failed(SystemClock.elapsedRealtime())
+                    if (factDue) facts.failed(SystemClock.elapsedRealtime())
+                    if (greetingDue) intelligence.failGreeting(SystemClock.elapsedRealtime())
                 }
                 updateStatus("Error de locución: " + e.javaClass.simpleName)
             } finally {
