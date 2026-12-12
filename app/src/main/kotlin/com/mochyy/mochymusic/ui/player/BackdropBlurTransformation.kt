@@ -24,7 +24,7 @@ class BackdropBlurTransformation(private val radiusPx: Int) : Transformation() {
         if (radiusPx <= 0) return input
         val width = input.width
         val height = input.height
-        if (width <= 1 || height <= 1) return input
+        if (width <= 1 && height <= 1) return input
 
         val pixels = IntArray(width * height)
         input.getPixels(pixels, 0, width, 0, 0, width, height)
@@ -38,7 +38,7 @@ class BackdropBlurTransformation(private val radiusPx: Int) : Transformation() {
 
 // three sliding-window box passes give a gaussian blur in o(w*h) regardless of radius, reusing one line buffer
 internal fun boxBlurPixels(pixels: IntArray, width: Int, height: Int, radius: Int) {
-    if (radius <= 0 || width <= 1 || height <= 1) return
+    if (radius <= 0 || width <= 0 || height <= 0 || (width == 1 && height == 1)) return
     val r = radius.coerceAtMost(max(width, height) - 1)
     val scratch = IntArray(max(width, height))
     repeat(3) {

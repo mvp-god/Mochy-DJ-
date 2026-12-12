@@ -527,7 +527,9 @@ class SkinParserTest {
         assertEquals(setOf(SkinFlag.HasNext, SkinFlag.HasPrev, SkinFlag.RepeatOne, SkinFlag.Lossless), player.flags)
 
         val queue = player.blocks[1] as SkinBlock.QueueList
-        assertEquals(20, queue.limit)
+        assertEquals(99, queue.limit) // The current parser supports up to 200 entries.
+        val capped = skin(text.replace("\"limit\": 99", "\"limit\": 999"))!!.player!!
+        assertEquals(200, (capped.blocks[1] as SkinBlock.QueueList).limit)
         assertEquals(72.dp, queue.coverSize)
         assertTrue(queue.times)
         assertTrue(queue.numbers)

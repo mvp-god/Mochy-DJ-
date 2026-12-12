@@ -284,7 +284,7 @@ class ModuleSecurityTest {
         val blocked = listOf(
             "youtube_login", "youtube_sync", "backup", "proxy_settings", "cipher_settings",
             "account_import", "import_sync", "discord", "scrobble_service/lastfm",
-            "experimental_settings", "playback_diagnostics", "dev_playground",
+            "experimental_settings", "playback_diagnostics", "dev_playground", "mochy_dj_settings",
             "../backup", "album/foo?bar=1", "javascript:alert(1)", "http://evil.example",
             "top_playlist/99999", "auto_playlist/evil", "unknown_secret_route",
         )
@@ -293,6 +293,7 @@ class ModuleSecurityTest {
         }
 
         assertTrue(SafeModuleRoutes.isSensitiveRoute("youtube_login"))
+        assertTrue(SafeModuleRoutes.isSensitiveRoute("mochy_dj_settings"))
         assertTrue(SafeModuleRoutes.isSensitiveRoute("backup"))
         assertTrue(SafeModuleRoutes.isSensitiveRoute("proxy_settings"))
         assertTrue(SafeModuleRoutes.isSensitiveRoute("modules"))

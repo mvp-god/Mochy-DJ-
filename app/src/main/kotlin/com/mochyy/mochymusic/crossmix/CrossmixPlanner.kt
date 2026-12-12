@@ -120,7 +120,7 @@ object CrossmixPlanner {
         val windowStart = (outgoing.durationMs - MaxLeadMs).coerceAtLeast(0L)
 
         // nothing to plan around: a plain fade, or with always mix on, a real blend counted in seconds
-        fun noPlan() = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out) else smoothFade(outgoing, incoming, naturalEnd)
+        fun noPlan() = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings) else smoothFade(outgoing, incoming, naturalEnd)
         if (out == null || !out.isBeatReliable) return noPlan()
         val outGrid = out.localGrid((naturalEnd - 12_000L).coerceAtLeast(0L)) ?: return noPlan()
 
@@ -162,12 +162,12 @@ object CrossmixPlanner {
             // overlapping styles lock the beat when tempos allow, hand-over styles only need the next downbeat on the outgoing one's
             val locked = tempo != null && (style.needsBeatMatch || !style.entersAtEnd)
             for (length in style.lengths) {
-                // overlaps stay short: long ones only for two calm songs that lock together, or when the listener asked for long
-                if (!style.entersAtEnd && !overlapFits(length, length * outGrid.periodMs, tempo != null, calmMatch, settings)) continue
                 val swap = style.swapAt(length)
                 for (exit in exits) {
                     // the hand-over sits on one of this song's bars, counted on the beats fitted around it, and the whole move fits in its last 30 s
                     val period = exit.grid.periodMs
+                    // Use the actual exit grid, not a different grid estimated near the end.
+                    if (!style.entersAtEnd && !overlapFits(length, length * period, tempo != null, calmMatch, settings)) continue
                     val start = (exit.swapMs - swap * period).toLong()
                     val end = (start + length * period).toLong()
                     if (start < windowStart || end > naturalEnd - 150L) continue
@@ -175,6 +175,9 @@ object CrossmixPlanner {
                     val landing = pickLanding(style, out, inc, exit.swapMs, swap, period, tempo, locked, outVoice, inVoice, latestLanding) ?: continue
                     val match = if (locked) beatMatch(inc!!, landing.timeMs, tempo!!, period, maxSpeedUp) else null
                     if (style.needsBeatMatch && match == null) continue
+                    // Tempo compatibility does not guarantee a local beat lock. Recheck the
+                    // duration against the actual match, so unmatched blends stay short.
+                    if (!style.entersAtEnd && !overlapFits(length, length * period, match != null, calmMatch && match != null, settings)) continue
                     val inBeat = match?.inBeatMs ?: period
                     // heard from the start of a blend, or from the hand-over for a drop; up to a bar of silent run-up before that, so the beat is locked before anyone hears it
                     val heardFrom = if (style.entersAtEnd) length.toFloat() else 0f
@@ -601,11 +604,15 @@ object CrossmixPlanner {
         incoming: CrossmixTrackInput,
         naturalEnd: Long,
         out: TrackAnalysis?,
+        settings: CrossmixSettings,
     ): CrossmixPlan {
         val style = CrossmixStyle.FilterSweep
         val beats = 16
-        // the song's own count when it has one, even a shaky one, so the sweep moves with it; else 10 s over the 16
-        val beatMs = out?.bpm?.takeIf { it in 70f..180f }?.let { 60_000.0 / it } ?: (ForcedBlendMs / beats)
+        // This is an unlocked sweep, not a beat-matched transition. Respect the
+        // requested duration cap even if the estimated BPM would make 16 beats too long.
+        val capMs = max(AlwaysMixMinOverlapMs, MaxUnmatchedOverlapMs * settings.length.scale)
+        val preferredMs = out?.bpm?.takeIf { it in 70f..180f }?.let { 60_000.0 / it * beats } ?: ForcedBlendMs
+        val beatMs = preferredMs.coerceIn(AlwaysMixMinOverlapMs, capMs) / beats
         val lengthMs = (beatMs * beats).toLong()
         val lines = parseLines(outgoing.lyrics)
         val latestStart = (naturalEnd - lengthMs).coerceAtLeast(0L)

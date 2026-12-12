@@ -210,7 +210,8 @@ internal object SafeModuleRoutes {
 
     // screens where module backgrounds and overlays must never appear
     private val SensitivePrefixes = setOf(
-        "login", "youtube_sync", "backup", "proxy_settings", "cipher_settings",
+        "login", "youtube_login", "youtube_sync", "backup", "proxy_settings", "cipher_settings",
+        "mochy_dj_settings",
         "account_import", "import_sync", "import_providers", "import_tunemymusic", "import_progress",
         "integrations_settings", "discord", "scrobble_service", "setup", "dev_playground", "experimental_settings",
         "playback_diagnostics", "modules", "module", "module_browser",

@@ -168,9 +168,14 @@ class AgslTranspilerTest {
         val neighborR = (impulse[7 * w + 8] ushr 16) and 0xFF
         val symR = (impulse[7 * w + 6] ushr 16) and 0xFF
         val cornerR = (impulse[0] ushr 16) and 0xFF
-        assertTrue("center ($centerR) > neighbor ($neighborR)", centerR > neighborR)
+        // Quantized 8-bit box passes can produce equal adjacent values.
+        // A plateau is valid, but the impulse must still spread and fall off.
+        assertTrue("center ($centerR) >= neighbor ($neighborR)", centerR >= neighborR)
         assertTrue("neighbor ($neighborR) > corner ($cornerR)", neighborR > cornerR)
         assertEquals("horizontal symmetry", neighborR, symR)
+        assertEquals("vertical symmetry", neighborR, (impulse[8 * w + 7] ushr 16) and 0xFF)
+        assertEquals("diagonal symmetry", (impulse[8 * w + 8] ushr 16) and 0xFF,
+            (impulse[6 * w + 6] ushr 16) and 0xFF)
 
         // 3. degenerate sizes and huge radius never crash
         val tiny = intArrayOf(0xFF112233.toInt())
@@ -180,5 +185,8 @@ class AgslTranspilerTest {
         val strip = IntArray(4) { if (it == 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() }
         boxBlurPixels(strip, 4, 1, radius = 50)
         assertTrue(((strip[1] ushr 16) and 0xFF) > 0)
+        val column = IntArray(4) { if (it == 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() }
+        boxBlurPixels(column, 1, 4, radius = 50)
+        org.junit.Assert.assertArrayEquals(strip, column)
     }
 }

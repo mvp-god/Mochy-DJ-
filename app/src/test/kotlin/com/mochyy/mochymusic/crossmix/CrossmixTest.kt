@@ -318,6 +318,7 @@ class CrossmixTest {
         assertTrue(plan.style.label, plan.style.blendsBoth)
         assertTrue(plan.outStartMs >= 240_000L - CrossmixPlanner.MaxLeadMs)
         assertTrue(plan.outMediaAt(plan.lengthBeats.toFloat()) <= 240_000.0)
+        assertTrue("unmatched fallback duration", plan.lengthBeats * plan.outBeatMs in 6_000.0..8_500.0)
     }
 
     @Test
