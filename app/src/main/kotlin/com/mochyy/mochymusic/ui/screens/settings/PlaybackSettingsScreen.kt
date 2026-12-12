@@ -50,9 +50,11 @@ fun PlaybackSettingsScreen(navController: NavController) {
         SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
         SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
-        if (query.isBlank() || listOf("locutor", "radio", "dj", "soundalike", "fish").any { it.contains(query.trim(), ignoreCase = true) }) {
-            MochyDjSettings()
-        }
+        SettingsSection("Mochy DJ", listOf(
+            linkItem(key = "Locutor FM y Radio", title = "Locutor FM y Radio",
+                icon = painterResource(R.drawable.queue_music),
+                onClick = { navController.navigate(MochyDjSettingsRoute) })
+        ).matching(query))
         Spacer(Modifier.height(140.dp))
     }
 }

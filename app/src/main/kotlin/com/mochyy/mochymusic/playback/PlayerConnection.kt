@@ -336,6 +336,7 @@ class PlayerConnection(
     val queueTitle = MutableStateFlow<String?>(null)
     val queueMoodChips get() = service.queueMoodChips
     val queueMoodLoading get() = service.queueMoodLoading
+    val localQueueMood get() = service.localQueueMood
     val queueWindows = MutableStateFlow<List<Timeline.Window>>(emptyList())
     val currentMediaItemIndex = MutableStateFlow(-1)
     val currentWindowIndex = MutableStateFlow(-1)
@@ -655,6 +656,7 @@ class PlayerConnection(
     fun setInfiniteQueueEnabled(enabled: Boolean) = service.setInfiniteQueueEnabled(enabled)
 
     fun refreshQueueMoods() = service.refreshQueueMoods()
+    fun selectLocalQueueMood(mode: com.mochyy.mochymusic.playback.queues.LocalQueueMood) = service.selectLocalQueueMood(mode)
 
     fun selectQueueMood(chip: com.mochyy.mochymusic.module.catalog.QueueChip) = service.selectQueueMood(chip)
 

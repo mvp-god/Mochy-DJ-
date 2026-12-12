@@ -14,12 +14,28 @@ import com.mochyy.mochymusic.playback.queues.AdaptiveRadio
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
+const val MochyDjSettingsRoute = "mochy_dj_settings"
+
+@Composable
+fun MochyDjSettingsScreen(navController: androidx.navigation.NavController) {
+    com.mochyy.mochymusic.ui.component.SubSettingsScaffold(
+        title = "Locutor FM y Radio",
+        onBack = { navController.navigateUp() }
+    ) {
+        MochyDjSettings()
+        Spacer(Modifier.height(140.dp))
+    }
+}
+
 @Composable
 internal fun MochyDjSettings() {
     val context = LocalContext.current
     val prefs = remember(context) { DjVoice.prefs(context) }
     val radio = remember(context) { AdaptiveRadio.prefs(context) }
     val scope = rememberCoroutineScope()
+    val supported by com.mochyy.mochymusic.backend.CatalogBackend.queueMoodsSupported.collectAsState()
+    val nativeEnabled by com.mochyy.mochymusic.backend.CatalogBackend.queueMoodsEnabled.collectAsState()
+    val catalogName by com.mochyy.mochymusic.backend.CatalogBackend.activeProviderName.collectAsState()
     var fallback by remember { mutableStateOf(AdaptiveRadio.enabled(context)) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var fish by remember { mutableStateOf(DjVoice.provider(context) == "fish") }
@@ -43,12 +59,20 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · Adaptive Radio", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · Adaptive Radio 1.1", style = MaterialTheme.typography.titleLarge)
+        Text("Catálogo: " + (catalogName ?: "No configurado"))
+        if (supported) {
+            DjSwitch("Categorías nativas de la cola", nativeEnabled) {
+                com.mochyy.mochymusic.backend.CatalogBackend.setQueueMoodsEnabled(it)
+            }
+        } else {
+            Text("Este catálogo no anuncia categorías nativas. En la cola se ofrecen filtros locales cuando hay un catálogo conectado.", style = MaterialTheme.typography.bodySmall)
+        }
         Text("Mochy Music de realidkroo · https://github.com/realidkroo/mochy-music", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Soundalike (respaldo experimental)", fallback) {
             fallback = it; radio.edit().putBoolean("soundalike", it).apply()
         }
-        Text("Solo al agotarse las fuentes de la cola. Envía título y artista al proveedor externo; no envía tu cuenta. Las categorías siguen siendo del catálogo.", style = MaterialTheme.typography.bodySmall)
+        Text("Solo al agotarse las fuentes de la cola. Envía título y artista al proveedor externo; no envía tu cuenta. Los filtros nativos proceden del catálogo; los filtros locales usan radio e historial del dispositivo.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         Text("Locutor FM", style = MaterialTheme.typography.titleLarge)
         DjSwitch("Activar locutor", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }

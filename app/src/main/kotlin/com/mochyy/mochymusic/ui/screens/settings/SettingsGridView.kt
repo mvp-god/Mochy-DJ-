@@ -193,6 +193,17 @@ internal fun SettingsGridContent(
             )
         }
 
+        Spacer(Modifier.height(SettingsGridGap))
+        SettingsGridCard(
+            title = "Locutor FM y Radio · DJ",
+            iconRes = R.drawable.queue_music,
+            selected = selected == MochyDjSettingsRoute,
+            transformKey = if (enableExpandTransform) settingsCardTransformKey(MochyDjSettingsRoute) else null,
+            onClick = { openFromGridCard(MochyDjSettingsRoute) },
+            modifier = Modifier.fillMaxWidth(),
+            artwork = { PlaybackCardArtwork() },
+        )
+
         // App Behaviour and looks
         SettingsGridSectionTitle(
             text = stringResource(R.string.settings_grid_section_behaviour_looks),

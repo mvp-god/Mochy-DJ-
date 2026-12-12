@@ -892,6 +892,9 @@ class MusicService :
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
     val queueMoodChips = MutableStateFlow<List<com.mochyy.mochymusic.module.catalog.QueueChip>>(emptyList())
     val queueMoodLoading = MutableStateFlow(false)
+    val localQueueMood = MutableStateFlow<com.mochyy.mochymusic.playback.queues.LocalQueueMood?>(null)
+    private var queueMoodProvider: String? = null
+    private var queueMoodRequest = 0L
     private var queueMoodSeedId: String? = null
     private var queueMoodJob: Job? = null
 
@@ -3046,91 +3049,161 @@ class MusicService :
         showBanner(getString(R.string.radio_started, title))
         if (CatalogBackend.queueMoodsEnabled.value && radioQueue.lastQueueChips.isNotEmpty()) {
             queueMoodSeedId = currentMediaId
+            queueMoodProvider = CatalogBackend.activeModuleId
+            localQueueMood.value = null
             queueMoodChips.value = radioQueue.lastQueueChips
         }
         if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
     }
 
-    /** Lazily loads pack-provided Up Next mood chips (e.g. All, Familiar, Discover, Chill) when enabled in the active pack. */
+    /** Category requests are tied to both the playing seed and the active catalog. */
     fun refreshQueueMoods() {
-        if (!CatalogBackend.queueMoodsEnabled.value) {
-            queueMoodChips.value = emptyList()
-            queueMoodSeedId = null
-            return
-        }
         if (!playerInitialized.value) return
-        val currentId = player.currentMediaItem?.mediaId ?: return
-        if (currentId.startsWith("LOCAL_")) {
+        val currentId = player.currentMediaItem?.mediaId
+        val provider = CatalogBackend.activeModuleId
+        if (currentId == null || currentId.startsWith("LOCAL_") || provider == null ||
+            !CatalogBackend.queueMoodsEnabled.value) {
             queueMoodChips.value = emptyList()
-            queueMoodSeedId = null
-            return
-        }
-        if (queueMoodSeedId == currentId && queueMoodChips.value.isNotEmpty()) return
-        val fromCurrentQueue = (currentQueue as? YouTubeQueue)?.lastQueueChips.orEmpty()
-        if (fromCurrentQueue.isNotEmpty()) {
+            if (queueMoodSeedId != currentId || queueMoodProvider != provider) localQueueMood.value = null
             queueMoodSeedId = currentId
-            queueMoodChips.value = fromCurrentQueue
+            queueMoodProvider = provider
             return
         }
+        if (queueMoodSeedId == currentId && queueMoodProvider == provider) return
         queueMoodJob?.cancel()
+        val request = ++queueMoodRequest
+        queueMoodSeedId = currentId
+        queueMoodProvider = provider
+        queueMoodChips.value = emptyList()
+        localQueueMood.value = null
+        queueMoodLoading.value = true
         queueMoodJob = scope.launch(SilentHandler) {
-            val chips = withContext(Dispatchers.IO) {
-                CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId"))
-                    .getOrNull()?.chips.orEmpty()
-            }
-            if (player.currentMediaItem?.mediaId == currentId && CatalogBackend.queueMoodsEnabled.value) {
-                queueMoodSeedId = currentId
-                queueMoodChips.value = chips
+            try {
+                val chips = withTimeoutOrNull(7000L) {
+                    withContext(Dispatchers.IO) {
+                        CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId"))
+                            .getOrNull()?.chips.orEmpty()
+                    }
+                }.orEmpty()
+                if (request == queueMoodRequest && player.currentMediaItem?.mediaId == currentId &&
+                    CatalogBackend.activeModuleId == provider && CatalogBackend.queueMoodsEnabled.value) {
+                    queueMoodChips.value = chips.filter { it.endpoint != null }.distinctBy { it.title }
+                }
+            } finally {
+                if (request == queueMoodRequest) queueMoodLoading.value = false
             }
         }
     }
 
-    /** Switches upcoming non-manual queue tracks to a pack-provided mood chip while keeping the current song & manual queue intact. */
     fun selectQueueMood(chip: com.mochyy.mochymusic.module.catalog.QueueChip) {
         if (!CatalogBackend.queueMoodsEnabled.value || !playerInitialized.value) return
         val endpoint = chip.endpoint ?: return
         val currentId = player.currentMediaItem?.mediaId ?: return
-        if (currentId.startsWith("LOCAL_")) return
+        val provider = CatalogBackend.activeModuleId ?: return
+        if (currentId.startsWith("LOCAL_") || queueMoodSeedId != currentId || queueMoodProvider != provider) return
         queueMoodJob?.cancel()
-        // Optimistically reflect selected pill immediately for instant feedback
-        queueMoodChips.value = queueMoodChips.value.map { it.copy(isSelected = it.title == chip.title) }
-        queueMoodLoading.value = true
+        val request = ++queueMoodRequest
+        resetQueueRunway()
         val generation = queueGeneration
+        queueMoodLoading.value = true
+        initialQueueLoading = true
         queueMoodJob = scope.launch(SilentHandler) {
             try {
-                val hideExplicit = dataStore.get(HideExplicitKey, false)
-                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
-                val result = withContext(Dispatchers.IO) {
-                    CatalogBackend.next(endpoint).getOrNull()
-                } ?: return@launch
-                if (generation != queueGeneration || player.currentMediaItem?.mediaId != currentId) return@launch
-                val filtered = result.items
-                    .map { it.toMediaItem() }
-                    .filter { it.mediaId != currentId && it.mediaId !in NotRecommended }
-                    .withoutAi()
-                    .let { list ->
-                        val noExplicit = list.filterExplicit(hideExplicit)
-                        val noVideo = noExplicit.filterVideoSongs(hideVideoSongs)
-                        noVideo.ifEmpty { noExplicit }.distinctBy { it.mediaId }
-                    }
-                if (filtered.isNotEmpty()) {
-                    removeUpcomingExceptManual()
-                    player.addMediaItems(player.mediaItemCount, filtered)
-                    if (player.shuffleModeEnabled) {
-                        val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
-                        applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
-                    }
-                    currentQueue = YouTubeQueue(result.endpoint)
-                    radioByChoice = true
-                    if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+                val result = withTimeoutOrNull(9000L) {
+                    withContext(Dispatchers.IO) { CatalogBackend.next(endpoint).getOrNull() }
                 }
-                if (result.chips.isNotEmpty()) {
-                    queueMoodChips.value = result.chips
+                if (request != queueMoodRequest || generation != queueGeneration ||
+                    player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
+                if (result == null || !applyMoodRows(result.items.map { it.toMediaItem() }, currentId)) {
+                    showBanner("Sin recomendaciones válidas; se conserva la cola.")
+                    return@launch
                 }
+                currentQueue = YouTubeQueue(result.endpoint)
+                radioByChoice = true
+                localQueueMood.value = null
+                queueMoodChips.value = (result.chips.ifEmpty { queueMoodChips.value })
+                    .filter { it.endpoint != null }.distinctBy { it.title }
+                    .map { it.copy(isSelected = it.title == chip.title) }
             } finally {
-                queueMoodLoading.value = false
+                if (request == queueMoodRequest) {
+                    queueMoodLoading.value = false
+                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
+                }
             }
         }
+    }
+
+    /** Local filters only replace the next batch; later automatic radio uses the catalog normally. */
+    fun selectLocalQueueMood(mode: com.mochyy.mochymusic.playback.queues.LocalQueueMood) {
+        if (!playerInitialized.value || !CatalogBackend.isAvailable.value ||
+            com.mochyy.mochymusic.utils.OfflineMode.isOn) return
+        val currentId = player.currentMediaItem?.mediaId ?: return
+        val provider = CatalogBackend.activeModuleId ?: return
+        if (currentId.startsWith("LOCAL_")) return
+        queueMoodJob?.cancel()
+        val request = ++queueMoodRequest
+        resetQueueRunway()
+        val generation = queueGeneration
+        initialQueueLoading = true
+        queueMoodLoading.value = true
+        queueMoodJob = scope.launch(SilentHandler) {
+            try {
+                val rows = withTimeoutOrNull(9000L) {
+                    withContext(Dispatchers.IO) {
+                        val batch = CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId")).getOrNull()
+                        val candidates = if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.SIMILAR) {
+                            val endpoint = batch?.relatedEndpoint ?: CatalogBackend.next(WatchEndpoint(videoId = currentId)).getOrNull()?.relatedEndpoint
+                            endpoint?.let { CatalogBackend.related(it).getOrNull()?.songs }.orEmpty()
+                        } else batch?.items.orEmpty()
+                        val items = candidates.map { it.toMediaItem() }.distinctBy { it.mediaId }
+                        val familiar = if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.KNOWN ||
+                            mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.DISCOVER) {
+                            database.getSongsByIds(items.map { it.mediaId }).filter { it.song.liked || it.song.totalPlayTime > 0L }
+                                .map { it.song.id }.toSet()
+                        } else emptySet()
+                        items.filter { mode.accepts(it.mediaId in familiar) }
+                    }
+                }.orEmpty()
+                if (request != queueMoodRequest || generation != queueGeneration ||
+                    player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
+                if (!applyMoodRows(rows, currentId)) {
+                    showBanner("Sin coincidencias para " + mode.label + ". Se conserva la cola.")
+                    return@launch
+                }
+                currentQueue = EmptyQueue
+                radioByChoice = true
+                localQueueMood.value = mode
+                showBanner(mode.label + " · tanda local")
+            } finally {
+                if (request == queueMoodRequest) {
+                    queueMoodLoading.value = false
+                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
+                }
+            }
+        }
+    }
+
+    private fun applyMoodRows(rows: List<MediaItem>, currentId: String): Boolean {
+        val protectedIds = buildSet {
+            add(currentId)
+            for (i in 0 until player.mediaItemCount) {
+                val item = player.getMediaItemAt(i)
+                if (i <= player.currentMediaItemIndex || item.isManualQueued) add(item.mediaId)
+            }
+        }
+        val filtered = rows.filter { it.mediaId !in protectedIds && it.mediaId !in NotRecommended }
+            .withoutAi()
+            .filterExplicit(dataStore.get(HideExplicitKey, false))
+            .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
+            .distinctBy { it.mediaId }
+        if (filtered.isEmpty()) return false
+        removeUpcomingExceptManual()
+        player.addMediaItems(player.mediaItemCount, filtered)
+        if (player.shuffleModeEnabled) {
+            applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, dataStore.get(ShufflePlaylistFirstKey, false))
+        }
+        if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+        return true
     }
 
     // the songs youtube lists as related to [songId], for when its station won't load

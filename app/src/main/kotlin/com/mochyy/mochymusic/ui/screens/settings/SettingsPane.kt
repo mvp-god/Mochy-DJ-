@@ -48,6 +48,7 @@ val SettingsPaneRoutes = setOf(
     "crossmix_settings",
     "general_settings",
     PlaybackSettingsRoute,
+    MochyDjSettingsRoute,
     NowPlayingSettingsRoute,
     "customisation_settings",
     "gesture_settings",

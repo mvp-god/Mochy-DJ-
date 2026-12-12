@@ -150,6 +150,7 @@ internal fun TreeQueueScreen(
         }
 
         Spacer(Modifier.height(8.dp))
+        QueueMoodControls(current?.mediaId)
 
         // tree viewport
         Box(
