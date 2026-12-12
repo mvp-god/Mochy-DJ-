@@ -1,0 +1,7 @@
+# Mochy DJ Adaptive Radio 1.0 (experimental)
+
+Based on Mochy Music by realidkroo (https://github.com/realidkroo/mochy-music), GPL-3.0. Existing upstream credits and license remain unchanged. DJ sources adapted from the BitChord DJ fork (https://github.com/mvp-god/BitLossles-DJ), also GPL-3.0.
+
+Original native YouTube Music queue and module-provided mood chips remain unchanged. Soundalike is opt-in under Playback settings, only when the configured queue sources return nothing, with bounded metadata-only requests, strict matching to catalog studio tracks and no Google cookies or account information sent to Soundalike. Unofficial external endpoint may change or be unavailable; no promise of service access or latency. No fabricated category/popularity labels, no new neural layer.
+
+FM announcer: Android offline Spanish voice or Fish Audio, configurable model and reference, API key encrypted with Mochy's SecretVault, no keys in repository, 200 rotating phrases, music attenuation, interval and diagnostic. Pauses automatic speech for remote cast, Audio Pass, mute and transitions. Existing Audio Lab and animations untouched. No changes to package id, version, signing configuration or database. Build uses existing debug variant that installs alongside upstream release; debug signing may differ between runs. The workflow verifies unit tests then APK signature. Native providers/packs may need manual setup in fork; no module-store protections bypassed. Actual provider response, device audio, UI performance and recommendation quality are not proven by JVM tests.

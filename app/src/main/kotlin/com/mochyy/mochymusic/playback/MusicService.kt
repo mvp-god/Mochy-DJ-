@@ -431,6 +431,8 @@ class MusicService :
     }
 
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
+    private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
+    private var radioDjJob: Job? = null
 
     private val binder = MusicBinder()
 
@@ -1115,6 +1117,28 @@ class MusicService :
         audioPass.start()
         player = createExoPlayer()
         player.addListener(this@MusicService)
+        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this) { targetVolume() }
+        radioDjJob = scope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                if (playerInitialized.value && ::playerVolume.isInitialized) {
+                    val blocked = when {
+                        castConnectionHandler?.isCasting?.value == true -> "Salida remota (Cast)"
+                        audioPass.status.value !is AudioPass.Status.Off -> "Audio Pass activo: mezcla de voz suspendida"
+                        isMuted.value || targetVolume() <= 0f -> "Salida silenciada"
+                        transport.isFading || isCrossfading ||
+                            (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) -> "Esperando transición"
+                        else -> null
+                    }
+                    try {
+                        val deck = player
+                        val entry = deck.currentMediaItem?.let { "${deck.currentMediaItemIndex}:${it.mediaId}" }
+                        radioDj?.tick(deck, entry, blocked)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
+                }
+                kotlinx.coroutines.delay(250L)
+            }
+        }
         scope.launch {
             audioLab.eightD.collect(::updateEightDReverb)
         }
@@ -5180,6 +5204,9 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        radioDjJob?.cancel()
+        radioDj?.close()
+        radioDj = null
         isRunning = false
         LinkPlayer.musicStopped()
         if (!isTelevision() && PhoneLinkHost.hasPairedDevices(this)) phoneLink.get().musicStopped()

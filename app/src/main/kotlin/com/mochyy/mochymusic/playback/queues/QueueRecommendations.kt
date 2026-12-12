@@ -38,16 +38,26 @@ object QueueRecommendations {
         keep: (List<MediaItem>) -> List<MediaItem>,
         catalog: suspend () -> List<MediaItem>,
     ): List<MediaItem> {
-        for (source in AppRoutes.queueSources()) {
-            val found = runCatching {
+        val sources = AppRoutes.queueSources()
+        for (source in sources) {
+            val found = try {
                 when (source) {
                     SlotItems.Catalog -> catalog()
                     SlotItems.Local -> keep(fromLibrary(database, seed))
                     else -> keep(fromService(context, source, seed))
                 }
-            }.onFailure { Timber.tag(Tag).w(it, "%s had nothing for up next", source) }.getOrDefault(emptyList())
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                Timber.tag(Tag).w("%s had nothing for up next", source)
+                emptyList()
+            }
             ProviderStats.record(Slot.Queue, source, found.isNotEmpty())
             if (found.isNotEmpty()) return found
+        }
+        // Only opt-in and only after the configured queue stack had no result.
+        if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&
+            AdaptiveRadio.enabled(context) && !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+            return keep(AdaptiveRadio.fallback(seed))
         }
         return emptyList()
     }

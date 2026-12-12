@@ -50,6 +50,9 @@ fun PlaybackSettingsScreen(navController: NavController) {
         SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
         SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
+        if (query.isBlank() || listOf("locutor", "radio", "dj", "soundalike", "fish").any { it.contains(query.trim(), ignoreCase = true) }) {
+            MochyDjSettings()
+        }
         Spacer(Modifier.height(140.dp))
     }
 }
