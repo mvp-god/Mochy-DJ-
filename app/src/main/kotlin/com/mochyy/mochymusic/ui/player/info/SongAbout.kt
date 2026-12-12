@@ -89,9 +89,9 @@ object SongAboutLoader {
         cache.clear()
     }
 
-    fun load(song: MediaMetadata, database: MusicDatabase, @Suppress("UNUSED_PARAMETER") context: Context): Flow<SongAbout> = channelFlow {
+    fun load(song: MediaMetadata, database: MusicDatabase, @Suppress("UNUSED_PARAMETER") context: Context, factsOnly: Boolean = false): Flow<SongAbout> = channelFlow {
         val cached = cache[song.id]
-        if (cached != null && cached.factsDone && cached.youtubeDone && cached.musixmatchPageDone) {
+        if (cached != null && cached.factsDone && (factsOnly || (cached.youtubeDone && cached.musixmatchPageDone))) {
             send(cached)
             return@channelFlow
         }
@@ -126,7 +126,7 @@ object SongAboutLoader {
             videoId = youtubeIdOrNull(song.id),
         )
 
-        launch {
+        if (!factsOnly) launch {
             val description = if (song.id.startsWith("LOCAL_") || !hasCatalog) null
             else CatalogBackend.getMediaInfo(song.id).getOrNull()?.description?.trim()?.takeIf { it.isNotEmpty() }
             publish { it.copy(youtubeDone = true, youtubeDescription = description) }
@@ -175,7 +175,7 @@ object SongAboutLoader {
             publish { it.copy(moduleDone = true, module = facts?.metadata, moduleName = facts?.aboutFrom) }
         }
 
-        launch {
+        if (!factsOnly) launch {
             val photos = artistPhotos(song, database)
             if (photos.isNotEmpty()) {
                 publish { about -> about.copy(artists = about.artists.map { a -> a.copy(imageUrl = photos[a.name] ?: a.imageUrl) }) }
@@ -183,7 +183,7 @@ object SongAboutLoader {
         }
 
         // Resolve exact canonical track links from installed Spotify / Apple Music packs when metadata lacks IDs
-        launch {
+        if (!factsOnly) launch {
             val spUrl = if (ServiceIntegrationBackend.isInstalled(ServiceIds.SPOTIFY)) {
                 ServiceLinkResolver.resolveLinkFor(ServiceIds.SPOTIFY, song)
             } else null

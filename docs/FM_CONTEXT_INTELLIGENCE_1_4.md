@@ -1,0 +1,9 @@
+# FM Context Intelligence 1.4 development
+
+Base: validated 1.3 (7d3c486). Context is opt-in, independent of generic facts and song/clock/greeting schedules. Five category toggles share a context interval and rotate. Established song/time/greeting/generic events take priority. One candidate per context intervention; only mark it consumed at audio start. No additional provider, secret, lyrics, verbatim description, LLM or invented biography.
+
+The existing SongAboutLoader is reused with factsOnly to avoid new description, artist-photo and storefront-link requests. Its existing cache may be reused; concurrent UI/locutor requests are not guaranteed to coalesce. FmContextLoader keeps at most 12 factual snapshots for 15 minutes, cancels obsolete loads, limits each lookup to 5 seconds, and prefetches at most the current and next queue item. Offline uses local tags without new remote metadata lookups. Fish receives the spoken text if chosen; this feature is not private listening.
+
+Track and album identity, dates, genre and production credits use structured fields from enabled sources. Artist mode uses identity/presentation only, not biography; context does not assert that credits or dates from provider metadata are independently verified. The upstream metadata matching and provider terms/licensing remain to be validated before distribution; no narrative text is reused. Cross-source conflicts are not reconciled yet; existing source priority is used. Album and artist deduplication is in-memory, bounded to 128 consumed facts. No recommender or Clean DJ edits.
+
+Private session, artist biography, album history, news, weather, genre-specific voice style, original jingles, and instrumental intro detection remain pending. Device playback and real providers need manual validation; unit tests cover the pure selection engine, not live providers.

@@ -41,6 +41,10 @@ internal fun MochyDjSettings() {
     var fish by remember { mutableStateOf(DjVoice.provider(context) == "fish") }
     var time by remember { mutableStateOf(prefs.getBoolean("time", false)) }
     var greeting by remember { mutableStateOf(prefs.getBoolean("fmGreeting", false)) }
+    var contextual by remember { mutableStateOf(prefs.getBoolean("fmContext", false)) }
+    var contextInterval by remember { mutableStateOf(prefs.getInt("fmContextInterval", 15)) }
+    val contextKinds = remember { com.mochyy.mochymusic.playback.dj.FmContextKind.values().toList() }
+    val contextOptions = remember { mutableStateMapOf<String, Boolean>().apply { contextKinds.forEach { put(it.prefKey, prefs.getBoolean(it.prefKey, true)) } } }
     var facts by remember { mutableStateOf(prefs.getBoolean("fmFacts", false)) }
     var factsInterval by remember { mutableStateOf(prefs.getInt("fmFactsInterval", 30)) }
     var songs by remember { mutableStateOf(prefs.getBoolean("announceSongs", true)) }
@@ -69,7 +73,7 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · Studio Audio & FM Pro 1.2", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Context Intelligence 1.4 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -110,7 +114,26 @@ internal fun MochyDjSettings() {
                 else "Cuenta solo el tiempo que la música está reproduciéndose.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Saludo según la hora del día", greeting) { greeting = it; prefs.edit().putBoolean("fmGreeting", it).apply() }
-        DjSwitch("Cultura musical", facts) { facts = it; prefs.edit().putBoolean("fmFacts", it).apply() }
+        DjSwitch("Contexto musical inteligente", contextual) { contextual = it; prefs.edit().putBoolean("fmContext", it).apply() }
+        if (contextual) {
+            Text("Consulta los proveedores de información ya instalados para la canción actual y la siguiente. Usa datos estructurados, no letras ni descripciones completas. Fish recibe el texto si eliges voz en la nube.", style = MaterialTheme.typography.bodySmall)
+            Text("Intervalo de contexto: $contextInterval min de reproducción")
+            for (minutes in com.mochyy.mochymusic.playback.dj.HourSchedule.intervals) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = contextInterval == minutes, onClick = {
+                        contextInterval = minutes; prefs.edit().putInt("fmContextInterval", minutes).apply()
+                    })
+                    Text("$minutes minutos")
+                }
+            }
+            for (kind in contextKinds) {
+                DjSwitch(kind.label, contextOptions[kind.prefKey] == true) { value ->
+                    contextOptions[kind.prefKey] = value; prefs.edit().putBoolean(kind.prefKey, value).apply()
+                }
+            }
+            Text("Las categorías activadas se alternan en un intervalo común; no se inventan datos si falta información.", style = MaterialTheme.typography.bodySmall)
+        }
+        DjSwitch("Cultura musical general", facts) { facts = it; prefs.edit().putBoolean("fmFacts", it).apply() }
         if (facts) {
             Text("Intervalo de cultura musical: $factsInterval min de reproducción")
             for (minutes in listOf(15, 30, 60)) {

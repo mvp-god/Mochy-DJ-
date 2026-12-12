@@ -1124,7 +1124,7 @@ class MusicService :
         audioPass.start()
         player = createExoPlayer()
         player.addListener(this@MusicService)
-        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this) {
+        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database) {
             if (playerInitialized.value && ::playerVolume.isInitialized &&
                 !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning)) {

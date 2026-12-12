@@ -1,0 +1,93 @@
+package com.mochyy.mochymusic.playback.dj
+
+import android.content.Context
+import android.os.SystemClock
+import com.mochyy.mochymusic.db.MusicDatabase
+import com.mochyy.mochymusic.models.MediaMetadata
+import com.mochyy.mochymusic.ui.player.info.SongAbout
+import com.mochyy.mochymusic.ui.player.info.SongAboutLoader
+import com.mochyy.mochymusic.utils.OfflineMode
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+
+/** One bounded, cancellable metadata job for current and next track; no extra service or API key. Main thread only. */
+internal class FmContextLoader(
+    private val app: Context,
+    private val database: MusicDatabase,
+    private val scope: CoroutineScope
+) {
+    private data class Key(val id: String, val title: String, val artists: List<String>, val album: String?)
+    private data class Entry(val snapshot: FmContextSnapshot, val at: Long)
+    private val cache = LinkedHashMap<Key, Entry>()
+    private var wanted = emptyList<Key>()
+    private var job: Job? = null
+
+    private fun key(song: MediaMetadata) = Key(song.id, song.title, song.artists.map { it.name }, song.album?.title)
+    private fun cached(song: MediaMetadata): FmContextSnapshot? =
+        cache[key(song)]?.takeIf { SystemClock.elapsedRealtime() - it.at in 0L..900_000L }?.snapshot
+
+    fun snapshot(song: MediaMetadata): FmContextSnapshot =
+        if (OfflineMode.isOn) local(song) else cached(song) ?: local(song)
+
+    fun refresh(current: MediaMetadata, next: MediaMetadata?) {
+        if (OfflineMode.isOn) { clear(); return }
+        val songs = listOfNotNull(current, next).distinctBy(::key)
+        val keys = songs.map(::key)
+        if (keys == wanted) return
+        stop()
+        wanted = keys
+        job = scope.launch {
+            for (song in songs) {
+                ensureActive()
+                if (OfflineMode.isOn) break
+                if (cached(song) != null) continue
+                var partial: SongAbout? = null
+                try {
+                    withTimeoutOrNull(5_000L) {
+                        SongAboutLoader.load(song, database, app, factsOnly = true).first {
+                            partial = it
+                            it.factsDone
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* keep any available factual metadata */ }
+                ensureActive()
+                if (OfflineMode.isOn) break
+                val k = key(song)
+                cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime())
+                while (cache.size > 12) cache.remove(cache.keys.first())
+            }
+        }
+    }
+
+    fun stop() { job?.cancel(); job = null; wanted = emptyList() }
+    fun clear() { stop(); cache.clear() }
+
+    private fun local(song: MediaMetadata) = FmContextSnapshot(
+        trackId = song.id,
+        title = song.title,
+        artist = song.artists.joinToString(", ").takeIf { it.isNotBlank() },
+        album = song.album?.title?.takeIf { it.isNotBlank() }?.let { FmValue(it, "Catálogo o biblioteca") }
+    )
+
+    private fun merge(song: MediaMetadata, a: SongAbout?): FmContextSnapshot {
+        val base = local(song)
+        if (a == null) return base
+        val module = a.moduleName ?: "Módulo de metadatos"
+        fun value(text: String?, source: String) = text?.trim()?.takeIf { it.isNotEmpty() }?.let { FmValue(it, source) }
+        fun names(list: List<String>?, source: String) = value(list?.take(3)?.joinToString(", "), source)
+        fun year(date: String?, source: String) = date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { FmValue(it, source) }
+        return base.copy(
+            album = value(a.libraryAlbum, "Biblioteca") ?: value(a.module?.album, module)
+                ?: value(a.musixmatch?.album, "Musixmatch") ?: value(a.genius?.album, "Genius") ?: base.album,
+            year = year(a.module?.releaseDate, module) ?: year(a.musixmatch?.releaseDate, "Musixmatch")
+                ?: year(a.wiki?.releaseDate, "Wikipedia") ?: year(a.genius?.releaseDate, "Genius")
+                ?: a.libraryYear?.toString()?.let { FmValue(it, "Biblioteca") },
+            genre = names(a.module?.genres, module) ?: names(a.musixmatch?.genres, "Musixmatch")
+                ?: names(a.wiki?.genres, "Wikipedia") ?: names(a.genius?.genres, "Genius"),
+            writers = names(a.module?.writers, module) ?: names(a.genius?.writers, "Genius") ?: names(a.wiki?.writers, "Wikipedia"),
+            producers = names(a.module?.producers, module) ?: names(a.genius?.producers, "Genius") ?: names(a.wiki?.producers, "Wikipedia"),
+            label = value(a.module?.label, module) ?: value(a.wiki?.label, "Wikipedia")
+        )
+    }
+}
