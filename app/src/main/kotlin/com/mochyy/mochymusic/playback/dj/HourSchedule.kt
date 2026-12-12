@@ -1,0 +1,66 @@
+package com.mochyy.mochymusic.playback.dj
+
+import java.util.Calendar
+
+/** One due event at most. No catch-up announcements while paused or after a long interruption. */
+internal class HourSchedule {
+    private var config: Pair<Int, Boolean>? = null
+    private var previousNow: Long? = null
+    private var previousPlaying = false
+    private var slot: Long? = null
+    private var elapsed = 0L
+    private var dueAt: Long? = null
+    private var retryAt = 0L
+    private var failures = 0
+
+    fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean): Boolean {
+        if (!enabled) { reset(); return false }
+        val interval = minutes.takeIf { it in intervals } ?: 30
+        val newConfig = interval to clock
+        val nextSlot = if (clock) clockSlot(wall, interval) else null
+        if (config != newConfig) {
+            reset()
+            config = newConfig
+            slot = nextSlot
+            previousNow = now
+            previousPlaying = playing
+            return false
+        }
+        val delta = previousNow?.let { (now - it).coerceIn(0L, 2000L) } ?: 0L
+        previousNow = now
+        if (clock) {
+            if (nextSlot != slot) {
+                // A backwards clock correction is not a new announcement.
+                if (playing && previousPlaying && slot != null && nextSlot != null && nextSlot > slot!! &&
+                    wall - nextSlot < 60_000L) markDue(now)
+                slot = nextSlot
+            }
+        } else if (playing && previousPlaying) {
+            elapsed += delta
+            val intervalMs = interval * 60_000L
+            if (elapsed >= intervalMs) {
+                elapsed %= intervalMs
+                markDue(now)
+            }
+        }
+        previousPlaying = playing
+        if (!playing || dueAt?.let { now - it >= 60_000L } == true) clearDue()
+        return pending(now)
+    }
+
+    fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until 60_000L && now >= retryAt && failures < 3 } == true
+    fun consumed() = clearDue()
+    fun failed(now: Long) { failures++; retryAt = now + 5000L; if (failures >= 3) clearDue() }
+    private fun markDue(now: Long) { dueAt = now; retryAt = now; failures = 0 }
+    private fun clearDue() { dueAt = null; retryAt = 0L; failures = 0 }
+    fun reset() { config = null; previousNow = null; previousPlaying = false; slot = null; elapsed = 0; clearDue() }
+
+    companion object {
+        val intervals = listOf(5, 10, 15, 20, 30, 60)
+        fun clockSlot(wall: Long, interval: Int): Long {
+            val cal = Calendar.getInstance().apply { timeInMillis = wall }
+            return wall - cal.get(Calendar.MILLISECOND) - cal.get(Calendar.SECOND) * 1000L -
+                (cal.get(Calendar.MINUTE) % interval) * 60_000L
+        }
+    }
+}

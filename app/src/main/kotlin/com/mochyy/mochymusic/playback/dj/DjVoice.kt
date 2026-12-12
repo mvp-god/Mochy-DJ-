@@ -1,10 +1,6 @@
 package com.mochyy.mochymusic.playback.dj
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.media.PlaybackParams
-import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -65,7 +61,10 @@ internal object DjVoice {
         return selected
     }
     fun speed(context: Context): Float = prefs(context).getFloat("speed", 1f).coerceIn(0.7f, 1.4f)
-    fun gain(context: Context): Int = prefs(context).getInt("gainDb", 0).coerceIn(0, 12)
+    fun gain(context: Context): Int = prefs(context).getInt("gainDb", 0).coerceIn(-12, 12)
+    fun attack(context: Context): Int = prefs(context).getInt("attackMs", 400).coerceIn(100, 1500)
+    fun release(context: Context): Int = prefs(context).getInt("releaseMs", 800).coerceIn(100, 2000)
+    fun hourInterval(context: Context): Int = prefs(context).getInt("hourInterval", 30).takeIf { it in HourSchedule.intervals } ?: 30
 
     /** Generate an independent file, so music is not ducked while waiting on synthesis. */
     suspend fun local(context: Context, message: String): File = withContext(Dispatchers.Main) {
@@ -194,47 +193,66 @@ internal object DjVoice {
         if (file.parentFile == context.cacheDir) file.delete()
     }
 
-    /** The effect belongs exclusively to the speech player's audio session. */
-    suspend fun play(context: Context, file: File, onStart: () -> Unit = {}) = withContext(Dispatchers.Main) {
-        val player = MediaPlayer()
-        var enhancer: LoudnessEnhancer? = null
-        try {
-            withTimeout(45_000L) {
-                suspendCancellableCoroutine<Unit> { continuation ->
-                    player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                    player.setDataSource(file.absolutePath)
-                    player.setOnPreparedListener { mp ->
-                        if (!continuation.isActive) return@setOnPreparedListener
-                        try {
-                            val boost = gain(context)
-                            if (boost > 0) {
-                                enhancer = runCatching { LoudnessEnhancer(mp.audioSessionId).apply {
-                                    setTargetGain(boost * 100)
-                                    enabled = true
-                                } }.getOrNull()
-                            }
-                            mp.setVolume(1f, 1f)
-                            mp.playbackParams = PlaybackParams().setSpeed(speed(context)).setPitch(1f)
-                            mp.start()
-                            onStart()
-                        } catch (e: Exception) {
-                            if (continuation.isActive) continuation.resumeWithException(e)
-                        }
-                    }
-                    player.setOnCompletionListener { if (continuation.isActive) continuation.resume(Unit) }
-                    player.setOnErrorListener { _, _, _ ->
-                        if (continuation.isActive) continuation.resumeWithException(IllegalStateException("No se pudo reproducir la voz"))
-                        true
-                    }
-                    player.prepareAsync()
-                }
+    /** A separate PCM speech deck with its own gain and peak limiter. No audio focus request. */
+    @androidx.media3.common.util.UnstableApi
+    suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {}, onStart: () -> Unit = {}) =
+        withContext(Dispatchers.Main) {
+            val limiter = SpeechAudioProcessor(gain(context))
+            val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(false)
+                        .setEnableAudioTrackPlaybackParams(true)
+                        .setAudioProcessors(arrayOf(limiter)).build()
             }
-        } finally {
-            runCatching { enhancer?.release() }
-            player.release()
+            val player = androidx.media3.exoplayer.ExoPlayer.Builder(context, renderers).build()
+            try {
+                player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
+                player.playbackParameters = androidx.media3.common.PlaybackParameters(speed(context), 1f)
+                withTimeout(45_000L) {
+                    suspendCancellableCoroutine<Unit> { cont ->
+                        val listener = object : androidx.media3.common.Player.Listener {
+                            override fun onPlaybackStateChanged(state: Int) {
+                                if (state == androidx.media3.common.Player.STATE_READY && cont.isActive) {
+                                    player.removeListener(this)
+                                    cont.resume(Unit)
+                                }
+                            }
+                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                player.removeListener(this)
+                                if (cont.isActive) cont.resumeWithException(error)
+                            }
+                        }
+                        player.addListener(listener)
+                        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(file)))
+                        player.prepare()
+                    }
+                    beforeStart()
+                    suspendCancellableCoroutine<Unit> { cont ->
+                        var announced = false
+                        val listener = object : androidx.media3.common.Player.Listener {
+                            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                if (isPlaying && !announced && cont.isActive) {
+                                    announced = true
+                                    onStart()
+                                }
+                            }
+                            override fun onPlaybackStateChanged(state: Int) {
+                                if (state == androidx.media3.common.Player.STATE_ENDED && cont.isActive) cont.resume(Unit)
+                            }
+                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                if (cont.isActive) cont.resumeWithException(error)
+                            }
+                        }
+                        player.addListener(listener)
+                        player.play()
+                    }
+                }
+            } finally { player.release() }
         }
-    }
 
     suspend fun sample(context: Context, provider: String) {
         val message = "Bienvenidos a Mochy DJ. Disfruta de tu música favorita."

@@ -433,6 +433,9 @@ class MusicService :
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
     private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
     private var radioDjJob: Job? = null
+    private var studioScanJob: Job? = null
+    private var studioScanAt = 0L
+    private val studioResolver = com.mochyy.mochymusic.playback.queues.StudioEditionResolver()
 
     private val binder = MusicBinder()
 
@@ -504,13 +507,13 @@ class MusicService :
         val newMutedState = !isMuted.value
         isMuted.value = newMutedState
 
-        player.volume = if (newMutedState) 0f else playerVolume.value
+        player.volume = targetVolume()
     }
 
     fun setMuted(muted: Boolean) {
         isMuted.value = muted
 
-        player.volume = if (muted) 0f else playerVolume.value
+        player.volume = targetVolume()
     }
 
     /** audio pass's "turn these off": every setting that keeps songs off the exclusive output goes back to neutral, remembering how it was */
@@ -1121,14 +1124,20 @@ class MusicService :
         audioPass.start()
         player = createExoPlayer()
         player.addListener(this@MusicService)
-        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this) { targetVolume() }
+        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this) {
+            if (playerInitialized.value && ::playerVolume.isInitialized &&
+                !transport.isFading && !isCrossfading &&
+                !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning)) {
+                player.volume = targetVolume()
+            }
+        }
         radioDjJob = scope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
                     val blocked = when {
                         castConnectionHandler?.isCasting?.value == true -> "Salida remota (Cast)"
                         audioPass.status.value !is AudioPass.Status.Off -> "Audio Pass activo: mezcla de voz suspendida"
-                        isMuted.value || targetVolume() <= 0f -> "Salida silenciada"
+                        isMuted.value || baseMusicVolume() <= 0f -> "Salida silenciada"
                         transport.isFading || isCrossfading ||
                             (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) -> "Esperando transición"
                         else -> null
@@ -1139,6 +1148,7 @@ class MusicService :
                         radioDj?.tick(deck, entry, blocked)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
+                    scheduleStudioEditionScan()
                 }
                 kotlinx.coroutines.delay(250L)
             }
@@ -1391,9 +1401,9 @@ class MusicService :
             if (muted) 0f else volume
         }.collectLatest(scope) {
             // fades set the volume themselves each frame scaled by this, setting it mid-blend made the new song jump to full
-            if (!transport.isFading && !isCrossfading) player.volume = it
+            if (!transport.isFading && !isCrossfading) player.volume = targetVolume()
             // guard with crossmixDirectorInit so startup doesn't eagerly boot crossmix when unused
-            if (crossmixDirectorInit && crossmixDirector.isTransitioning) fadingPlayer?.volume = it
+            if (crossmixDirectorInit && crossmixDirector.isTransitioning) fadingPlayer?.volume = targetVolume()
         }
 
         // block audio recording in security & privacy: app-wide for every player made from now on, and the playing one is moved over straight away
@@ -1964,8 +1974,8 @@ class MusicService :
                     }
                 }
 
-                player.volume = if (isMuted.value) 0f else playerVolume.value
                 lastAudioFocusState = focusChange
+                player.volume = targetVolume()
             }
 
             AudioManager.AUDIOFOCUS_LOSS -> {
@@ -1986,16 +1996,14 @@ class MusicService :
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 hasAudioFocus = false
                 wasPlayingBeforeAudioFocusLoss = player.isPlaying
-                if (player.isPlaying) {
-                    player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
-                }
                 lastAudioFocusState = focusChange
+                if (player.isPlaying) player.volume = targetVolume()
             }
 
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> {
                 hasAudioFocus = true
-                player.volume = if (isMuted.value) 0f else playerVolume.value
                 lastAudioFocusState = focusChange
+                player.volume = targetVolume()
             }
         }
     }
@@ -2018,7 +2026,9 @@ class MusicService :
     }
 
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
-    private fun targetVolume(): Float = when {
+    private fun targetVolume(): Float = baseMusicVolume() * (radioDj?.musicMultiplier ?: 1f)
+
+    private fun baseMusicVolume(): Float = when {
         isMuted.value -> 0f
         !hasAudioFocus && lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> playerVolume.value * 0.2f
         else -> playerVolume.value
@@ -2043,8 +2053,8 @@ class MusicService :
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         // focus granted straight back after a duck sends no gain callback, the player stayed at a fifth of its volume for good
         if (hasAudioFocus && lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            player.volume = if (isMuted.value) 0f else playerVolume.value
             lastAudioFocusState = AudioManager.AUDIOFOCUS_GAIN
+            player.volume = targetVolume()
         }
         return hasAudioFocus
     }
@@ -2065,10 +2075,9 @@ class MusicService :
     private fun startMixingWithOtherApps() {
         abandonAudioFocus()
         wasPlayingBeforeAudioFocusLoss = false
-        if (lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            player.volume = if (isMuted.value) 0f else playerVolume.value
-        }
+        val wasDucked = lastAudioFocusState == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
         lastAudioFocusState = AudioManager.AUDIOFOCUS_NONE
+        if (wasDucked) player.volume = targetVolume()
         callWatcher.start()
     }
 
@@ -2618,6 +2627,7 @@ class MusicService :
     }
 
     private fun resetQueueRunway() {
+        studioScanJob?.cancel()
         queueGeneration++
         runwayJob?.cancel()
         runwayJob = null
@@ -2772,6 +2782,61 @@ class MusicService :
         }
         return count
     }
+
+    /** Convert only upcoming automatic recommendations, in place, after the native queue is visible. */
+    private fun scheduleStudioEditionScan() {
+        if (!com.mochyy.mochymusic.playback.queues.StudioEditionResolver.enabled(this) ||
+            com.mochyy.mochymusic.utils.OfflineMode.isOn || !CatalogBackend.isAvailable.value ||
+            castConnectionHandler?.isCasting?.value == true || initialQueueLoading ||
+            transport.isFading || isCrossfading ||
+            (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) ||
+            studioScanJob?.isCompleted == false) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < studioScanAt) return
+        studioScanAt = now + 2000L
+        val deck = player
+        val provider = CatalogBackend.activeModuleId ?: return
+        val generation = queueGeneration
+        val current = deck.currentMediaItemIndex
+        if (current < 0) return
+        val next = deck.nextMediaItemIndex
+        val remaining = deck.duration - deck.currentPosition
+        val candidates = (current + 1 until minOf(deck.mediaItemCount, current + 13)).map { i -> i to deck.getMediaItemAt(i) }
+        val chosen = candidates.firstOrNull { (i, item) ->
+            !item.isManualQueued && (item.isAutoplay || currentQueue.isSongRadio || radioByChoice) &&
+                item.metadata?.isVideoSong == true &&
+                (i != next || remaining > 30_000L) &&
+                studioResolver.shouldTry(provider, item.mediaId, now)
+        } ?: return
+        val (index, original) = chosen
+        val seed = original.metadata ?: return
+        val mode = localQueueMood.value
+        studioScanJob = scope.launch(SilentHandler) {
+            val replacement = studioResolver.resolve(provider, seed) ?: return@launch
+            if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.KNOWN ||
+                mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.DISCOVER) {
+                val familiar = withContext(Dispatchers.IO) {
+                    database.getSongsByIds(listOf(replacement.mediaId)).any { it.song.liked || it.song.totalPlayTime > 0L }
+                }
+                if (!mode.accepts(familiar)) return@launch
+            }
+            if (deck !== player || generation != queueGeneration || CatalogBackend.activeModuleId != provider ||
+                !com.mochyy.mochymusic.playback.queues.StudioEditionResolver.enabled(this@MusicService) ||
+                com.mochyy.mochymusic.utils.OfflineMode.isOn || castConnectionHandler?.isCasting?.value == true ||
+                initialQueueLoading || transport.isFading || isCrossfading ||
+                (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) ||
+                index <= deck.currentMediaItemIndex || index >= deck.mediaItemCount ||
+                deck.getMediaItemAt(index) != original ||
+                (index == deck.nextMediaItemIndex && deck.duration - deck.currentPosition <= 30_000L)) return@launch
+            if (replacement.mediaId in NotRecommended || replacement.metadata?.explicit != seed.explicit ||
+                replacement.withoutStudioAiCheck().not()) return@launch
+            if ((0 until deck.mediaItemCount).any { deck.getMediaItemAt(it).mediaId == replacement.mediaId }) return@launch
+            deck.replaceMediaItem(index, replacement.withAutoplay(original.isAutoplay))
+            if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+        }
+    }
+
+    private fun MediaItem.withoutStudioAiCheck(): Boolean = listOf(this).withoutAi().isNotEmpty()
 
     // keeps a few songs queued ahead, from the queue's own pages first then from a radio, and resumes if playback already ended
     private fun ensureQueueRunway() {
@@ -5283,6 +5348,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        studioScanJob?.cancel()
         radioDjJob?.cancel()
         radioDj?.close()
         radioDj = null

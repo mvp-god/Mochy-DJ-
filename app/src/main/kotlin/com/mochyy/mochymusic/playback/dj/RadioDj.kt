@@ -5,23 +5,23 @@ import android.os.SystemClock
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.*
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.Calendar
 
-internal class RadioDj(context: Context, private val baseVolume: () -> Float) {
+/** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
+internal class RadioDj(context: Context, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val gate = DjAnnouncementGate()
+    private val hours = HourSchedule()
     private var currentKey: String? = null
     private var active: Job? = null
     private var target: ExoPlayer? = null
-    private var ducked: ExoPlayer? = null
-    private var originalVolume = 1f
-    private var duckVolume = 1f
     private var generation = 0L
     private var status = ""
+    private var hourPhrase = 0
+    var musicMultiplier = 1f
+        private set
     private val phrases by lazy { app.assets.open("radio_dj_phrases.txt").bufferedReader().use { it.readLines().map(String::trim).filter(String::isNotBlank) } }
     private val cycle by lazy { PhraseCycle(phrases) }
 
@@ -30,69 +30,73 @@ internal class RadioDj(context: Context, private val baseVolume: () -> Float) {
         status = value
         prefs.edit().putString("automaticStatus", value).apply()
     }
-
     fun reportFailure(reason: String) { updateStatus("Error del disparador: " + reason.take(80)) }
+    private fun volume(value: Float) { musicMultiplier = value.coerceIn(0f,1f); runCatching { applyVolume() } }
+    private suspend fun ramp(to: Float, duration: Int) {
+        val from = musicMultiplier
+        val start = SystemClock.elapsedRealtime()
+        while (true) {
+            val progress = (SystemClock.elapsedRealtime() - start).toFloat() / duration.coerceAtLeast(1)
+            volume(SpeechLimiter.ramp(from, to, progress))
+            if (progress >= 1f) break
+            delay(16)
+        }
+    }
 
     fun tick(player: ExoPlayer?, entryId: String?, blocked: String?) {
         val item = player?.currentMediaItem
         val id = item?.mediaId
         val key = id?.takeIf { it.isNotBlank() }?.let { entryId?.takeIf(String::isNotBlank) ?: it }
         val now = SystemClock.elapsedRealtime()
-        if (!prefs.getBoolean("enabled", false)) {
+        val enabled = prefs.getBoolean("enabled", false)
+        val playing = enabled && player?.isPlaying == true && key != null
+        val hourDue = hours.tick(now, System.currentTimeMillis(), playing,
+            enabled && prefs.getBoolean("time", false), DjVoice.hourInterval(app),
+            prefs.getBoolean("clockAligned", true))
+        if (!enabled) {
             if (currentKey != null) { generation++; currentKey = null; gate.reset() }
             cancel()
             updateStatus("Locutor desactivado")
             return
         }
-        if (currentKey != key) {
+        if (currentKey != key || (target != null && target !== player)) {
             generation++
             currentKey = key
             gate.observe(key)
             cancel()
         }
-        if (blocked != null || player == null || !player.isPlaying || item == null || key == null) {
-            if (active?.isActive == true) { gate.interrupted(now); cancel() }
+        if (blocked != null || !playing || player == null || item == null || key == null) {
+            if (active?.isActive == true) { generation++; gate.interrupted(now); cancel() }
             updateStatus(blocked ?: "Esperando reproducción")
             return
         }
-        if (target != null && target !== player) {
-            generation++
-            gate.interrupted(now)
-            cancel()
-        }
-        if (ducked === player && active?.isActive == true) {
-            originalVolume = baseVolume().coerceIn(0f, 1f)
-            duckVolume = originalVolume * DjVoice.musicGain(DjVoice.musicPercent(app))
-            if (player.volume != duckVolume) player.volume = duckVolume
-        }
         if (active?.isCompleted == false) return
-        if (gate.wasAnnounced()) { updateStatus("Canción anunciada"); return }
-        if (gate.exhausted()) return
-        val interval = prefs.getInt("interval", 0).coerceIn(0, 60) * 60_000L
-        if (!gate.canStart(now, interval)) return
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
-        if (title.isBlank()) { updateStatus("Esperando título de la canción"); return }
+        val songDue = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
+            gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
+        if (!songDue && !hourDue) {
+            updateStatus(if (gate.wasAnnounced()) "Canción anunciada · esperando siguiente evento" else "Esperando siguiente evento")
+            return
+        }
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val used = prefs.getString("used", "").orEmpty().split(",").mapNotNull(String::toIntOrNull).toSet()
         val (index, next) = cycle.next(used, prefs.getInt("last", -1))
         val phrasesEnabled = prefs.getBoolean("phrasesEnabled", true)
-        val time = if (prefs.getBoolean("time", false)) SimpleDateFormat("HH:mm", Locale("es", "PE")).format(Date()) else null
-        val metadata = title + if (artist.isBlank()) "." else ", de " + artist + "."
-        val prefix = if (phrasesEnabled) phrases[index].trimEnd(':', '.', '…') + "." else ""
-        val detail = listOfNotNull(time?.let { "Son las " + it + "." }, "Suena " + metadata).joinToString(" ")
-        val message = if (phrasesEnabled) cycle.message(index, title, artist, time) else detail
+        val hourText = if (hourDue) hourMessage(hourPhrase) else null
+        val prefix = phrases[index].trimEnd(':', '.', '…') + "."
+        val detail = "Suena " + title + if (artist.isBlank()) "." else ", de " + artist + "."
+        val songText = if (songDue) (if (phrasesEnabled) cycle.message(index,title,artist,null) else detail) else null
+        val message = listOfNotNull(hourText, songText).joinToString(" ")
         val provider = DjVoice.provider(app)
         val currentGeneration = generation
         target = player
-        updateStatus("Generando locución…")
+        updateStatus(if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         active = scope.launch {
             val clips = mutableListOf<File>()
             var started = false
             try {
                 if (provider == "android") clips += DjVoice.local(app, message)
-                else if (provider == "fish" && prefs.getBoolean("fishCache", false) && phrasesEnabled) {
-                    // If Android has no offline Spanish voice, the full cloud
-                    // announcement still works, just as the voice test does.
+                else if (!hourDue && songDue && phrasesEnabled && prefs.getBoolean("fishCache", false)) {
                     try {
                         clips += DjVoice.cloud(app, provider, prefix, cache = true)
                         clips += DjVoice.local(app, detail)
@@ -106,53 +110,67 @@ internal class RadioDj(context: Context, private val baseVolume: () -> Float) {
                     }
                 } else clips += DjVoice.cloud(app, provider, message)
                 ensureActive()
-                if (generation != currentGeneration || player.currentMediaItem?.mediaId != id || !player.isPlaying) {
-                    if (generation == currentGeneration) gate.interrupted(SystemClock.elapsedRealtime())
-                    return@launch
-                }
+                fun valid() = generation == currentGeneration && player.currentMediaItem?.mediaId == id && player.isPlaying
+                if (!valid()) return@launch
+                // A stale time announcement is never played after a slow response.
+                if (hourDue && !hours.pending(SystemClock.elapsedRealtime())) return@launch
                 for (clip in clips) {
-                    DjVoice.play(app, clip) {
+                    DjVoice.play(app, clip, beforeStart = {
+                        if (!valid()) throw CancellationException("Track changed")
+                        if (!started) ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
+                        if (!valid()) throw CancellationException("Track changed")
+                        if (hourDue && !started && !hours.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale hour")
+                    }, onStart = {
                         if (!started) {
-                            originalVolume = baseVolume().coerceIn(0f, 1f)
-                            duckVolume = originalVolume * DjVoice.musicGain(DjVoice.musicPercent(app))
-                            ducked = player
-                            player.volume = duckVolume
                             started = true
-                            gate.started(SystemClock.elapsedRealtime())
-                            updateStatus("Reproduciendo locución")
-                            if (phrasesEnabled) prefs.edit().putString("used", next.joinToString(",")).putInt("last", index).apply()
+                            if (songDue) {
+                                gate.started(SystemClock.elapsedRealtime())
+                                if (phrasesEnabled) prefs.edit().putString("used", next.joinToString(",")).putInt("last", index).apply()
+                            }
+                            if (hourDue) { hours.consumed(); hourPhrase++ }
+                            updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
-                    }
+                    })
                 }
-                updateStatus("Canción anunciada")
+                ramp(1f, DjVoice.release(app))
+                updateStatus(if (hourDue && !songDue) "Hora anunciada" else "Canción anunciada")
                 prefs.edit().putString("lastStatus", "Última locución reproducida").apply()
             } catch (e: TimeoutCancellationException) {
-                if (generation == currentGeneration) {
-                    gate.failed(SystemClock.elapsedRealtime())
+                if (generation == currentGeneration && !started) {
+                    if (songDue) gate.failed(SystemClock.elapsedRealtime())
+                    if (hourDue) hours.failed(SystemClock.elapsedRealtime())
                     updateStatus("Tiempo de espera de locución agotado")
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation == currentGeneration) {
-                    gate.failed(SystemClock.elapsedRealtime())
-                    updateStatus("Error de locución: " + e.javaClass.simpleName)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (generation == currentGeneration && !started) {
+                    if (songDue) gate.failed(SystemClock.elapsedRealtime())
+                    if (hourDue) hours.failed(SystemClock.elapsedRealtime())
                 }
+                updateStatus("Error de locución: " + e.javaClass.simpleName)
             } finally {
-                clips.forEach { DjVoice.removeTemporary(app, it) }
-                restore()
+                clips.forEach { DjVoice.removeTemporary(app,it) }
+                volume(1f)
                 target = null
             }
         }
     }
-    private fun restore() {
-        val p = ducked ?: return
-        ducked = null
-        runCatching { if (kotlin.math.abs(p.volume - duckVolume) < 0.001f) p.volume = baseVolume().coerceIn(0f, 1f) }
+    private fun hourMessage(index: Int): String {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+        val minute = cal.get(Calendar.MINUTE)
+        val part = when (cal.get(Calendar.HOUR_OF_DAY)) { in 0..5 -> "de la madrugada"; in 6..11 -> "de la mañana"; in 12..18 -> "de la tarde"; else -> "de la noche" }
+        val time = "$hour" + (if (minute == 0) " en punto" else " y $minute") + " " + part
+        return when (index % 4) {
+            0 -> (if (hour == 1) "Es la " else "Son las ") + time + "."
+            1 -> "Hora actual: " + time + "."
+            2 -> "Actualizamos la hora: " + time + "."
+            else -> (if (hour == 1) "Es la " else "Son las ") + time + ". Seguimos con música."
+        }
     }
     private fun cancel() {
         active?.cancel()
-        restore()
+        if (musicMultiplier != 1f) volume(1f)
     }
     fun close() { cancel(); scope.cancel() }
 }

@@ -40,6 +40,13 @@ internal fun MochyDjSettings() {
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var fish by remember { mutableStateOf(DjVoice.provider(context) == "fish") }
     var time by remember { mutableStateOf(prefs.getBoolean("time", false)) }
+    var songs by remember { mutableStateOf(prefs.getBoolean("announceSongs", true)) }
+    var hourInterval by remember { mutableStateOf(DjVoice.hourInterval(context)) }
+    var clockAligned by remember { mutableStateOf(prefs.getBoolean("clockAligned", true)) }
+    var studio by remember { mutableStateOf(com.mochyy.mochymusic.playback.queues.StudioEditionResolver.enabled(context)) }
+    var gain by remember { mutableStateOf(DjVoice.gain(context).toFloat()) }
+    var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
+    var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
     var cache by remember { mutableStateOf(prefs.getBoolean("fishCache", false)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
@@ -59,7 +66,7 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · Adaptive Radio 1.1", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · Studio Audio & FM Pro 1.2", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -73,10 +80,32 @@ internal fun MochyDjSettings() {
             fallback = it; radio.edit().putBoolean("soundalike", it).apply()
         }
         Text("Solo al agotarse las fuentes de la cola. Envía título y artista al proveedor externo; no envía tu cuenta. Los filtros nativos proceden del catálogo; los filtros locales usan radio e historial del dispositivo.", style = MaterialTheme.typography.bodySmall)
+        DjSwitch("Preferir versiones de estudio", studio) {
+            studio = it
+            radio.edit().putBoolean("preferStudio", it).apply()
+        }
+        Text("Conserva las recomendaciones y sustituye videos solo por equivalencias verificadas de título, artista y duración. No altera la canción actual ni las añadidas a mano.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
-        Text("Locutor FM", style = MaterialTheme.typography.titleLarge)
+        Text("Locutor FM Pro", style = MaterialTheme.typography.titleLarge)
         DjSwitch("Activar locutor", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }
-        DjSwitch("Anunciar hora", time) { time = it; prefs.edit().putBoolean("time", it).apply() }
+        DjSwitch("Anunciar cada canción", songs) { songs = it; prefs.edit().putBoolean("announceSongs", it).apply() }
+        DjSwitch("Anunciar hora de forma independiente", time) { time = it; prefs.edit().putBoolean("time", it).apply() }
+        if (time) {
+            Text("Frecuencia: cada " + if (hourInterval == 60) "hora" else "$hourInterval minutos")
+            for (minutes in com.mochyy.mochymusic.playback.dj.HourSchedule.intervals) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = hourInterval == minutes, onClick = {
+                        hourInterval = minutes; prefs.edit().putInt("hourInterval", minutes).apply()
+                    })
+                    Text(if (minutes == 60) "Cada hora" else "Cada $minutes minutos")
+                }
+            }
+            DjSwitch("Sincronizar con el reloj real", clockAligned) {
+                clockAligned = it; prefs.edit().putBoolean("clockAligned", it).apply()
+            }
+            Text(if (clockAligned) "Interviene a las horas exactas, incluso a mitad de canción."
+                else "Cuenta solo el tiempo que la música está reproduciéndose.", style = MaterialTheme.typography.bodySmall)
+        }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
@@ -99,7 +128,14 @@ internal fun MochyDjSettings() {
         } else Text("Voz Android: necesita una voz española instalada sin conexión.", style = MaterialTheme.typography.bodySmall)
         Text("Música durante locución: ${music.toInt()} %")
         Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..100f)
-        Text("Intervalo mínimo: ${interval.toInt()} min")
+        Text("Ganancia del locutor: " + (if (gain > 0) "+" else "") + "${gain.toInt()} dB")
+        Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { prefs.edit().putInt("gainDb", gain.toInt()).apply() }, valueRange = -12f..12f, steps = 23)
+        Text("Limitador de voz activo · techo -3 dBFS", style = MaterialTheme.typography.bodySmall)
+        Text("Descenso de música: ${attack.toInt()} ms")
+        Slider(value = attack, onValueChange = { attack = it }, onValueChangeFinished = { prefs.edit().putInt("attackMs", attack.toInt()).apply() }, valueRange = 100f..1500f, steps = 13)
+        Text("Recuperación de música: ${release.toInt()} ms")
+        Slider(value = release, onValueChange = { release = it }, onValueChangeFinished = { prefs.edit().putInt("releaseMs", release.toInt()).apply() }, valueRange = 100f..2000f, steps = 18)
+        Text("Intervalo mínimo entre anuncios de canciones: ${interval.toInt()} min")
         Slider(value = interval, onValueChange = { interval = it }, onValueChangeFinished = { prefs.edit().putInt("interval", interval.toInt()).apply() }, valueRange = 0f..60f, steps = 59)
         Text("Velocidad de voz: " + String.format(java.util.Locale.US, "%.2f×", speed))
         Slider(value = speed, onValueChange = { speed = it }, onValueChangeFinished = { prefs.edit().putFloat("speed", speed).apply() }, valueRange = .7f..1.4f)

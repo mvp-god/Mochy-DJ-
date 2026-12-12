@@ -1,7 +1,7 @@
 name: Mochy DJ Adaptive Radio ARM64
 on:
   push:
-    branches: [feature/adaptive-radio-v1]
+    branches: [feature/studio-fm-pro-v1-2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,7 +61,7 @@ jobs:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          assert counts.get("AdaptiveRadioTest",0) >= 3 and counts.get("MochyDjTest",0) >= 4 and counts.get("LocalQueueMoodTest",0) >= 2, counts
+          assert counts.get("AdaptiveRadioTest",0) >= 3 and counts.get("MochyDjTest",0) >= 4 and counts.get("LocalQueueMoodTest",0) >= 2 and counts.get("FmProTest",0) >= 6 and counts.get("StudioEditionTest",0) >= 3, counts
           print(f"{total} tests registered; zero failures; required DJ and radio tests passed")
           PY
       - name: Build ARM64 FOSS debug
@@ -73,15 +73,15 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/debug -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochy-DJ-Adaptive-Radio-1.0-ARM64.apk"
+          cp "$apk" "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose "output/Mochy-DJ-Adaptive-Radio-1.0-ARM64.apk"
-          unzip -t "output/Mochy-DJ-Adaptive-Radio-1.0-ARM64.apk"
+          "$signer" verify --verbose "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
+          unzip -t "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
           sha256sum output/*.apk > output/SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochy-DJ-Adaptive-Radio-1.0-ARM64
+          name: Mochy-DJ-Studio-FM-Pro-1.2-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6

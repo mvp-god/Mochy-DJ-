@@ -1,0 +1,60 @@
+package com.mochyy.mochymusic.playback.dj
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+@UnstableApi
+@Suppress("DEPRECATION")
+internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
+    private var pending = AudioProcessor.AudioFormat.NOT_SET
+    private var buffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var ended = false
+    private var frame = ShortArray(0)
+    private var limiter = SpeechLimiter(gainDb, 48000)
+
+    override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount < 1)
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        pending = inputAudioFormat
+        return inputAudioFormat
+    }
+    override fun isActive(): Boolean = pending != AudioProcessor.AudioFormat.NOT_SET
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val bytes = inputBuffer.remaining()
+        if (bytes == 0) return
+        check(frame.isNotEmpty() && bytes % (frame.size * 2) == 0)
+        if (buffer.capacity() < bytes) buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        else buffer.clear()
+        inputBuffer.order(ByteOrder.nativeOrder())
+        while (inputBuffer.hasRemaining()) {
+            for (i in frame.indices) frame[i] = inputBuffer.short
+            limiter.apply(frame)
+            for (sample in frame) buffer.putShort(sample)
+        }
+        buffer.flip()
+        output = buffer
+    }
+    override fun queueEndOfStream() { ended = true }
+    override fun getOutput(): ByteBuffer { val out = output; output = AudioProcessor.EMPTY_BUFFER; return out }
+    override fun isEnded(): Boolean = ended && output === AudioProcessor.EMPTY_BUFFER
+    @Deprecated("Deprecated in AudioProcessor")
+    override fun flush() {
+        output = AudioProcessor.EMPTY_BUFFER
+        ended = false
+        if (pending != AudioProcessor.AudioFormat.NOT_SET) {
+            frame = ShortArray(pending.channelCount)
+            limiter = SpeechLimiter(gainDb, pending.sampleRate)
+        }
+    }
+    @Deprecated("Deprecated in AudioProcessor")
+    override fun reset() {
+        pending = AudioProcessor.AudioFormat.NOT_SET
+        flush()
+        buffer = AudioProcessor.EMPTY_BUFFER
+        frame = ShortArray(0)
+    }
+}
