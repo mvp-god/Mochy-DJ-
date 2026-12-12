@@ -1,7 +1,7 @@
-name: Mochy DJ Adaptive Radio ARM64
+name: Mochy DJ FM Intelligence 1.3 ARM64
 on:
   push:
-    branches: [feature/studio-fm-pro-v1-2]
+    branches: [mochy-fm-intelligence-1.3-dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,7 +61,10 @@ jobs:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          assert counts.get("AdaptiveRadioTest",0) >= 3 and counts.get("MochyDjTest",0) >= 4 and counts.get("LocalQueueMoodTest",0) >= 2 and counts.get("FmProTest",0) >= 6 and counts.get("StudioEditionTest",0) >= 3, counts
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "FmIntelligenceTest": 4}
+          for name, minimum in required.items():
+              assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
+              print(f"{name}: {counts[name]} passed")
           print(f"{total} tests registered; zero failures; required DJ and radio tests passed")
           PY
       - name: Build ARM64 FOSS debug
@@ -73,20 +76,29 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/debug -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
+          cp "$apk" "output/Mochy-DJ-FM-Intelligence-1.3-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
-          unzip -t "output/Mochy-DJ-Studio-FM-Pro-1.2-ARM64.apk"
+          "$signer" verify --verbose "output/Mochy-DJ-FM-Intelligence-1.3-ARM64.apk"
+          unzip -t "output/Mochy-DJ-FM-Intelligence-1.3-ARM64.apk"
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("output/Mochy-DJ-FM-Intelligence-1.3-ARM64.apk") as apk:
+              abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
+              assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
+              print("Verified ARM64-only native libraries:", abis)
+          PY
           sha256sum output/*.apk > output/SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochy-DJ-Studio-FM-Pro-1.2-ARM64
+          name: Mochy-DJ-FM-Intelligence-1.3-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochy-DJ-test-reports
-          path: app/build/reports/tests/
+          name: Mochy-DJ-1.3-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/testArm64FossDebugUnitTest/
           if-no-files-found: ignore
