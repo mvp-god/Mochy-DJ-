@@ -61,7 +61,7 @@ jobs:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          assert counts.get("AdaptiveRadioTest",0) >= 3 and counts.get("MochyDjTest",0) >= 4, counts
+          assert counts.get("AdaptiveRadioTest",0) >= 3 and counts.get("MochyDjTest",0) >= 4 and counts.get("LocalQueueMoodTest",0) >= 2, counts
           print(f"{total} tests registered; zero failures; required DJ and radio tests passed")
           PY
       - name: Build ARM64 FOSS debug

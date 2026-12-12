@@ -894,6 +894,7 @@ class MusicService :
     val queueMoodLoading = MutableStateFlow(false)
     val localQueueMood = MutableStateFlow<com.mochyy.mochymusic.playback.queues.LocalQueueMood?>(null)
     private var queueMoodProvider: String? = null
+    private var queueMoodNativeRequested = false
     private var queueMoodRequest = 0L
     private var queueMoodSeedId: String? = null
     private var queueMoodJob: Job? = null
@@ -3050,6 +3051,7 @@ class MusicService :
         if (CatalogBackend.queueMoodsEnabled.value && radioQueue.lastQueueChips.isNotEmpty()) {
             queueMoodSeedId = currentMediaId
             queueMoodProvider = CatalogBackend.activeModuleId
+            queueMoodNativeRequested = true
             localQueueMood.value = null
             queueMoodChips.value = radioQueue.lastQueueChips
         }
@@ -3063,13 +3065,21 @@ class MusicService :
         val provider = CatalogBackend.activeModuleId
         if (currentId == null || currentId.startsWith("LOCAL_") || provider == null ||
             !CatalogBackend.queueMoodsEnabled.value) {
+            val changed = queueMoodSeedId != currentId || queueMoodProvider != provider
+            if (changed || queueMoodNativeRequested) {
+                queueMoodRequest++
+                queueMoodJob?.cancel()
+                queueMoodLoading.value = false
+            }
             queueMoodChips.value = emptyList()
-            if (queueMoodSeedId != currentId || queueMoodProvider != provider) localQueueMood.value = null
+            if (changed) localQueueMood.value = null
             queueMoodSeedId = currentId
             queueMoodProvider = provider
+            queueMoodNativeRequested = false
             return
         }
-        if (queueMoodSeedId == currentId && queueMoodProvider == provider) return
+        if (queueMoodSeedId == currentId && queueMoodProvider == provider && queueMoodNativeRequested) return
+        queueMoodNativeRequested = true
         queueMoodJob?.cancel()
         val request = ++queueMoodRequest
         queueMoodSeedId = currentId
@@ -3125,10 +3135,8 @@ class MusicService :
                     .filter { it.endpoint != null }.distinctBy { it.title }
                     .map { it.copy(isSelected = it.title == chip.title) }
             } finally {
-                if (request == queueMoodRequest) {
-                    queueMoodLoading.value = false
-                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
-                }
+                if (request == queueMoodRequest) queueMoodLoading.value = false
+                if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
             }
         }
     }
@@ -3175,10 +3183,8 @@ class MusicService :
                 localQueueMood.value = mode
                 showBanner(mode.label + " · tanda local")
             } finally {
-                if (request == queueMoodRequest) {
-                    queueMoodLoading.value = false
-                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
-                }
+                if (request == queueMoodRequest) queueMoodLoading.value = false
+                if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
             }
         }
     }
