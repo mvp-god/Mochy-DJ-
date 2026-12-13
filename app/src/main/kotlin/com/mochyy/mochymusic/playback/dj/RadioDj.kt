@@ -153,7 +153,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val bulletinKey = external?.let { "bulletin_" + it.kind.name }
         val bulletinText = if (external != null && bulletinKey != null) FmVariedPhrases.bulletin(external.kind, rotation.peek(bulletinKey, FmVariedPhrases.BulletinCount), external.text) else null
         val message = listOfNotNull(greeting, hourText, fact, songText, contextFact?.text, bulletinText).joinToString(" ")
-        val provider = if (external != null || (contextFact != null && OfflineMode.isOn)) "android" else DjVoice.provider(app)
+        val provider = if (external != null && !prefs.getBoolean("fishBulletins", true)) "android" else DjVoice.provider(app)
+        val hourMinute = System.currentTimeMillis() / 60_000L
         val currentGeneration = generation
         val speechDevice = outputDevice()
         speechRouteId = speechDevice?.id
@@ -164,29 +165,21 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             val clips = mutableListOf<File>()
             var started = false
             try {
-                if (provider == "android") clips += DjVoice.local(app, message)
-                else if (!hourDue && !factDue && !greetingDue && songDue && phrasesEnabled && prefs.getBoolean("fishCache", false)) {
-                    try {
-                        clips += DjVoice.cloud(app, provider, prefix, cache = true)
-                        clips += DjVoice.local(app, detail)
-                    } catch (e: CancellationException) {
-                        if (e !is TimeoutCancellationException) throw e
-                        clips.forEach { DjVoice.removeTemporary(app,it) }; clips.clear()
-                        clips += DjVoice.cloud(app, provider, message)
-                    } catch (e: Exception) {
-                        clips.forEach { DjVoice.removeTemporary(app,it) }; clips.clear()
-                        clips += DjVoice.cloud(app, provider, message)
-                    }
-                } else clips += DjVoice.cloud(app, provider, message)
+                val split = !hourDue && !factDue && !greetingDue && songDue && selection != null
+                // Keep original prefix assets and reuse the title/artist separately, both from Fish.
+                val titleDetail = title + if (artist.isBlank()) "." else ", de " + artist + "."
+                val prepared = DjVoice.prepare(app, provider, message, prefix.takeIf { split }, titleDetail.takeIf { split })
+                clips += prepared.files
+                val voiceSource = prepared.source
                 val duration = if (introEnd != null) SmartIntroLoader.speechDuration(clips) else null
                 ensureActive()
                 fun fitsIntro() = introEnd == null || (duration != null && SmartIntroWindow.fits(introEnd, player.currentPosition, duration, player.playbackParameters.speed, DjVoice.attack(app).toLong() + DjVoice.release(app).toLong()))
                 fun valid() = generation == currentGeneration && player.currentMediaItem?.mediaId == id && player.isPlaying &&
                     SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id)
-                if (!valid()) return@launch
+                if (!valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
                 if (!fitsIntro()) { updateStatus("Intro inteligente · locución no cabe"); return@launch }
                 // A stale time announcement is never played after a slow response.
-                if (hourDue && !hours.pending(SystemClock.elapsedRealtime())) return@launch
+                if (hourDue && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute)) return@launch
                 if (factDue && !facts.pending(SystemClock.elapsedRealtime())) return@launch
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
@@ -198,15 +191,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         if (!valid()) throw CancellationException("Track changed")
                         if (!started && !fitsIntro()) throw CancellationException("Intro too short after attack")
                         if (introEnd != null && SmartIntroWindow.stop(introEnd, player.currentPosition)) throw CancellationException("Intro ended")
-                        if (hourDue && !started && !hours.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale hour")
+                        if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
                         if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
-                        if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true) || (OfflineMode.isOn && provider != "android"))) throw CancellationException("Stale or disabled context")
-                        if (external != null && !started && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) throw CancellationException("Stale bulletin")
+                        if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true))) throw CancellationException("Stale or disabled context")
+                        if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
                         if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                     }, onStart = {
                         if (!started) {
                             started = true
-                            prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").apply()
+                            prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
                                 selection?.let { prefs.edit().putString("used", it.second.joinToString(",")).putInt("last", it.first).apply() }

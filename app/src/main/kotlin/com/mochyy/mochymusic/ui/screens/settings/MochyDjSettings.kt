@@ -56,7 +56,10 @@ internal fun MochyDjSettings() {
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
     var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", false)) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
-    var cache by remember { mutableStateOf(prefs.getBoolean("fishCache", false)) }
+    var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
+    var cacheBusy by remember { mutableStateOf(false) }
+    var lastVoice by remember { mutableStateOf(prefs.getString("fmVoiceSource", "Sin locuciones recientes").orEmpty()) }
+    var fishBulletins by remember { mutableStateOf(prefs.getBoolean("fishBulletins", true)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
     var model by remember { mutableStateOf(prefs.getString("fish_model", "s3-pro-free").orEmpty()) }
     var secret by remember { mutableStateOf("") }
@@ -69,12 +72,14 @@ internal fun MochyDjSettings() {
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
+            if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Smart Rotation & Intro 1.8 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Smart Voice Cache 1.9 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -169,7 +174,18 @@ internal fun MochyDjSettings() {
                 } else message = "No se pudo cifrar la clave; no se guardó"
             }) { Text("Guardar configuración") }
             TextButton(onClick = { DjVoice.setKey(context, "fish", null); secret = ""; message = "Clave eliminada" }) { Text("Eliminar clave") }
-            DjSwitch("Guardar frases de Fish (máx. 32 MiB)", cache) { cache = it; prefs.edit().putBoolean("fishCache", it).apply() }
+            Text("Caché automática Fish · hasta 32 MiB / 512 clips", style = MaterialTheme.typography.titleMedium)
+            Text("Primero reutiliza audio de la misma voz y modelo. Si falta audio, consulta Fish; ante un fallo o falta de conexión, usa Android TTS para toda la locución. Android puede liberar esta caché.", style = MaterialTheme.typography.bodySmall)
+            Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
+            cacheInfo?.let { (count, bytes) ->
+                Text("$count clips · " + String.format(java.util.Locale.US, "%.2f MiB", bytes / 1048576.0), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !cacheBusy, onClick = { scope.launch { cacheBusy = true; try { cacheInfo = DjVoice.cacheStats(context) } finally { cacheBusy = false } } }) { Text("Actualizar") }
+                TextButton(enabled = !cacheBusy, onClick = { scope.launch { cacheBusy = true; try { DjVoice.clearFishCache(context); cacheInfo = DjVoice.cacheStats(context) } finally { cacheBusy = false } } }) { Text("Limpiar caché") }
+            }
+            DjSwitch("Usar Fish también en clima y noticias", fishBulletins) { fishBulletins = it; prefs.edit().putBoolean("fishBulletins", it).apply() }
+            Text("Fish recibe el texto de los boletines, incluida la ciudad del clima, si activas esta opción. No recibe las coordenadas de ubicación directamente. Los audios guardados pueden contener esa información.", style = MaterialTheme.typography.bodySmall)
         } else Text("Voz Android: necesita una voz española instalada sin conexión.", style = MaterialTheme.typography.bodySmall)
         Text("Música durante locución: ${music.toInt()} %")
         Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..100f)

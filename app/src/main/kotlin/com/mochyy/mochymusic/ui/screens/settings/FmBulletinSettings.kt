@@ -75,7 +75,7 @@ import com.mochyy.mochymusic.playback.dj.NewsCategory
         listOf("fmWeatherTemp" to "Temperatura y sensación térmica","fmWeatherRain" to "Estado del cielo y probabilidad de precipitación","fmWeatherHumidity" to "Humedad","fmWeatherWind" to "Viento").forEach { (key,label) ->
             BulletinToggle(label,choices[key]==true) { choices[key]=it; prefs.edit().putBoolean(key,it).apply() }
         }
-        Text("Ciudad o coordenadas redondeadas enviadas a Open-Meteo. Sin GPS activo ni permiso de fondo. Boletines con voz local.",style=MaterialTheme.typography.bodySmall)
+        Text("Ciudad o coordenadas redondeadas enviadas a Open-Meteo. Sin GPS activo ni permiso de fondo. Boletines con la voz seleccionada; Fish puede recibir la ciudad en el texto si se habilita en el locutor.",style=MaterialTheme.typography.bodySmall)
         TextButton(onClick={open("https://open-meteo.com/")}) { Text("Open-Meteo · datos CC BY 4.0 · uso no comercial") }
     }
     HorizontalDivider()

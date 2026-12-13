@@ -16,7 +16,13 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URL
 import java.net.HttpURLConnection
-import java.security.MessageDigest
+import android.os.SystemClock
+import com.mochyy.mochymusic.utils.OfflineMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -121,31 +127,88 @@ internal object DjVoice {
         }
     }
 
-    /** Only official HTTPS endpoints; never send a credential to redirects. */
-    suspend fun cloud(context: Context, provider: String, message: String, cache: Boolean = false): File = withContext(Dispatchers.IO) {
-        require(provider == "fish") { "Proveedor de voz no disponible" }
-        val pref = prefs(context)
-        val voice = pref.getString("fish_voice", "").orEmpty().trim()
-        require(voice.isNotBlank()) { "Falta el ID de voz" }
-        val model = pref.getString("fish_model", "s3-pro-free").orEmpty().ifBlank { "s3-pro-free" }
-        val cacheDir = File(context.cacheDir, "dj-fish").apply { mkdirs() }
-        val digest = MessageDigest.getInstance("SHA-256").digest((provider + "|" + model + "|" + voice + "|" + message).toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
-        val saved = File(cacheDir, digest + ".mp3")
-        if (cache && saved.isFile && saved.length() > 0) {
-            saved.setLastModified(System.currentTimeMillis())
-            return@withContext saved
+    private val fishMutex = Mutex()
+    private var retryAt = 0L
+    private fun cache(context: Context) = FishVoiceCache(File(context.cacheDir, "dj-fish"))
+    private fun model(pref: android.content.SharedPreferences) =
+        pref.getString("fish_model", "s3-pro-free").orEmpty().ifBlank { "s3-pro-free" }
+
+    suspend fun cacheStats(context: Context): Pair<Int, Long> = withContext(Dispatchers.IO) {
+        fishMutex.withLock { cache(context).prune(); cache(context).stats() }
+    }
+    suspend fun clearFishCache(context: Context) = withContext(Dispatchers.IO) {
+        fishMutex.withLock { cache(context).clear() }
+    }
+    private class FishHttp(val status: Int, val retryAfter: String?) : Exception("Fish HTTP $status")
+
+    /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
+     * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
+     */
+    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null): PreparedDjSpeech {
+        if (provider != "fish") return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
+        val clips = mutableListOf<File>()
+        var delivered = false
+        try {
+            val source = withContext(Dispatchers.IO) {
+                fishMutex.withLock {
+                    val pref = prefs(context)
+                    val id = pref.getString("fish_voice", "").orEmpty().trim()
+                    require(id.isNotBlank()) { "Falta el ID de voz" }
+                    val model = model(pref)
+                    val store = cache(context)
+                    val fullKey = FishCachePolicy.key(model, id, message)
+                    val fullHit = store.hit(fullKey, context.cacheDir)
+                    if (fullHit != null) {
+                        clips += fullHit
+                        return@withLock "Fish · caché"
+                    }
+                    var requested = false
+                    for (part in FishCachePolicy.parts(message, prefix, detail)) {
+                        currentCoroutineContext().ensureActive()
+                        val hash = FishCachePolicy.key(model, id, part)
+                        val hit = store.hit(hash, context.cacheDir)
+                        if (hit != null) { clips += hit; continue }
+                        if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
+                            throw IllegalStateException("Fish sin conexión o en espera")
+                        val secret = key(context, "fish")
+                        require(secret.isNotBlank()) { "Falta la clave API" }
+                        val file = try {
+                            requestFish(context, model, id, part, secret)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            val http = e as? FishHttp
+                            retryAt = SystemClock.elapsedRealtime() + FishCachePolicy.retryMs(http?.status ?: 0, http?.retryAfter, System.currentTimeMillis())
+                            throw e
+                        }
+                        clips += file
+                        currentCoroutineContext().ensureActive()
+                        runCatching { store.put(hash, file) }
+                        requested = true
+                    }
+                    if (requested) "Fish Audio" else "Fish · caché"
+                }
+            }
+            delivered = true
+            return PreparedDjSpeech(clips.toList(), source)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            // Rebuild the entire announcement with one local voice, never a half-Fish/half-TTS sentence.
+            return PreparedDjSpeech(listOf(local(context, message)), "Android TTS · respaldo")
+        } finally {
+            if (!delivered) clips.forEach { removeTemporary(context, it) }
         }
-        val secret = key(context, provider)
-        require(secret.isNotBlank()) { "Falta la clave API" }
-        val endpoint = "https://api.fish.audio/v1/tts"
+    }
+
+    /** Only official HTTPS endpoint; no credential redirects, automatic retries or pre-generation. */
+    private fun requestFish(context: Context, model: String, voice: String, message: String, secret: String): File {
         val payload = JSONObject().put("text", message).put("reference_id", voice).put("format", "mp3")
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
-        val conn = URL(endpoint).openConnection() as HttpURLConnection
+        val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 20_000
+            conn.connectTimeout = 5000
+            conn.readTimeout = 8000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "audio/mpeg")
@@ -153,41 +216,28 @@ internal object DjVoice {
             conn.setRequestProperty("model", model)
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
-            check(status in 200..299) { "Error de voz API (HTTP " + status + ")" }
+            if (status !in 200..299) throw FishHttp(status, conn.getHeaderField("Retry-After"))
             conn.inputStream.use { input ->
                 output.outputStream().use { out ->
                     val buffer = ByteArray(8192)
                     var total = 0L
+                    val started = SystemClock.elapsedRealtime()
                     while (true) {
+                        check(SystemClock.elapsedRealtime() - started < 20_000L) { "Tiempo de descarga de voz" }
                         val count = input.read(buffer)
                         if (count == -1) break
                         total += count
-                        check(total <= 8L * 1024 * 1024) { "Clip demasiado grande" }
+                        check(total <= FishCachePolicy.MaxClip) { "Clip demasiado grande" }
                         out.write(buffer, 0, count)
                     }
                 }
             }
-            check(output.length() > 0) { "Audio API vacío" }
-            if (cache) {
-                output.copyTo(saved, overwrite = true)
-                output.delete()
-                saved.setLastModified(System.currentTimeMillis())
-                val files = cacheDir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.lastModified() }
-                var size = files.sumOf { it.length() }
-                for (file in files) {
-                    if (size <= 32L * 1024 * 1024) break
-                    if (file == saved) continue
-                    val length = file.length()
-                    if (file.delete()) size -= length
-                }
-                saved
-            } else output
+            check(FishCachePolicy.valid(output)) { "Audio API no válido" }
+            return output
         } catch (e: Throwable) {
             output.delete()
             throw e
-        } finally {
-            conn.disconnect()
-        }
+        } finally { conn.disconnect() }
     }
 
     fun removeTemporary(context: Context, file: File) {
@@ -259,7 +309,7 @@ internal object DjVoice {
 
     suspend fun sample(context: Context, provider: String) {
         val message = "Bienvenidos a Mochy DJ. Disfruta de tu música favorita."
-        val file = if (provider == "android") local(context, message) else cloud(context, provider, message)
-        try { play(context, file) } finally { removeTemporary(context, file) }
+        val prepared = prepare(context, provider, message)
+        try { prepared.files.forEach { play(context, it) } } finally { prepared.files.forEach { removeTemporary(context, it) } }
     }
 }
