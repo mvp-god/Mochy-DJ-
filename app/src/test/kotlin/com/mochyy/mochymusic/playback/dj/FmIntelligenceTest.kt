@@ -31,11 +31,15 @@ class FmIntelligenceTest {
     }
     @Test fun factsAdvanceOnlyAfterConsumption() {
         val fm = FmIntelligence()
-        val first = fm.fact()
-        assertEquals(first, fm.fact())
-        fm.consumeFact()
-        assertNotEquals(first, fm.fact())
-        repeat(4) { fm.consumeFact() }
-        assertEquals(first, fm.fact())
+        val seen = mutableSetOf<String>()
+        var last = ""
+        repeat(9) {
+            val current = fm.fact()
+            assertEquals(current, fm.fact())
+            assertTrue(seen.add(current))
+            fm.consumeFact()
+            last = current
+        }
+        assertNotEquals(last, fm.fact())
     }
 }

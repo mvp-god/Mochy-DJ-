@@ -54,6 +54,7 @@ internal fun MochyDjSettings() {
     var gain by remember { mutableStateOf(DjVoice.gain(context).toFloat()) }
     var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
+    var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", false)) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
     var cache by remember { mutableStateOf(prefs.getBoolean("fishCache", false)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
@@ -73,7 +74,7 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM USB Compatibility 1.7 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Smart Rotation & Intro 1.8 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -148,6 +149,9 @@ internal fun MochyDjSettings() {
             Text("Datos musicales generales, sin conexión ni modelo generativo.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
+        Text("200 frases originales en orden aleatorio sin reemplazo. Las variantes de hora, saludos, cultura, clima y noticias también rotan y conservan su progreso.", style = MaterialTheme.typography.bodySmall)
+        DjSwitch("Intro inteligente (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
+        if (smartIntro) Text("Solo anuncia cuando las letras sincronizadas guardadas sugieren una introducción suficiente. Si no hay datos, la locución se omite. No es un detector acústico; no descarga canciones ni letras nuevas.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
         }
