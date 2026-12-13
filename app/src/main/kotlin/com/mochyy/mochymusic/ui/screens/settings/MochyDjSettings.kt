@@ -73,7 +73,7 @@ internal fun MochyDjSettings() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Intelligence Extended 1.6 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM USB Compatibility 1.7 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -169,6 +169,8 @@ internal fun MochyDjSettings() {
         } else Text("Voz Android: necesita una voz española instalada sin conexión.", style = MaterialTheme.typography.bodySmall)
         Text("Música durante locución: ${music.toInt()} %")
         Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..100f)
+        Text("El locutor sigue la salida multimedia seleccionada. La ganancia se aplica a la siguiente locución, con limitador de picos; no modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
+        Text("Última salida solicitada: " + prefs.getString("fmSpeechRoute", "Sin locuciones recientes").orEmpty(), style = MaterialTheme.typography.bodySmall)
         Text("Ganancia del locutor: " + (if (gain > 0) "+" else "") + "${gain.toInt()} dB")
         Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { prefs.edit().putInt("gainDb", gain.toInt()).apply() }, valueRange = -12f..12f, steps = 23)
         Text("Limitador de voz activo · techo -3 dBFS", style = MaterialTheme.typography.bodySmall)

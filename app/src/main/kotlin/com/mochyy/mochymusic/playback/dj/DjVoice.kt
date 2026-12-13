@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.playback.dj
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -195,7 +196,7 @@ internal object DjVoice {
 
     /** A separate PCM speech deck with its own gain and peak limiter. No audio focus request. */
     @androidx.media3.common.util.UnstableApi
-    suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {}, onStart: () -> Unit = {}) =
+    suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {}, onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
         withContext(Dispatchers.Main) {
             val limiter = SpeechAudioProcessor(gain(context))
             val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
@@ -210,7 +211,9 @@ internal object DjVoice {
             try {
                 player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+                // Match the multimedia output without opening direct USB or changing hardware volume.
+                player.setPreferredAudioDevice(preferredDevice)
                 player.playbackParameters = androidx.media3.common.PlaybackParameters(speed(context), 1f)
                 withTimeout(45_000L) {
                     suspendCancellableCoroutine<Unit> { cont ->

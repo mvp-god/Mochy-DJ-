@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.playback.dj
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.os.SystemClock
 import androidx.media3.exoplayer.ExoPlayer
 import com.mochyy.mochymusic.db.MusicDatabase
@@ -11,7 +12,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -26,6 +27,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
     private var currentKey: String? = null
     private var active: Job? = null
     private var target: ExoPlayer? = null
+    private var speechRouteId: Int? = null
     private var generation = 0L
     private var status = ""
     private var hourPhrase = 0
@@ -96,7 +98,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                 player.getMediaItemAt(nextIndex).metadata else null
             contextLoader.refresh(metadata, nextMetadata)
         }
-        if (active?.isCompleted == false) return
+        if (active?.isCompleted == false) {
+            if (active?.isActive == true && !SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id)) {
+                generation++; gate.interrupted(now); cancel()
+                updateStatus("Salida de audio cambiada · locución cancelada")
+            }
+            return
+        }
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
         val songDue = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
             gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
@@ -124,6 +132,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
         val message = listOfNotNull(greeting, hourText, fact, songText, contextFact?.text, external?.text).joinToString(" ")
         val provider = if (external != null || (contextFact != null && OfflineMode.isOn)) "android" else DjVoice.provider(app)
         val currentGeneration = generation
+        val speechDevice = outputDevice()
+        speechRouteId = speechDevice?.id
         target = player
         updateStatus(if (external != null) "Preparando boletín · ${external.source}" else if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         active = scope.launch {
@@ -145,7 +155,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                     }
                 } else clips += DjVoice.cloud(app, provider, message)
                 ensureActive()
-                fun valid() = generation == currentGeneration && player.currentMediaItem?.mediaId == id && player.isPlaying
+                fun valid() = generation == currentGeneration && player.currentMediaItem?.mediaId == id && player.isPlaying &&
+                    SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id)
                 if (!valid()) return@launch
                 // A stale time announcement is never played after a slow response.
                 if (hourDue && !hours.pending(SystemClock.elapsedRealtime())) return@launch
@@ -153,7 +164,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
                 for (clip in clips) {
-                    DjVoice.play(app, clip, beforeStart = {
+                    DjVoice.play(app, clip, preferredDevice = speechDevice, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
                         if (!started) ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
                         if (!valid()) throw CancellationException("Track changed")
@@ -165,6 +176,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                     }, onStart = {
                         if (!started) {
                             started = true
+                            prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
                                 if (phrasesEnabled) prefs.edit().putString("used", next.joinToString(",")).putInt("last", index).apply()
@@ -206,6 +218,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ap
                 clips.forEach { DjVoice.removeTemporary(app,it) }
                 volume(1f)
                 target = null
+                speechRouteId = null
             }
         }
     }
