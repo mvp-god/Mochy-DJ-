@@ -18,12 +18,12 @@ internal class FmIntelligence(private val rotation: FmPhraseRotation = FmPhraseR
         val band = when (hour) { in 0..5 -> 0; in 6..11 -> 1; in 12..18 -> 2; else -> 3 }
         val key = "greeting" + band
         greetingKey = key
-        val old = listOf("Buena madrugada. Estás en Mochy DJ.", "Buenos días. Bienvenido a Mochy DJ.",
-            "Buenas tardes. Disfruta la música con Mochy DJ.", "Buenas noches. La música sigue en Mochy DJ.")
+        val old = listOf("Buena madrugada. Estás en Mochi DJ.", "Buenos días. Bienvenido a Mochi DJ.",
+            "Buenas tardes. Disfruta la música con Mochi DJ.", "Buenas noches. La música sigue en Mochi DJ.")
         val extra = listOf("Buena madrugada. Oye, qué gusto acompañarte con música.",
             "Buenos días. ¡Arriba ese ánimo, que arranca la música!",
             "Buenas tardes. Qué gusto tenerte por aquí, seguimos con buena música.",
-            "Buenas noches. A disfrutar de este momento con Mochy DJ.")
+            "Buenas noches. A disfrutar de este momento con Mochi DJ.")
         return if (rotation.peek(key, 2) == 0) old[band] else extra[band]
     }
 

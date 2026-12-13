@@ -196,13 +196,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val selectedKinds = mutableListOf<FmIntervention>()
         fun choose(kind: FmIntervention): String {
             selectedKinds += kind
-            return bank.entries(kind)[rotation.peek(personalities.rotationKey(profile, kind), kind.count)]
+            return bank.entries(kind)[rotation.peek(personalities.rotationKey(profile, kind), kind.count)].replace("Mochy DJ", "Mochi DJ")
         }
         val legacy = if (songDue && phrasesEnabled && profile == FmPersonality.ORIGINAL) {
             val used = prefs.getString("used", "").orEmpty().split(",").mapNotNull(String::toIntOrNull).toSet()
             PhraseCycle(phrases).next(used, prefs.getInt("last", -1))
         } else null
-        val songPhrase = if (songDue && phrasesEnabled) legacy?.let { phrases[it.first] } ?: choose(FmIntervention.SONG) else null
+        val songPhrase = if (songDue && phrasesEnabled) legacy?.let { phrases[it.first].replace("Mochy DJ", "Mochi DJ") } ?: choose(FmIntervention.SONG) else null
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val prefix = songPhrase?.trimEnd(':', '.', '…')?.plus(".")
         val detail = title + if (artist.isBlank()) "." else ", de " + artist + "."

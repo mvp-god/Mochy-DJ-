@@ -1,4 +1,4 @@
-name: Mochy DJ 2.0 Release ARM64
+name: Mochi DJ 2.0 Release ARM64
 on:
   push:
     branches: [mochy-dj-2.0-stable]
@@ -127,24 +127,25 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochy-DJ-2.0-Ultimate-Stable-ARM64.apk"
+          cp "$apk" "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/Mochy-DJ-2.0-Ultimate-Stable-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk" | tee output/SIGNING-REPORT.txt
           expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' output/SIGNING-REPORT.txt | head -1 | tr '[:upper:]' '[:lower:]')"
           test -n "$actual" && test "$actual" = "$expected"
           echo "Verified APK uses project certificate SHA-256: $actual"
-          "$aapt" dump badging "output/Mochy-DJ-2.0-Ultimate-Stable-ARM64.apk" > output/APK-INFO.txt
+          "$aapt" dump badging "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk" > output/APK-INFO.txt
           grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
           grep -Fq "versionCode='20000'" output/APK-INFO.txt
           grep -Fq "versionName='2.0.0'" output/APK-INFO.txt
+          grep -Fq "application-label:'Mochi DJ'" output/APK-INFO.txt
           if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
-          unzip -t "output/Mochy-DJ-2.0-Ultimate-Stable-ARM64.apk"
+          unzip -t "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/Mochy-DJ-2.0-Ultimate-Stable-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               print("Verified ARM64-only native libraries:", abis)
@@ -155,13 +156,13 @@ jobs:
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochy-DJ-2.0-Ultimate-Stable-ARM64
+          name: Mochi-DJ-2.0-Ultimate-Stable-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochy-DJ-2.0-test-reports
+          name: Mochi-DJ-2.0-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/
