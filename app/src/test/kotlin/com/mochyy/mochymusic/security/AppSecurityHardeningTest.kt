@@ -172,16 +172,29 @@ class AppSecurityHardeningTest {
 
     @Test
     fun apkVerifierUrlAllowlistAndSafeFilename() {
-        assertTrue(ApkVerifier.isAllowedUpdateUrl("https://github.com/realidkroo/Mochy-Music/releases/download/v8.4.0/mochy.apk"))
+        // The fork must update only from its own repository, never the upstream app.
+        assertTrue(ApkVerifier.isAllowedUpdateUrl("https://github.com/mvp-god/Mochy-DJ-/releases/download/mochy-dj-v2.0.0/Mochi-DJ-ARM64.apk"))
         assertTrue(ApkVerifier.isAllowedUpdateUrl("https://objects.githubusercontent.com/github-production-release-asset/mochy.apk"))
         assertTrue(ApkVerifier.isAllowedUpdateUrl("https://release-assets.githubusercontent.com/abc/mochy.apk"))
 
-        assertFalse(ApkVerifier.isAllowedUpdateUrl("http://github.com/realidkroo/Mochy-Music/releases/download/v8.4.0/mochy.apk"))
-        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com/attacker/Mochy-Music/releases/download/v9.0/evil.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("http://github.com/mvp-god/Mochy-DJ-/releases/download/mochy-dj-v2.0.0/mochy.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com/realidkroo/Mochy-Music/releases/download/v8.4.0/mochy.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com/attacker/Mochy-DJ-/releases/download/v2/evil.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com/mvp-god/Mochy-DJ--fake/releases/download/v2/evil.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com/mvp-god/Mochy-DJ-/raw/main/mochy.apk"))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://github.com.attacker.example/mvp-god/Mochy-DJ-/releases/download/v2/evil.apk"))
         assertFalse(ApkVerifier.isAllowedUpdateUrl("https://evil.example/mochy.apk"))
-        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://user:pass@github.com/realidkroo/Mochy-Music/releases/download/v1/a.apk"))
-        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://nightly.link/realidkroo/Mochy-Music/workflows/nightly.yml/main/app.zip"))
-        assertTrue(ApkVerifier.isAllowedUpdateUrl("https://nightly.link/realidkroo/Mochy-Music/workflows/nightly.yml/main/app.zip", allowNightlyLink = true))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://user:pass@github.com/mvp-god/Mochy-DJ-/releases/download/v2/a.apk"))
+
+        // Release downloads never opt into nightly links; the helper's explicit opt-in
+        // remains restricted to the fork repository on nightly.link.
+        val forkNightly = "https://nightly.link/mvp-god/Mochy-DJ-/workflows/nightly.yml/main/app.zip"
+        val upstreamNightly = "https://nightly.link/realidkroo/Mochy-Music/workflows/nightly.yml/main/app.zip"
+        assertFalse(ApkVerifier.isAllowedUpdateUrl(forkNightly))
+        assertTrue(ApkVerifier.isAllowedUpdateUrl(forkNightly, allowNightlyLink = true))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl(upstreamNightly))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl(upstreamNightly, allowNightlyLink = true))
+        assertFalse(ApkVerifier.isAllowedUpdateUrl("https://nightly.link/attacker/Mochy-DJ-/workflows/nightly.yml/main/app.zip", allowNightlyLink = true))
 
         assertTrue(ApkVerifier.isSafeExternalWebUrl("https://github.com/realidkroo/Mochy-Music/releases"))
         assertFalse(ApkVerifier.isSafeExternalWebUrl("http://github.com/realidkroo/Mochy-Music/releases"))
