@@ -6714,7 +6714,7 @@ class MusicService :
 
         override fun releasePreviewPlayer(player: ExoPlayer) {
             runCatching {
-                radioDj?.cancelForTransport()
+                if (this@MusicService.player === player) radioDj?.cancelForTransport()
                 player.stop()
                 player.clearMediaItems()
                 player.release()

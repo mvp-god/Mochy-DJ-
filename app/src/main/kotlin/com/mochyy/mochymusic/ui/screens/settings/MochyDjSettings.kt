@@ -67,6 +67,7 @@ internal fun MochyDjSettings() {
     var model by remember { mutableStateOf(prefs.getString("fish_model", "s3-pro-free").orEmpty()) }
     var secret by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(prefs.getString("automaticStatus", "Esperando reproducción").orEmpty()) }
+    var schedulerStatus by remember { mutableStateOf(prefs.getString("fmSchedulerStatus", "").orEmpty()) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var music by remember { mutableStateOf(DjVoice.musicPercent(context).toFloat()) }
@@ -75,6 +76,7 @@ internal fun MochyDjSettings() {
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
+            if (key == "fmSchedulerStatus") schedulerStatus = prefs.getString(key, "").orEmpty()
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -82,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Personality Intelligence 1.9.1 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Smart Scheduler 1.9.2 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -175,12 +177,14 @@ internal fun MochyDjSettings() {
                     Text(label)
                 }
             }
-            Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
+            Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los boletines y curiosidades pueden intervenir sobre música atenuada aunque no haya una introducción. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
         }
         Text("Estado: " + status, style = MaterialTheme.typography.bodyMedium)
+        if (schedulerStatus.isNotBlank()) Text(schedulerStatus, style = MaterialTheme.typography.bodySmall)
+        Text("El modo adaptativo prioriza el saludo inicial y distribuye los avisos pendientes. La hora se actualiza antes de anunciarla; el modo Solo introducciones puede seguir omitiendo avisos.", style = MaterialTheme.typography.bodySmall)
         if (fish) {
             Text("Fish recibe el texto del anuncio. Usa una voz autorizada y tu propia clave. No se guarda en texto plano.", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(value = voice, onValueChange = { voice = it }, label = { Text("ID de voz") }, singleLine = true, modifier = Modifier.fillMaxWidth())

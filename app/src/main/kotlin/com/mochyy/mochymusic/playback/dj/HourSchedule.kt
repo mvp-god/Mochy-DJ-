@@ -3,7 +3,7 @@ package com.mochyy.mochymusic.playback.dj
 import java.util.Calendar
 
 /** One due event at most. No catch-up announcements while paused or after a long interruption. */
-internal class HourSchedule {
+internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     private var config: Pair<Int, Boolean>? = null
     private var previousNow: Long? = null
     private var previousPlaying = false
@@ -44,14 +44,18 @@ internal class HourSchedule {
             }
         }
         previousPlaying = playing
-        if (!playing || dueAt?.let { now - it >= 60_000L } == true) clearDue()
+        if (!playing || dueAt?.let { now - it >= pendingWindowMs } == true) clearDue()
         return pending(now)
     }
 
-    fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until 60_000L && now >= retryAt && failures < 3 } == true
+    fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
     fun consumed() = clearDue()
     fun failed(now: Long) { failures++; retryAt = now + 5000L; if (failures >= 3) clearDue() }
-    private fun markDue(now: Long) { dueAt = now; retryAt = now; failures = 0 }
+    private fun markDue(now: Long) {
+        // Keep a single pending event, including its original age, rather than queueing old announcements.
+        if (dueAt?.let { now - it in 0 until pendingWindowMs } == true) return
+        dueAt = now; retryAt = now; failures = 0
+    }
     private fun clearDue() { dueAt = null; retryAt = 0L; failures = 0 }
     fun reset() { config = null; previousNow = null; previousPlaying = false; slot = null; elapsed = 0; clearDue() }
 

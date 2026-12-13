@@ -17,15 +17,17 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val gate = DjAnnouncementGate()
-    private val hours = HourSchedule()
-    private val facts = HourSchedule()
+    private val hours = HourSchedule(240_000L)
+    private val facts = HourSchedule(600_000L)
+    private val scheduler = FmSmartScheduler()
+    private var lastDiagnosticsAt = -1000L
+    private var lastDiagnostics = ""
     private val rotation = FmPhraseRotation({ prefs.getString("fmRotation_" + it, null) }, { key, value -> prefs.edit().putString("fmRotation_" + key, value).apply() })
     private val intelligence = FmIntelligence(rotation)
     private val intro = SmartIntroLoader(database, scope)
-    private var introAttempt: String? = null
     private var activeIntroEnd: Long? = null
     private val bulletins = FmBulletinCoordinator(app, prefs, scope)
-    private val contextSchedule = HourSchedule()
+    private val contextSchedule = HourSchedule(600_000L)
     private val contextEngine = FmContextEngine()
     private val contextLoader = FmContextLoader(app, database, scope)
     private var currentKey: String? = null
@@ -81,20 +83,30 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         lastBlocked = blocked
         val ownedPause = pausedDeck != null && pausedDeck === player
         val playing = enabled && (player?.isPlaying == true || ownedPause) && key != null
-        var hourDue = hours.tick(now, System.currentTimeMillis(), playing,
+        val sessionPlaying = playing || (enabled && key != null && isTransition && player?.playWhenReady == true)
+        if (scheduler.newSession(now, sessionPlaying)) intelligence.resetGreeting()
+        val hourPending = hours.tick(now, System.currentTimeMillis(), sessionPlaying,
             enabled && prefs.getBoolean("time", false), DjVoice.hourInterval(app),
             prefs.getBoolean("clockAligned", true))
-        var factDue = facts.tick(now, System.currentTimeMillis(), playing,
+        val factPending = facts.tick(now, System.currentTimeMillis(), sessionPlaying,
             enabled && prefs.getBoolean("fmFacts", false), prefs.getInt("fmFactsInterval", 30), false)
         val contextEnabled = enabled && prefs.getBoolean("fmContext", false)
-        val contextPending = contextSchedule.tick(now, System.currentTimeMillis(), playing,
+        val contextPending = contextSchedule.tick(now, System.currentTimeMillis(), sessionPlaying,
             contextEnabled, prefs.getInt("fmContextInterval", 15), false)
         if (!contextEnabled || OfflineMode.isOn) contextLoader.clear()
         if (!contextEnabled) contextEngine.reset()
-        bulletins.tick(now, System.currentTimeMillis(), playing && blocked == null, enabled)
+        bulletins.tick(now, System.currentTimeMillis(), sessionPlaying, enabled)
+        if (now - lastDiagnosticsAt >= 1000L) {
+            lastDiagnosticsAt = now
+            val diag = "Hora: " + (if (!prefs.getBoolean("time", false)) "desactivada" else if (hourPending) "pendiente" else "esperando intervalo") +
+                " · Curiosidades: " + (if (!prefs.getBoolean("fmFacts", false)) "desactivadas" else if (factPending) "pendientes" else "esperando intervalo") +
+                " · " + bulletins.diagnostic(now,System.currentTimeMillis())
+            if (diag != lastDiagnostics) { lastDiagnostics = diag; prefs.edit().putString("fmSchedulerStatus",diag).apply() }
+        }
         if (!enabled) {
-            intro.clear(); introAttempt = null
+            intro.clear()
             intelligence.resetGreeting()
+            scheduler.reset()
             if (currentKey != null) { generation++; currentKey = null; gate.reset() }
             cancel()
             updateStatus("Locutor desactivado")
@@ -104,7 +116,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             generation++
             currentKey = key
             transitionKey = key.takeIf { isTransition && player?.isPlaying == true }
-            intro.clear(); introAttempt = null
+            intro.clear()
             gate.observe(key)
             cancel()
         }
@@ -141,28 +153,42 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             return
         }
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
-        val songDue = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
+        val songPending = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
             gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
-        var greetingDue = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
-        if (allowTransitionPreparation && !songDue) return
-        // Prioritize one short song announcement during adaptive transitions.
-        if (songDue && (introEnabled || allowTransitionPreparation)) { hourDue = false; factDue = false; greetingDue = false }
-        // Do not delay established song/hour announcements or combine several long interventions.
+        val greetingPending = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
         val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
-        val traditionalDue = songDue || hourDue || factDue || greetingDue
-        val external = if (!traditionalDue) bulletins.select(now, System.currentTimeMillis()) else null
-        val contextFact = if (external == null && contextPending && !traditionalDue && metadata != null)
+        val contextCandidate = if (contextPending && metadata != null)
             contextEngine.select(contextLoader.snapshot(metadata), enabledKinds) else null
-        if (!traditionalDue && contextFact == null && external == null) {
-            updateStatus(if (gate.wasAnnounced()) "Canción anunciada · esperando siguiente evento" else "Esperando siguiente evento")
-            return
-        }
+        val externalCandidates = bulletins.candidates(now, System.currentTimeMillis())
+        val readyKinds = mutableSetOf<FmIntervention>()
+        if (songPending) readyKinds += FmIntervention.SONG
+        if (greetingPending) readyKinds += FmIntervention.GREETING
+        if (hourPending) readyKinds += FmIntervention.HOUR
+        if (factPending) readyKinds += FmIntervention.FACT
+        if (contextCandidate != null) readyKinds += FmIntervention.CONTEXT
+        externalCandidates.forEach { readyKinds += if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS }
         val introEnd = if (introEnabled) intro.end else null
-        if (introEnabled && (introAttempt == key && songDue || (!songDue || mode == "intro") && (introEnd == null || !SmartIntroWindow.fits(introEnd, player.currentPosition, 1500L, player.playbackParameters.speed, DjVoice.attack(app).toLong())))) {
-            updateStatus("Intro inteligente · sin ventana estimada suficiente")
+        // Strict intro remains an explicit user choice. Adaptive mode never requires timed lyrics for periodic services.
+        if (introEnabled && mode == "intro" && (introEnd == null ||
+                !SmartIntroWindow.fits(introEnd, player.currentPosition, 1500L, player.playbackParameters.speed, DjVoice.attack(app).toLong()))) {
+            updateStatus("Solo introducciones · esperando ventana instrumental")
             return
         }
-        if (introEnabled && songDue) introAttempt = key
+        val plan = scheduler.select(now, readyKinds, allowTransitionPreparation)
+        if (plan.isEmpty()) {
+            updateStatus(if (readyKinds.isNotEmpty()) "FM · intervención pendiente" else "Esperando siguiente evento")
+            return
+        }
+        val songDue = FmIntervention.SONG in plan
+        val greetingDue = FmIntervention.GREETING in plan
+        val hourDue = FmIntervention.HOUR in plan
+        val factDue = FmIntervention.FACT in plan
+        val contextFact = contextCandidate.takeIf { FmIntervention.CONTEXT in plan }
+        val external = externalCandidates.firstOrNull {
+            (if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS) in plan
+        }
+        // Start-of-session welcome and clock may pause safely; other periodic content ducks the music.
+        val pausePriority = songDue || greetingDue || hourDue
         val profile = FmPersonality.from(prefs.getString("fmPersonality", "original"))
         val bank = personalities.bank(profile)
         val phrases = bank.entries(FmIntervention.SONG)
@@ -198,6 +224,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         target = player
         activeIntroEnd = null
         preparingTransition = allowTransitionPreparation
+        scheduler.attempted(plan, now)
         updateStatus(if (external != null) "Preparando boletín · ${external.source}" else if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         active = scope.launch {
             val clips = mutableListOf<File>()
@@ -231,12 +258,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     (player.isPlaying || (pausedDeck === player && !player.playWhenReady && pauseAllowed(player)))
                 if (!valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
                 val fits = fitsIntro()
-                val pause = introEnabled && FmAdaptivePolicy.shouldPause(mode, songDue, fits, pauseAllowed(player), duration)
-                val overlay = !introEnabled || FmAdaptivePolicy.shouldOverlay(mode, songDue, fits, pauseAllowed(player))
-                if (!pause && !overlay && !songDue) { updateStatus("FM · esperando ventana instrumental"); return@launch }
-                if (!pause && !overlay && mode == "intro") { updateStatus("Intro inteligente · locución no cabe"); return@launch }
+                val pause = introEnabled && FmAdaptivePolicy.shouldPause(mode, pausePriority, fits, pauseAllowed(player), duration)
+                if (introEnabled && mode == "intro" && !fits) { updateStatus("Intro inteligente · locución no cabe"); return@launch }
                 // An adaptive song is not dropped just for missing timing metadata; safe overlay is the last fallback.
-                activeIntroEnd = if (!pause && introEnabled && fits && mode != "overlay") intro.end else null
+                activeIntroEnd = if (!pause && introEnabled && fits && mode != "overlay" && (pausePriority || mode == "intro")) intro.end else null
                 fun resumeOwned(): Boolean {
                     val owned = pausedDeck === player
                     if (!owned) return false
@@ -260,12 +285,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     DjVoice.play(app, clip, preferredDevice = speechDevice, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
                         if (!started && activeIntroEnd != null && !fitsIntro()) {
-                            // Late synthesis/prepare: use a short owned pause when permitted, otherwise keep music audible.
+                            if (mode == "intro") throw CancellationException("Intro too short")
+                            // Adaptive mode uses an owned pause or normal ducking when the intro no longer fits.
                             activeIntroEnd = null
                         }
                         if (!started) {
-                            val pauseNow = pause || (introEnabled && mode == "adaptive" && songDue && !fitsIntro() &&
-                                FmAdaptivePolicy.shouldPause(mode, songDue, false, pauseAllowed(player), duration))
+                            val pauseNow = pause || (introEnabled && mode == "adaptive" && pausePriority && !fitsIntro() &&
+                                FmAdaptivePolicy.shouldPause(mode, pausePriority, false, pauseAllowed(player), duration))
                             if (pauseNow && pauseAllowed(player)) {
                                 ramp(0f, DjVoice.attack(app))
                                 if (!valid() || !pauseAllowed(player)) throw CancellationException("Pause not safe")
@@ -326,6 +352,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 updateStatus("Error de locución: " + e.javaClass.simpleName)
             } finally {
                 clips.forEach { DjVoice.removeTemporary(app,it) }
+                if (started) scheduler.finished(plan,SystemClock.elapsedRealtime())
+                else scheduler.attempted(plan,SystemClock.elapsedRealtime())
                 if (pausedDeck === player) {
                     pausedDeck = null
                     if (FmAdaptivePolicy.canResume(true, currentKey == key && player.currentMediaItem?.mediaId == id,
@@ -356,5 +384,5 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         active?.cancel()
         if (musicMultiplier != 1f) volume(1f)
     }
-    fun close() { cancelForTransport(); intro.clear(); bulletins.close(); contextLoader.clear(); contextEngine.reset(); cancel(); scope.cancel() }
+    fun close() { cancelForTransport(); scheduler.reset(); intro.clear(); bulletins.close(); contextLoader.clear(); contextEngine.reset(); cancel(); scope.cancel() }
 }

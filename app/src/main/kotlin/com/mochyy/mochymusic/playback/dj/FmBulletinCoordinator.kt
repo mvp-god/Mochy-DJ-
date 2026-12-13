@@ -8,10 +8,10 @@ import kotlinx.coroutines.*
 
 /** One external fetch job, sequential sources, immutable in-memory snapshots, independent timers. */
 internal class FmBulletinCoordinator(private val app: Context, private val prefs: SharedPreferences, private val scope: CoroutineScope) {
-    private val ws = HourSchedule(); private val ns = HourSchedule(); private val arbiter = BulletinArbiter()
+    private val ws = HourSchedule(600_000L); private val ns = HourSchedule(600_000L); private val arbiter = BulletinArbiter()
     private var weather: FmWeather? = null; private var news = emptyList<FmNews>()
     private var weatherKey = ""; private var newsKey = ""; private var newsFetched = 0L
-    private var wa = -1L; private var na = -1L
+    private val weatherRefresh = FmRefreshSchedule(); private val newsRefresh = FmRefreshSchedule()
     private var job: Job? = null
     private val spoken = LinkedHashSet<String>()
     private fun city() = prefs.getString("fmWeatherCity",FmBulletinRules.Region).orEmpty()
@@ -27,7 +27,6 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
     }
     private fun enabled(kind: BulletinKind) = prefs.getBoolean("enabled",false) &&
         prefs.getBoolean(if (kind == BulletinKind.WEATHER) "fmWeather" else "fmNews",false)
-    private fun due(now: Long,last: Long) = last < 0 || now < last || now-last >= 1_800_000L
     fun tick(now: Long, wall: Long, playing: Boolean, master: Boolean) {
         val we = master && enabled(BulletinKind.WEATHER); val ne = master && enabled(BulletinKind.NEWS)
         ws.tick(now,wall,playing,we,prefs.getInt("fmWeatherInterval",30),false)
@@ -38,26 +37,29 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
         val nc = if (ne) region()+"|"+selected.joinToString(",") else ""
         if (wc != weatherKey || nc != newsKey) {
             job?.cancel(); job = null
-            if (wc != weatherKey) { weatherKey = wc; weather = null; wa = -1L }
-            if (nc != newsKey) { newsKey = nc; news = emptyList(); newsFetched = 0; na = -1L }
+            if (wc != weatherKey) { weatherKey = wc; weather = null; weatherRefresh.reset() }
+            if (nc != newsKey) { newsKey = nc; news = emptyList(); newsFetched = 0; newsRefresh.reset() }
         }
-        if (!playing || OfflineMode.isOn) { job?.cancel(); job = null; return }
-        if (job?.isActive == true) return
-        val getW = we && due(now,wa); val getN = ne && selected.isNotEmpty() && due(now,na)
+        if (!master || OfflineMode.isOn) { job?.cancel(); job = null; return }
+        if (!playing || job?.isCompleted == false) return
+        val getW = we && weatherRefresh.due(now); val getN = ne && selected.isNotEmpty() && newsRefresh.due(now)
         if (!getW && !getN) return
         val manual = city()
         job = scope.launch {
             if (getW) {
-                wa = now
+                weatherRefresh.started(android.os.SystemClock.elapsedRealtime())
                 val value = withContext(Dispatchers.IO) {
                     try { (loc ?: FmBulletinSources.geocode(manual))?.let(FmBulletinSources::weather) }
                     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
                 ensureActive()
-                if (wc == weatherKey && !OfflineMode.isOn && value != null) weather = value
+                if (wc == weatherKey && !OfflineMode.isOn) {
+                    if (value != null) weather = value
+                    weatherRefresh.completed(android.os.SystemClock.elapsedRealtime(), value != null)
+                }
             }
             if (getN) {
-                na = now
+                newsRefresh.started(android.os.SystemClock.elapsedRealtime())
                 val values = withContext(Dispatchers.IO) {
                     val out = mutableListOf<FmNews>()
                     for (feed in FmBulletinSources.feeds) {
@@ -69,14 +71,17 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
                     out
                 }
                 ensureActive()
-                if (nc == newsKey && !OfflineMode.isOn && values.isNotEmpty()) {
-                    news = values.sortedByDescending { it.date }.distinctBy(FmBulletinRules::key).take(40)
-                    newsFetched = System.currentTimeMillis()
+                if (nc == newsKey && !OfflineMode.isOn) {
+                    if (values.isNotEmpty()) {
+                        news = values.sortedByDescending { it.date }.distinctBy(FmBulletinRules::key).take(40)
+                        newsFetched = System.currentTimeMillis()
+                    }
+                    newsRefresh.completed(android.os.SystemClock.elapsedRealtime(), values.isNotEmpty())
                 }
             }
         }
     }
-    fun select(now: Long,wall: Long): Bulletin? {
+    fun candidates(now: Long,wall: Long): List<Bulletin> {
         val w = if (enabled(BulletinKind.WEATHER) && ws.pending(now)) weather?.let { v ->
             FmBulletinRules.weather(v,fields(),wall)?.let { Bulletin(BulletinKind.WEATHER,it,"Open-Meteo",
                 minOf(v.time+FmBulletinRules.WeatherAge,v.fetched+FmBulletinRules.CacheAge),weatherKey) }
@@ -87,7 +92,24 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
                     minOf(it.date+FmBulletinRules.NewsAge,newsFetched+FmBulletinRules.CacheAge),FmBulletinRules.key(it),it.link)
             }
         } else null
-        return arbiter.select(w,n)
+        return listOfNotNull(w,n)
+    }
+    fun select(now: Long,wall: Long): Bulletin? {
+        val candidates = candidates(now,wall)
+        return arbiter.select(candidates.firstOrNull { it.kind == BulletinKind.WEATHER }, candidates.firstOrNull { it.kind == BulletinKind.NEWS })
+    }
+    fun diagnostic(now: Long, wall: Long): String {
+        val ready = candidates(now,wall)
+        fun state(kind: BulletinKind, pending: Boolean, available: Boolean): String = when {
+            !enabled(kind) -> "desactivado"
+            ready.any { it.kind == kind } -> "pendiente"
+            pending && !available -> "sin datos vigentes"
+            pending -> "sin contenido elegible"
+            !available -> "sin datos vigentes"
+            else -> "esperando intervalo"
+        }
+        return "Clima: " + state(BulletinKind.WEATHER, ws.pending(now), weather?.let { FmBulletinRules.weather(it,fields(),wall) != null } == true) +
+            " · Noticias: " + state(BulletinKind.NEWS, ns.pending(now), FmBulletinRules.fresh(newsFetched,wall,FmBulletinRules.CacheAge))
     }
     fun valid(b: Bulletin,now: Long,wall: Long): Boolean {
         if (!enabled(b.kind) || wall > b.expires) return false
