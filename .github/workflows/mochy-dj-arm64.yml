@@ -1,7 +1,7 @@
-name: Mochy DJ FM Smart Voice Cache 1.9 ARM64
+name: Mochy DJ FM Personality Intelligence 1.9.1 ARM64
 on:
   push:
-    branches: [mochy-fm-smart-voice-1.9-dev]
+    branches: [mochy-fm-personality-1.9.1-dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,33 @@ jobs:
             keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           chmod +x gradlew
+      - name: Verify personality asset counts and placeholders
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          base = Path("app/src/main/assets")
+          original = [x.strip() for x in (base/"radio_dj_phrases.txt").read_text().splitlines() if x.strip()]
+          assert len(original) == len(set(original)) == 200
+          total = len(original)
+          for name in ("original","professional","charismatic","humor","energy","relax"):
+              groups = {}
+              for line in (base/"fm_personality"/(name+".tsv")).read_text().splitlines():
+                  kind, phrase = line.split("\t",1)
+                  groups.setdefault(kind,[]).append(phrase)
+              expected = {k:50 for k in ("greeting","hour","fact","weather","news","context")}
+              if name != "original": expected["song"] = 200
+              assert {k:len(v) for k,v in groups.items()} == expected
+              for k,v in groups.items():
+                  assert len(set(v)) == len(v)
+                  assert all(0<len(x)<=420 for x in v)
+                  if k in ("weather","news","context"): assert all(x.count("{data}")==1 for x in v)
+                  if k == "hour": assert all(x.count("{clock}")==1 for x in v)
+                  if k == "greeting": assert all(x.count("{greeting}")==1 for x in v)
+              total += sum(expected.values())
+          assert total == 3000
+          print("Verified 3000 FM expressions including 200 original")
+          PY
       - name: Compile Kotlin and run ARM64 unit tests
         run: ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-configuration-cache --console=plain --stacktrace
       - name: Verify regression test results
@@ -61,7 +88,7 @@ jobs:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 8}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 8, "FmPersonalityTest": 10}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
@@ -76,14 +103,14 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/debug -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochy-DJ-FM-Smart-Voice-Cache-1.9-ARM64.apk"
+          cp "$apk" "output/Mochy-DJ-FM-Personality-Intelligence-1.9.1-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           test -n "$signer"
-          "$signer" verify --verbose "output/Mochy-DJ-FM-Smart-Voice-Cache-1.9-ARM64.apk"
-          unzip -t "output/Mochy-DJ-FM-Smart-Voice-Cache-1.9-ARM64.apk"
+          "$signer" verify --verbose "output/Mochy-DJ-FM-Personality-Intelligence-1.9.1-ARM64.apk"
+          unzip -t "output/Mochy-DJ-FM-Personality-Intelligence-1.9.1-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/Mochy-DJ-FM-Smart-Voice-Cache-1.9-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/Mochy-DJ-FM-Personality-Intelligence-1.9.1-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               print("Verified ARM64-only native libraries:", abis)
@@ -91,13 +118,13 @@ jobs:
           sha256sum output/*.apk > output/SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochy-DJ-FM-Smart-Voice-Cache-1.9-ARM64
+          name: Mochy-DJ-FM-Personality-Intelligence-1.9.1-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochy-DJ-1.9-test-reports
+          name: Mochy-DJ-1.9.1-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/

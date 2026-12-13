@@ -48,6 +48,7 @@ internal object FishCachePolicy {
 /** Accessed under DjVoice's coroutine mutex. Playback always gets an independent temporary copy. */
 internal class FishVoiceCache(private val dir: File) {
     private fun entries() = dir.listFiles().orEmpty().filter { it.isFile && it.name.matches(Regex("[0-9a-f]{64}\\.mp3")) }
+    fun contains(key: String): Boolean = FishCachePolicy.valid(File(dir, "$key.mp3"))
     fun hit(key: String, targetDir: File): File? {
         val file = File(dir, "$key.mp3")
         if (!FishCachePolicy.valid(file)) { file.delete(); return null }

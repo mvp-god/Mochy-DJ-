@@ -54,6 +54,7 @@ class TransportTransitions(
         val player: ExoPlayer
         fun processorFor(player: ExoPlayer): CrossmixTransitionAudioProcessor?
         fun targetVolume(): Float
+        fun onTransportIntent() {}
         // false while casting or mid-crossmix: the buttons then act at once, as they always did
         fun canFade(): Boolean
         fun beatMsFor(mediaId: String?): Double?
@@ -102,6 +103,7 @@ class TransportTransitions(
     }
 
     fun pause() {
+        host.onTransportIntent()
         val player = host.player
         if (phase == Phase.Pausing) {
             // a second press means now
@@ -149,6 +151,7 @@ class TransportTransitions(
     }
 
     fun play() {
+        host.onTransportIntent()
         val player = host.player
         val resumingFrom = if (phase == Phase.Pausing) currentLevel() else 0f
         if (phase != Phase.Pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
@@ -187,12 +190,14 @@ class TransportTransitions(
 
     // a seek, a stop or a new queue: drop any fade and put the volume back
     fun cancel() {
+        host.onTransportIntent()
         if (phase == Phase.Idle && armed == null) return
         stopFade()
     }
 
     /** a swipe back to the song before: crossfaded with blend skips on, otherwise faded like a skip, on the timing the row's glide expects; [index] is read again when the song changes, in case the queue moved meanwhile */
     fun jumpTo(index: () -> Int) {
+        host.onTransportIntent()
         val player = host.player
         val target = index()
         if (target == C.INDEX_UNSET || target >= player.mediaItemCount) return
@@ -205,6 +210,7 @@ class TransportTransitions(
 
     /** a song tapped in the queue or picked on the lock screen: crossfaded with blend skips on, otherwise picked like a song from a list; [index] is read again when the song changes */
     fun pickFromQueue(index: () -> Int) {
+        host.onTransportIntent()
         val player = host.player
         val target = index()
         if (target == C.INDEX_UNSET || target >= player.mediaItemCount) return
@@ -218,6 +224,7 @@ class TransportTransitions(
 
     /** a new queue picked from a list while a song plays: [blend] tries the crossfade first, otherwise [ready] reads the queue and fetches the start of its first song ([song], when that's known up front) while the old one dips, and [start] loads it */
     fun startQueue(song: String?, ready: suspend () -> Unit, blend: () -> Boolean, start: () -> Unit) {
+        host.onTransportIntent()
         val player = host.player
         if (player.playWhenReady && phase != Phase.Pausing && blend()) {
             stopFade(keepVolume = true)
@@ -227,6 +234,7 @@ class TransportTransitions(
     }
 
     private fun skip(previous: Boolean) {
+        host.onTransportIntent()
         val player = host.player
         // the two songs cross over on two players; the crossfade drives both volumes from here, so this fade lets go without touching them
         if (player.playWhenReady && phase != Phase.Pausing && host.blendSkip(previous)) {

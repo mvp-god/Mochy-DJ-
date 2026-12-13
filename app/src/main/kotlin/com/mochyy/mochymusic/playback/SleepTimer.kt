@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 class SleepTimer(
     private val scope: CoroutineScope,
     var player: Player,
+    private val beforePause: () -> Unit = {},
 ) : Player.Listener {
     private var sleepTimerJob: Job? = null
     var triggerTime by mutableLongStateOf(-1L)
@@ -96,6 +97,7 @@ class SleepTimer(
             val left = (triggerTime - System.currentTimeMillis()) + deltaMillis
             if (left <= 0L) {
                 clear()
+                beforePause()
                 player.pause()
             } else {
                 cancelJob()
@@ -118,6 +120,7 @@ class SleepTimer(
     private fun scheduleJob(millis: Long) {
         sleepTimerJob = scope.launch {
             delay(millis)
+            beforePause()
             player.pause()
             clear()
         }
@@ -131,6 +134,7 @@ class SleepTimer(
     fun notifySongTransition() {
         if (pauseWhenSongEnd) {
             pauseWhenSongEnd = false
+            beforePause()
             player.pause()
         }
     }
@@ -141,6 +145,7 @@ class SleepTimer(
     ) {
         if (pauseWhenSongEnd) {
             pauseWhenSongEnd = false
+            beforePause()
             player.pause()
         }
     }
@@ -150,6 +155,7 @@ class SleepTimer(
     ) {
         if (playbackState == Player.STATE_ENDED && pauseWhenSongEnd) {
             pauseWhenSongEnd = false
+            beforePause()
             player.pause()
         }
     }

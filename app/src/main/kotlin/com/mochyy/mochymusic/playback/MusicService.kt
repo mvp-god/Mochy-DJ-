@@ -1124,7 +1124,13 @@ class MusicService :
         audioPass.start()
         player = createExoPlayer()
         player.addListener(this@MusicService)
-        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database, { audioOutputs.activeDevice() }) {
+        radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database, { audioOutputs.activeDevice() }, { deck ->
+            playerInitialized.value && player === deck && (hasAudioFocus || mixWithOtherApps) &&
+                castConnectionHandler?.isCasting?.value != true && audioPass.status.value is AudioPass.Status.Off &&
+                !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
+                !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
+                (!::sleepTimer.isInitialized || !sleepTimer.isActive)
+        }) {
             if (playerInitialized.value && ::playerVolume.isInitialized &&
                 !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning)) {
@@ -1159,7 +1165,7 @@ class MusicService :
         observeOutputSettings()
         dropLocalSongCopies()
         serviceSyncEngine.syncConnectedInBackground()
-        sleepTimer = SleepTimer(scope, player)
+        sleepTimer = SleepTimer(scope, player) { radioDj?.cancelForTransport() }
         player.addListener(sleepTimer)
 
         scope.launch {
@@ -1358,6 +1364,7 @@ class MusicService :
                     bypassCacheForQualityChange.add(mediaId)
 
                     // stop first, dropping the spans under a running loader blocked the main thread
+                    radioDj?.cancelForTransport()
                     player.stop()
                     withContext(Dispatchers.IO) {
                         runCatching { playerCache.removeResource(mediaId) }
@@ -1388,6 +1395,7 @@ class MusicService :
 
                     songUrlCache.remove(mediaId)
 
+                    radioDj?.cancelForTransport()
                     player.stop()
                     player.seekTo(currentIndex, currentPosition)
                     player.prepare()
@@ -1951,6 +1959,7 @@ class MusicService :
     }
 
     private fun handleAudioFocusChange(focusChange: Int) {
+        if (focusChange < 0) radioDj?.cancelForTransport()
         // a callback still on its way after mixing let go of focus, it would pause us for the other app
         if (mixWithOtherApps) return
         when (focusChange) {
@@ -2011,6 +2020,7 @@ class MusicService :
     private fun pauseForFocus() {
         pausingForFocus = true
         try {
+            radioDj?.cancelForTransport()
             player.pause()
         } finally {
             pausingForFocus = false
@@ -2019,6 +2029,7 @@ class MusicService :
 
     // headphones or a speaker went away, so nothing waiting to come back (after a call, a short focus loss, a mute) may start the song on the phone's own speaker
     private fun forgetPendingResumes() {
+        radioDj?.cancelForTransport()
         wasPlayingBeforeAudioFocusLoss = false
         wasPlayingBeforeCall = false
         wasPlayingBeforeVolumeMute = false
@@ -2089,6 +2100,7 @@ class MusicService :
 
     // while mixing nothing else pauses us for a call, so do it here and pick the song back up after
     private fun onCallChanged(inCall: Boolean) {
+        if (inCall) radioDj?.cancelForTransport()
         if (inCall) {
             wasPlayingBeforeCall = player.playWhenReady
             if (wasPlayingBeforeCall) player.pause()
@@ -2194,6 +2206,7 @@ class MusicService :
             return
         }
 
+        radioDj?.cancelForTransport()
         player.pause()
         consecutivePlaybackErr = 0
     }
@@ -2251,6 +2264,7 @@ class MusicService :
 
     /** A failed stream the player has given up on: says so, and skips after the timeout unless that's turned off. */
     private fun failStream() {
+        radioDj?.cancelForTransport()
         player.pause()
         announceStreamFailure()
         clearStreamFailure()
@@ -3793,6 +3807,7 @@ class MusicService :
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 
         if (playWhenReady && castConnectionHandler?.isCasting?.value == true) {
+            radioDj?.cancelForTransport()
             player.pause()
             return
         }
@@ -3836,6 +3851,7 @@ class MusicService :
                 closeAudioEffectSession()
             }
         }
+        if (events.contains(EVENT_POSITION_DISCONTINUITY)) radioDj?.cancelForTransport()
         if (events.containsAny(EVENT_TIMELINE_CHANGED, EVENT_POSITION_DISCONTINUITY)) {
             currentMediaMetadata.value = player.currentMetadata
         }
@@ -4087,6 +4103,7 @@ class MusicService :
             if (next != C.INDEX_UNSET) {
                 playOfflineSong(next)
             } else {
+                radioDj?.cancelForTransport()
                 player.pause()
                 showBanner("Offline mode: nothing after this is on your device")
             }
@@ -4277,6 +4294,7 @@ class MusicService :
         retryJob = scope.launch {
             try {
 
+                radioDj?.cancelForTransport()
                 player.pause()
                 // a stuck usb dac mixer setting would make the retry fail with the same audiotrack error
                 audioOutputs.releaseMixer()
@@ -4433,6 +4451,7 @@ class MusicService :
             if (player.isPlaying) {
                 wasPlayingBeforeVolumeMute = true
                 isPausedByVolumeMute = true
+                radioDj?.cancelForTransport()
                 player.pause()
             }
         } else if (volume > 0 && !muted && pauseOnMute) {
@@ -4945,6 +4964,7 @@ class MusicService :
         val position = player.currentPosition
         val wasPlaying = player.playWhenReady
         if (announce) showBanner("${sourceModules.nameOf(failed)} couldn't play this · trying ${sourceModules.nameOf(next)}")
+        radioDj?.cancelForTransport()
         player.stop()
         player.seekTo(index, position)
         player.prepare()
@@ -5357,6 +5377,7 @@ class MusicService :
     /** pauses and writes the queue to disk, waiting for it, so a profile switch's restart can't cut it off */
     suspend fun saveBeforeRestart() {
         val write = withContext(Dispatchers.Main) {
+            radioDj?.cancelForTransport()
             player.pause()
             if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk() else null
         }
@@ -5450,7 +5471,9 @@ class MusicService :
     override fun onBind(intent: Intent?) = super.onBind(intent) ?: binder
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        radioDj?.cancelForTransport()
         if (dataStore.get(StopPlaybackOnTaskRemovedKey, false)) {
+            radioDj?.cancelForTransport()
             player.stop()
             stopSelf()
         } else if (!player.isPlaying) {
@@ -5468,6 +5491,7 @@ class MusicService :
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
+                radioDj?.cancelForTransport()
                 if (player.isPlaying) player.pause() else player.play()
                 updateWidgetUI(player.isPlaying)
             }
@@ -6347,6 +6371,7 @@ class MusicService :
 
         override fun holdPlayback(): Boolean {
             val wasPlaying = player.playWhenReady
+            radioDj?.cancelForTransport()
             player.pause()
             return wasPlaying
         }
@@ -6402,6 +6427,7 @@ class MusicService :
             val index = player.currentMediaItemIndex
             val position = if (fromStart) 0L else player.currentPosition
             // stopping releases the song's source; preparing again fetches it, now from the picked provider
+            radioDj?.cancelForTransport()
             player.stop()
             player.prepare()
             player.seekTo(index, position)
@@ -6459,6 +6485,8 @@ class MusicService :
         override val player: ExoPlayer get() = this@MusicService.player
 
         override fun processorFor(player: ExoPlayer): CrossmixTransitionAudioProcessor? = playerCrossmixProcessors[player]
+
+        override fun onTransportIntent() { radioDj?.cancelForTransport() }
 
         override fun targetVolume(): Float = this@MusicService.targetVolume()
 
@@ -6686,6 +6714,7 @@ class MusicService :
 
         override fun releasePreviewPlayer(player: ExoPlayer) {
             runCatching {
+                radioDj?.cancelForTransport()
                 player.stop()
                 player.clearMediaItems()
                 player.release()
@@ -6701,6 +6730,7 @@ class MusicService :
 
         override fun pauseMainPlayback() {
             if (player.isPlaying || player.playWhenReady) {
+                radioDj?.cancelForTransport()
                 player.pause()
             }
         }

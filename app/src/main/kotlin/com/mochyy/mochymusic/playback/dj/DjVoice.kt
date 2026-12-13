@@ -144,7 +144,7 @@ internal object DjVoice {
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
      * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
      */
-    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null): PreparedDjSpeech {
+    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false): PreparedDjSpeech {
         if (provider != "fish") return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
         val clips = mutableListOf<File>()
         var delivered = false
@@ -156,14 +156,21 @@ internal object DjVoice {
                     require(id.isNotBlank()) { "Falta el ID de voz" }
                     val model = model(pref)
                     val store = cache(context)
-                    val fullKey = FishCachePolicy.key(model, id, message)
+                    val expressive = pref.getBoolean("fmExpressiveFish", true)
+                    fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
+                    val fishMessage = spoken(message)
+                    val fullKey = FishCachePolicy.key(model, id, fishMessage)
                     val fullHit = store.hit(fullKey, context.cacheDir)
                     if (fullHit != null) {
                         clips += fullHit
                         return@withLock "Fish · caché"
                     }
                     var requested = false
-                    for (part in FishCachePolicy.parts(message, prefix, detail)) {
+                    val parts = FishCachePolicy.parts(message, prefix, detail)
+                    // Prefer one full request when neither fragment is cached; no speculative requests.
+                    val candidates = parts.map { spoken(it) }
+                    val reuse = if (candidates.size > 1) candidates.any { store.contains(FishCachePolicy.key(model, id, it)) } else false
+                    for (part in if (reuse) candidates else listOf(fishMessage)) {
                         currentCoroutineContext().ensureActive()
                         val hash = FishCachePolicy.key(model, id, part)
                         val hit = store.hit(hash, context.cacheDir)

@@ -55,6 +55,9 @@ internal fun MochyDjSettings() {
     var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
     var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", false)) }
+    var introMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive"))) }
+    var personality by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.FmPersonality.from(prefs.getString("fmPersonality", "original"))) }
+    var expressive by remember { mutableStateOf(prefs.getBoolean("fmExpressiveFish", true)) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
     var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
     var cacheBusy by remember { mutableStateOf(false) }
@@ -79,7 +82,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Smart Voice Cache 1.9 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · FM Personality Intelligence 1.9.1 Dev", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -154,9 +157,26 @@ internal fun MochyDjSettings() {
             Text("Datos musicales generales, sin conexión ni modelo generativo.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
-        Text("200 frases originales en orden aleatorio sin reemplazo. Las variantes de hora, saludos, cultura, clima y noticias también rotan y conservan su progreso.", style = MaterialTheme.typography.bodySmall)
-        DjSwitch("Intro inteligente (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
-        if (smartIntro) Text("Solo anuncia cuando las letras sincronizadas guardadas sugieren una introducción suficiente. Si no hay datos, la locución se omite. No es un detector acústico; no descarga canciones ni letras nuevas.", style = MaterialTheme.typography.bodySmall)
+        Text("200 presentaciones por personalidad y 50 variantes por cada otro servicio. Rotaciones independientes y persistentes.", style = MaterialTheme.typography.bodySmall)
+        Text("Personalidad FM", style = MaterialTheme.typography.titleMedium)
+        com.mochyy.mochymusic.playback.dj.FmPersonality.values().forEach { style ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = personality == style, onClick = { personality = style; prefs.edit().putString("fmPersonality", style.id).apply() })
+                Text(style.label + " · 500 expresiones")
+            }
+        }
+        DjSwitch("Interpretación emocional Fish (experimental)", expressive) { expressive = it; prefs.edit().putBoolean("fmExpressiveFish", it).apply() }
+        Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
+        DjSwitch("Intro inteligente y transiciones (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
+        if (smartIntro) {
+            listOf("adaptive" to "Adaptativo: intro o pausa segura", "intro" to "Solo introducciones", "overlay" to "Superpuesta", "pause" to "Pausa y locución").forEach { (id, label) ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = introMode == id, onClick = { introMode = id; prefs.edit().putString("fmIntroMode", id).apply() })
+                    Text(label)
+                }
+            }
+            Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
+        }
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
         }
