@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalConfiguration
+import com.mochyy.mochymusic.utils.MusicKnowledge
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -149,7 +151,8 @@ private fun GeneralInformation(about: SongAbout) {
     val waiting = !about.factsDone
     val genreLabel = stringResource(R.string.pc_about_genre)
     val releasedLabel = stringResource(R.string.pc_about_released)
-    val genre = about.genre
+    val genre = if (LocalConfiguration.current.locales[0].language == "es")
+        about.genre?.split(", ")?.let(MusicKnowledge::genreList) else about.genre
     if (genre != null) InfoBullet(genreLabel, genre) else if (waiting) LoadingBullet(genreLabel)
     val released = about.released
     if (released != null) InfoBullet(releasedLabel, released) else if (waiting) LoadingBullet(releasedLabel)
@@ -198,7 +201,11 @@ private fun SourceChip(source: AboutSource, onClick: () -> Unit) {
 @Composable
 private fun AboutCard(about: SongAbout, source: AboutSource, onSwitch: (AboutSource) -> Unit) {
     val uriHandler = LocalUriHandler.current
-    val text = textFor(about, source)
+    val original = textFor(about, source)
+    val spanish = LocalConfiguration.current.locales[0].language == "es"
+    val localized = remember(about, source, spanish) { if (spanish) localizedSourceSummary(about,source) else null }
+    var showOriginal by remember(source, original) { mutableStateOf(false) }
+    val text = if (!showOriginal) localized ?: original else original
     val done = doneFor(about, source)
     InfoCard {
         // no weight here: inside the scrolling sheet a weighted text got only the card's minimum height and long ones were cut off
@@ -243,6 +250,14 @@ private fun AboutCard(about: SongAbout, source: AboutSource, onSwitch: (AboutSou
             }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(18.dp))
+                if (localized != null) {
+                    Text(if (showOriginal) "Texto original de la fuente" else "Ficha de datos en español · no es una traducción del artículo", color = InfoMuted, fontSize = 12.sp)
+                    if (!original.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        InfoPill(text = if (showOriginal) "Ver ficha en español" else "Ver texto original", filled = true, onClick = { showOriginal = !showOriginal })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 val pageUrl = pageFor(about, source)
                 Text(
                     text = stringResource(R.string.about_song_provided_by, source.label.lowercase()),

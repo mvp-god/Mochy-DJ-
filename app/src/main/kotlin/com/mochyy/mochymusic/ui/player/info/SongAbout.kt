@@ -32,7 +32,10 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.concurrent.ConcurrentHashMap
+import android.os.SystemClock
+import com.mochyy.mochymusic.utils.BoundedKnowledgeCache
+import com.mochyy.mochymusic.utils.MusicKnowledge
+import com.mochyy.mochymusic.utils.OfflineMode
 
 data class SongAbout(
     val artist: String? = null,
@@ -83,14 +86,19 @@ data class AboutArtist(val id: String?, val name: String, val imageUrl: String?)
 data class StoreLink(val service: AccountService, val url: String)
 
 object SongAboutLoader {
-    private val cache = ConcurrentHashMap<String, SongAbout>()
+    private val cache = BoundedKnowledgeCache<String, SongAbout>(64, 15 * 60_000L)
 
     fun trimMemory() {
         cache.clear()
     }
 
     fun load(song: MediaMetadata, database: MusicDatabase, @Suppress("UNUSED_PARAMETER") context: Context, factsOnly: Boolean = false): Flow<SongAbout> = channelFlow {
-        val cached = cache[song.id]
+        if (OfflineMode.isOn) {
+            send(fromLibrary(song, database).copy(musixmatchDone = true, musixmatchPageDone = true, geniusDone = true, wikiDone = true, youtubeDone = true, moduleDone = true))
+            return@channelFlow
+        }
+        val cacheKey = listOf(song.id, song.title, song.artists.joinToString("|") { it.name }, song.album?.title.orEmpty()).joinToString("\u0000")
+        val cached = cache.get(cacheKey, SystemClock.elapsedRealtime())
         if (cached != null && cached.factsDone && (factsOnly || (cached.youtubeDone && cached.musixmatchPageDone))) {
             send(cached)
             return@channelFlow
@@ -105,7 +113,7 @@ object SongAboutLoader {
 
         fun publish(change: (SongAbout) -> SongAbout) {
             state.update(change)
-            cache[song.id] = state.value.let {
+            cache.put(cacheKey, state.value.let {
                 it.copy(
                     musixmatchDone = it.musixmatch != null || !hasExtMeta,
                     musixmatchPageDone = it.musixmatch?.about != null || !hasExtMeta,
@@ -114,7 +122,7 @@ object SongAboutLoader {
                     youtubeDone = it.youtubeDescription != null || !hasCatalog,
                     moduleDone = it.module != null || !hasModuleMeta,
                 )
-            }
+            }, SystemClock.elapsedRealtime())
             trySend(state.value)
         }
 
@@ -255,3 +263,20 @@ private fun readableDate(iso: String): String? = runCatching {
 }.recoverCatching {
     YearMonth.parse(iso).format(DateTimeFormatter.ofPattern("MMM yyyy"))
 }.getOrNull() ?: iso.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
+
+
+/** Spanish fact card, not a machine-translated provider description. Keep source attribution. */
+internal fun localizedSourceSummary(about: SongAbout, source: AboutSource): String? {
+    val item = when (source) {
+        AboutSource.Musixmatch -> about.musixmatch
+        AboutSource.Genius -> about.genius
+        AboutSource.Wikipedia -> about.wiki
+        else -> null
+    }
+    if (item != null) return MusicKnowledge.summary(item.album, item.releaseDate, item.genres,
+        item.writers, item.producers, item.label)
+    val module = about.module
+    return if (source == AboutSource.Modules && module != null)
+        MusicKnowledge.summary(module.album,module.releaseDate,module.genres,module.writers,module.producers,module.label)
+    else null
+}

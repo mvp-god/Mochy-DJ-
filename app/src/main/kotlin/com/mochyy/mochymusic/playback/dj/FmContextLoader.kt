@@ -17,14 +17,14 @@ internal class FmContextLoader(
     private val scope: CoroutineScope
 ) {
     private data class Key(val id: String, val title: String, val artists: List<String>, val album: String?)
-    private data class Entry(val snapshot: FmContextSnapshot, val at: Long)
+    private data class Entry(val snapshot: FmContextSnapshot, val at: Long, val complete: Boolean)
     private val cache = LinkedHashMap<Key, Entry>()
     private var wanted = emptyList<Key>()
     private var job: Job? = null
 
     private fun key(song: MediaMetadata) = Key(song.id, song.title, song.artists.map { it.name }, song.album?.title)
     private fun cached(song: MediaMetadata): FmContextSnapshot? =
-        cache[key(song)]?.takeIf { SystemClock.elapsedRealtime() - it.at in 0L..900_000L }?.snapshot
+        cache[key(song)]?.takeIf { SystemClock.elapsedRealtime() - it.at in 0L..(if (it.complete) 900_000L else 60_000L) }?.snapshot
 
     fun snapshot(song: MediaMetadata): FmContextSnapshot =
         if (OfflineMode.isOn) local(song) else cached(song) ?: local(song)
@@ -33,7 +33,7 @@ internal class FmContextLoader(
         if (OfflineMode.isOn) { clear(); return }
         val songs = listOfNotNull(current, next).distinctBy(::key)
         val keys = songs.map(::key)
-        if (keys == wanted) return
+        if (keys == wanted && (job?.isActive == true || songs.all { cached(it) != null })) return
         stop()
         wanted = keys
         job = scope.launch {
@@ -54,7 +54,7 @@ internal class FmContextLoader(
                 ensureActive()
                 if (OfflineMode.isOn) break
                 val k = key(song)
-                cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime())
+                cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
             }
         }
@@ -77,7 +77,11 @@ internal class FmContextLoader(
         fun value(text: String?, source: String) = text?.trim()?.takeIf { it.isNotEmpty() }?.let { FmValue(it, source) }
         fun names(list: List<String>?, source: String) = value(list?.take(3)?.joinToString(", "), source)
         fun year(date: String?, source: String) = date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { FmValue(it, source) }
+        val release = listOfNotNull(value(a.module?.releaseDate,module), value(a.musixmatch?.releaseDate,"Musixmatch"),
+            value(a.wiki?.releaseDate,"Wikipedia"), value(a.genius?.releaseDate,"Genius"))
+            .firstOrNull { com.mochyy.mochymusic.utils.MusicKnowledge.date(it.value) != null }
         return base.copy(
+            releaseDate = release,
             album = value(a.libraryAlbum, "Biblioteca") ?: value(a.module?.album, module)
                 ?: value(a.musixmatch?.album, "Musixmatch") ?: value(a.genius?.album, "Genius") ?: base.album,
             year = year(a.module?.releaseDate, module) ?: year(a.musixmatch?.releaseDate, "Musixmatch")

@@ -22,7 +22,8 @@ plugins {
 // the release key's passwords sit in local.properties on this mac and in env vars on ci, without them release falls back to the debug key
 fun releaseSecret(name: String): String? = localProperties.getProperty(name) ?: System.getenv(name)
 val releaseKeystore = file("keystore/release.keystore")
-val hasReleaseSigning = releaseKeystore.exists() && listOf("STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").all { releaseSecret(it) != null }
+val hasReleaseSigning = releaseKeystore.isFile && listOf("STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").all { !releaseSecret(it).isNullOrBlank() }
+if (System.getenv("MOCHY_DJ_REQUIRE_RELEASE_SIGNING") == "true") check(hasReleaseSigning) { "Mochy DJ Release requires its own signing key" }
 
 extensions.configure<ApplicationExtension> {
     namespace = "com.mochyy.mochymusic"
@@ -31,11 +32,11 @@ extensions.configure<ApplicationExtension> {
 
     defaultConfig {
         // a new id since 10.0.0's own key, so it installs next to the old debug-key mochy and people can still back that one up
-        applicationId = "com.mochy.mochymusic"
+        applicationId = "com.mvpgod.mochydj"
         minSdk = 24
         targetSdk = 37
-        versionCode = 82
-        versionName = "10.2.2 build#1322"
+        versionCode = 20000
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -51,7 +52,7 @@ extensions.configure<ApplicationExtension> {
         val storeKey = localProperties.getProperty("MODULE_STORE_KEY") ?: System.getenv("MODULE_STORE_KEY") ?: ""
         val expectedCertBytes: ByteArray = when {
             hasReleaseSigning -> runCatching {
-                val ks = KeyStore.getInstance(KeyStore.getDefaultType())
+                val ks = KeyStore.getInstance("PKCS12")
                 releaseKeystore.inputStream().use { ks.load(it, releaseSecret("STORE_PASSWORD")!!.toCharArray()) }
                 val cert = ks.getCertificate(releaseSecret("KEY_ALIAS"))
                 MessageDigest.getInstance("SHA-256").digest(cert.encoded)
@@ -223,6 +224,7 @@ extensions.configure<ApplicationExtension> {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystore
+                storeType = "PKCS12"
                 storePassword = releaseSecret("STORE_PASSWORD")
                 keyAlias = releaseSecret("KEY_ALIAS")
                 keyPassword = releaseSecret("KEY_PASSWORD")
@@ -246,12 +248,8 @@ extensions.configure<ApplicationExtension> {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // a fork or a ci run without the key still gets a release build, signed with the debug key
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            // Never distribute a release signed with a debug key. CI also requires the release credentials.
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
             // only this build type carries the release key, so only its store guard insists on the release id and certificate
             externalNativeBuild { cmake { arguments += "-DSTORE_GUARD_SIGNED=ON" } }
         }

@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.playback.dj
 
 import java.util.Locale
+import com.mochyy.mochymusic.utils.MusicKnowledge
 
 internal enum class FmContextKind(val prefKey: String, val label: String) {
     TRACK("fmContextTrack", "Lanzamiento de la canción"),
@@ -20,7 +21,8 @@ internal data class FmContextSnapshot(
     val genre: FmValue? = null,
     val writers: FmValue? = null,
     val producers: FmValue? = null,
-    val label: FmValue? = null
+    val label: FmValue? = null,
+    val releaseDate: FmValue? = null
 )
 internal data class FmContextFact(val kind: FmContextKind, val key: String, val text: String, val source: String)
 
@@ -41,7 +43,9 @@ internal class FmContextEngine {
         val artistKey = artist?.let(::norm).orEmpty()
         snapshot.year?.let { field ->
             val year = clean(field.value)?.takeIf { it.length == 4 && it.toIntOrNull() in 1000..2099 }
-            if (year != null) add(FmContextKind.TRACK, "year:$track:$year", "La ficha musical de $title indica el año $year.", field.source)
+            val date = snapshot.releaseDate?.takeIf { it.source == field.source && it.value.take(4) == year }?.value?.let(MusicKnowledge::date)
+            if (year != null) add(FmContextKind.TRACK, "year:$track:$year",
+                if (date != null && date != year) "La ficha musical de $title indica su lanzamiento en $date." else "La ficha musical de $title indica el año $year.", field.source)
         }
         snapshot.album?.let { field ->
             clean(field.value)?.let { album ->
@@ -52,7 +56,7 @@ internal class FmContextEngine {
             add(FmContextKind.ARTIST, "artist:$artistKey", "En nuestra selección musical escuchamos a $artist, con $title.", "Catálogo o biblioteca")
         }
         snapshot.genre?.let { field ->
-            clean(field.value)?.let { genre ->
+            MusicKnowledge.genreList(field.value.split(", "))?.let { genre ->
                 add(FmContextKind.GENRE, "genre:${norm(genre)}", "El catálogo clasifica esta canción dentro de $genre.", field.source)
             }
         }

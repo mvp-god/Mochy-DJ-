@@ -23,8 +23,10 @@ const val ThreadsUrl = "https://www.threads.net/@furfurrfoxx"
 // dev spaces hides the discord row while this is blank
 const val DiscordUrl = "https://discord.gg/NTmqVphbRY"
 
+internal const val DjUpdateOwner = "mvp-god"
+internal const val DjUpdateRepo = "Mochy-DJ-"
 private const val ReleasesApi =
-    "https://api.github.com/repos/$GithubOwner/$GithubRepo/releases?per_page=20"
+    "https://api.github.com/repos/$DjUpdateOwner/$DjUpdateRepo/releases?per_page=20"
 
 data class GithubRelease(
     val title: String,
@@ -85,7 +87,7 @@ fun parseFullVersion(text: String): FullVersion {
 private const val CacheTtlMillis = 15L * 60L * 1000L
 
 // older releases in this repo are the app under its old ids (musicfy, then com.mochyy.mochymusic), so updating or "downgrading" to one would add a second app instead
-private val FirstReleaseWithThisId = FullVersion(major = 10, minor = 0, patch = 0)
+private val FirstReleaseWithThisId = FullVersion(major = 2, minor = 0, patch = 0)
 
 /** A release with the version it was parsed to, so it can be compared without parsing again. */
 private class ParsedRelease(val version: FullVersion, val release: GithubRelease)
@@ -162,6 +164,7 @@ private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(D
                 if (release.optBoolean("draft", false)) continue
 
                 val tag = release.optString("tag_name").orEmpty()
+                if (!tag.startsWith("mochy-dj-")) continue
                 val title = release.optString("name").orEmpty().ifBlank { tag }
                 val fullVer = parseFullVersion("$title $tag")
 
@@ -223,7 +226,7 @@ private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(D
                             tag = tag,
                             version = displayVersion,
                             body = release.optString("body").orEmpty(),
-                            htmlUrl = release.optString("html_url").orEmpty().ifBlank { "$GithubRepoUrl/releases" },
+                            htmlUrl = release.optString("html_url").orEmpty().ifBlank { "https://github.com/$DjUpdateOwner/$DjUpdateRepo/releases" },
                             apkUrl = apkUrl,
                             apkName = apkName,
                             apkSizeBytes = apkSize,

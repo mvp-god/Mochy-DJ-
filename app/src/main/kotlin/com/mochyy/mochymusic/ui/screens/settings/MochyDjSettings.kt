@@ -84,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochy DJ · FM Smart Scheduler 1.9.2 Dev", style = MaterialTheme.typography.titleLarge)
+        Text("Mochy DJ · Ultimate Stable Edition 2.0", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -126,6 +126,7 @@ internal fun MochyDjSettings() {
         }
         DjSwitch("Saludo según la hora del día", greeting) { greeting = it; prefs.edit().putBoolean("fmGreeting", it).apply() }
         DjSwitch("Contexto musical inteligente", contextual) { contextual = it; prefs.edit().putBoolean("fmContext", it).apply() }
+        Text("Datos musicales estructurados en español, fechas y géneros localizados. No inventa curiosidades ni lee descripciones completas.", style = MaterialTheme.typography.bodySmall)
         if (contextual) {
             Text("Consulta los proveedores de información ya instalados para la canción actual y la siguiente. Usa datos estructurados, no letras ni descripciones completas. Fish recibe el texto si eliges voz en la nube.", style = MaterialTheme.typography.bodySmall)
             Text("Intervalo de contexto: $contextInterval min de reproducción")

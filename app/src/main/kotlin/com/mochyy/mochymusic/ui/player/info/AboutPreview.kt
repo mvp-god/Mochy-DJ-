@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +47,8 @@ fun AboutPreviewCard(about: SongAbout, onOpen: () -> Unit) {
     // the picked source while it loads or when it has something, otherwise the first one that does, so the card is rarely empty
     val source = if (!doneFor(about, picked) || textFor(about, picked) != null) picked
     else AboutSource.entries.firstOrNull { textFor(about, it) != null } ?: picked
+    val spanish = LocalConfiguration.current.locales[0].language == "es"
+    val visibleText = remember(about,source,spanish) { if (spanish) localizedSourceSummary(about,source) ?: textFor(about,source) else textFor(about,source) }
     // always four lines tall, so the sheet (as tall as what's in it) doesn't jump when the text arrives
     val textHeight = with(LocalDensity.current) { (PreviewLineHeight * PreviewLines).toDp() }
 
@@ -58,7 +62,7 @@ fun AboutPreviewCard(about: SongAbout, onOpen: () -> Unit) {
     ) {
         Box(Modifier.fillMaxWidth().height(textHeight)) {
             AnimatedContent(
-                targetState = Triple(source, doneFor(about, source), textFor(about, source)),
+                targetState = Triple(source, doneFor(about, source), visibleText),
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
                 label = "aboutPreview",
             ) { (shownSource, shownDone, shownText) ->
