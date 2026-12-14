@@ -258,7 +258,8 @@ internal object DjVoice {
     /** One local speech deck per announcement, including cached prefix/detail fragments. */
     @androidx.media3.common.util.UnstableApi
     suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
-                        onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
+                        onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
+                        masterGain: () -> Float = { 1f }) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context))
@@ -276,6 +277,7 @@ internal object DjVoice {
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                     .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
                 player.setPreferredAudioDevice(preferredDevice)
+                player.volume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                 player.playbackParameters = androidx.media3.common.PlaybackParameters(speed(context), 1f)
                 player.setMediaItems(files.map { androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(it)) })
                 player.prepare()
@@ -289,12 +291,15 @@ internal object DjVoice {
                 }
                 beforeStart()
                 player.playerError?.let { throw it }
+                player.volume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                 player.play()
                 val monitor = FmSpeechProgress(SystemClock.elapsedRealtime())
                 var announced = false
                 withTimeout(90_000L) {
                     while (true) {
                         player.playerError?.let { throw it }
+                        val voiceVolume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
+                        if (player.volume != voiceVolume) player.volume = voiceVolume
                         if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
                             check(announced) { "Locución sin inicio" }
                             break
