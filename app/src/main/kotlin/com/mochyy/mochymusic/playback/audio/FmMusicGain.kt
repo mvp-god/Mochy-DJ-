@@ -11,8 +11,10 @@ internal object FmMusicGain {
 
     // Player volume already includes FM ducking. Limit the resulting output after ReplayGain / curve.
     // Unity leaves the original non-FM path exactly as it was.
-    fun outputGain(normal: Float, fm: Float): Float =
-        if (fm.isFinite() && fm < 1f) normal.coerceAtLeast(0f).coerceAtMost(fm.coerceIn(0f, 1f)) else normal
+    fun master(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
+    fun outputGain(normal: Float, fm: Float, masterGain: Float = 1f): Float =
+        if (fm.isFinite() && fm < 1f) master(normal).coerceAtMost(master(masterGain) * fm.coerceIn(0f, 1f)) else normal
 
     fun pcm16(sample: Short, gain: Float): Short {
         val safe = if (gain.isFinite()) gain.coerceIn(0f, 1f) else 1f
