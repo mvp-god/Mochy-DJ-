@@ -22,6 +22,7 @@ class CrossmixClockSink(
     /** the visualizer's ear: every buffer, with its time, before the processors touch it */
     private val spectrum: AudioSpectrum? = null,
     private val fmGain: () -> Float = { 1f },
+    private val fmMasterGain: () -> Float = { 1f },
 ) : ForwardingAudioSink(delegate) {
 
     private var lastTimestampUs = Long.MIN_VALUE
@@ -32,6 +33,7 @@ class CrossmixClockSink(
     private var appliedReplayGain = 1f
     private var appliedTrackNormalization = 1f
     private var appliedFmGain = 1f
+    private var appliedFmMaster = 1f
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         // a buffer the sink couldn't take yet comes back with the same timestamp part consumed, and stamping it again would pull the clock back by whatever was already processed
@@ -41,7 +43,7 @@ class CrossmixClockSink(
             spectrum?.onBuffer(buffer, presentationTimeUs)
         }
         // the curve or the song's normalization changed and the player won't send its unchanged volume again
-        if (fmGain() != appliedFmGain || (audioFx != null && (
+        if (fmGain() != appliedFmGain || (appliedFmGain < 1f && fmMasterGain() != appliedFmMaster) || (audioFx != null && (
                 audioFx.volumeCurve !== appliedCurve ||
                     replayGainFactor() != appliedReplayGain ||
                     trackNormalizationFactor() != appliedTrackNormalization
@@ -60,8 +62,9 @@ class CrossmixClockSink(
         appliedReplayGain = replayGainFactor()
         appliedTrackNormalization = trackNormalizationFactor()
         appliedFmGain = fmGain()
+        appliedFmMaster = if (appliedFmGain < 1f) fmMasterGain() else 1f
         val normal = (curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization
-        super.setVolume(FmMusicGain.outputGain(normal, appliedFmGain))
+        super.setVolume(FmMusicGain.outputGain(normal, appliedFmGain, appliedFmMaster))
     }
 
     private fun replayGainFactor(): Float {
