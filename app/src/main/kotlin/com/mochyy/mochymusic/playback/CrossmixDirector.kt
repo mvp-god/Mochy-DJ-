@@ -79,6 +79,8 @@ class CrossmixDirector(
 
     private var planningJob: Job? = null
     private var planningKey: String? = null
+    private var fmPlannedBoundary: Pair<ExoPlayer, Long>? = null
+    internal fun fmBoundaryFor(player: ExoPlayer): Long? = fmPlannedBoundary?.takeIf { it.first === player }?.second
     private var armed: ExoPlayer? = null
     private var running: Running? = null
     private val retiringJobs = HashSet<Job>()
@@ -242,6 +244,7 @@ class CrossmixDirector(
         planningJob?.cancel()
         planningJob = null
         planningKey = null
+        fmPlannedBoundary = null
         restoreSpeed()
         armed?.let { incoming ->
             host.processorFor(incoming)?.clear()
@@ -421,6 +424,8 @@ class CrossmixDirector(
             report("Too close to the transition point to mix this one", quietWhileMixing = true)
             return
         }
+        val fmBoundary = outgoing to (firstMoveMs - ArmLeadMs).toLong().coerceAtLeast(0L)
+        fmPlannedBoundary = fmBoundary
         try {
             if (rampMs > 0.0) {
                 if (!waitForOutgoing(outgoing, item, (firstMoveMs - ArmLeadMs - rampMs).coerceAtLeast(0.0))) return
@@ -442,6 +447,7 @@ class CrossmixDirector(
             }
             prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, hasCustom = custom != null)
         } finally {
+            if (fmPlannedBoundary === fmBoundary) fmPlannedBoundary = null
             // called off at any point before the mix took this song over: it plays on at the listener's own speed
             if (running?.outgoing !== outgoing) restoreSpeed()
         }
