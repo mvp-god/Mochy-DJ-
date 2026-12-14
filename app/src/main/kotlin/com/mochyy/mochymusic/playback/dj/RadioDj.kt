@@ -44,6 +44,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var transitionKey: String? = null
     private var preparingTransition = false
     private var pausedDeck: ExoPlayer? = null
+    private var speechInProgress = false
     private var transportEpoch = 0L
     fun cancelForTransport() {
         transportEpoch++
@@ -82,7 +83,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         if (lastBlocked == "Esperando transición" && blocked == null) transitionClearedAt = now
         lastBlocked = blocked
         val ownedPause = pausedDeck != null && pausedDeck === player
-        val playing = enabled && (player?.isPlaying == true || ownedPause) && key != null
+        // Voice is already on disk; a brief network stall in the music is not a reason to cut it.
+        val continuingSpeech = speechInProgress && target === player && player?.playWhenReady == true &&
+            player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        val playing = enabled && (player?.isPlaying == true || ownedPause || continuingSpeech) && key != null
         val sessionPlaying = playing || (enabled && key != null && isTransition && player?.playWhenReady == true)
         if (scheduler.newSession(now, sessionPlaying)) intelligence.resetGreeting()
         val hourPending = hours.tick(now, System.currentTimeMillis(), sessionPlaying,
@@ -257,7 +261,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
                 fun fitsIntro() = intro.end?.let { boundary -> duration != null &&
                     SmartIntroWindow.fits(boundary, player.currentPosition, duration, player.playbackParameters.speed,
-                        DjVoice.attack(app).toLong() + DjVoice.release(app).toLong() + 150L) } == true
+                        DjVoice.attack(app).toLong() + DjVoice.release(app).toLong()) } == true
                 fun valid() = sameTrack() && lastBlocked == null && prefs.getBoolean("enabled", false) &&
                     (player.isPlaying || (pausedDeck === player && !player.playWhenReady && pauseAllowed(player)))
                 if (!valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
@@ -292,8 +296,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
                     if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                 }
-                for (clip in clips) {
-                    DjVoice.play(app, clip, preferredDevice = speechDevice, beforeStart = {
+                DjVoice.playAll(app, clips, preferredDevice = speechDevice, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
                         // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
                         validatePendingSpeech()
@@ -313,8 +316,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 player.pause()
                             } else {
                                 ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
-                                // Let buffered music follow the fade before speech starts.
-                                delay(150L)
+                                // AudioTrack volume applies to queued samples; no extra PCM buffering delay.
                             }
                         }
                         if (!valid()) throw CancellationException("Track changed")
@@ -328,6 +330,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }, onStart = {
                         if (!started) {
                             started = true
+                            speechInProgress = true
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
@@ -342,7 +345,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
                     })
-                }
+                speechInProgress = false
                 resumeOwned()
                 ramp(1f, DjVoice.release(app))
                 updateStatus(if (external != null) "Boletín anunciado · ${external.source}" else if (contextFact != null) "Contexto musical anunciado · ${contextFact.source}" else if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
@@ -367,9 +370,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (contextFact != null) contextSchedule.failed(SystemClock.elapsedRealtime())
                     if (external != null) bulletins.failed(external, SystemClock.elapsedRealtime())
                 }
-                updateStatus("Error de locución: " + e.javaClass.simpleName)
+                updateStatus("Error de locución: " + (if (e.message == "Locución sin progreso") "sin progreso de audio" else e.javaClass.simpleName))
             } finally {
-                clips.forEach { DjVoice.removeTemporary(app,it) }
+                // Release immediately on failure/cancellation, even during a stalled connection.
+                speechInProgress = false
+                volume(1f)
+                clips.forEach { runCatching { DjVoice.removeTemporary(app,it) } }
                 if (started) scheduler.finished(plan,SystemClock.elapsedRealtime())
                 else scheduler.attempted(plan,SystemClock.elapsedRealtime())
                 if (pausedDeck === player) {
@@ -381,14 +387,6 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         lastBlocked != null || !pauseAllowed(player))) runCatching { player.play() }
                 }
                 preparingTransition = false
-                // For a failed/stale clip on the same deck, release smoothly. A manual transport
-                // cancellation already restores immediately and invalidates this ownership.
-                if (musicMultiplier != 1f && generation == currentGeneration && transportEpoch == intentEpoch && player.isPlaying) {
-                    withContext(NonCancellable) {
-                        ramp(1f, DjVoice.release(app)) { generation == currentGeneration && transportEpoch == intentEpoch }
-                    }
-                }
-                volume(1f)
                 target = null
                 speechRouteId = null
                 activeIntroEnd = null
@@ -404,6 +402,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         return (if (hour == 1) "Es la " else "Son las ") + time + "."
     }
     private fun cancel() {
+        speechInProgress = false
         pausedDeck = null
         preparingTransition = false
         active?.cancel()
