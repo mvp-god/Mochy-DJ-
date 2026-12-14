@@ -432,6 +432,7 @@ class MusicService :
 
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
     @Volatile private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
+    private var fmVolumePending = false
     private var radioDjJob: Job? = null
     private var studioScanJob: Job? = null
     private var studioScanAt = 0L
@@ -1131,10 +1132,12 @@ class MusicService :
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
         }) {
+            fmVolumePending = true
             if (playerInitialized.value && ::playerVolume.isInitialized &&
                 !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning)) {
                 player.volume = targetVolume()
+                fmVolumePending = false
             }
         }
         radioDjJob = scope.launch {
@@ -1152,6 +1155,14 @@ class MusicService :
                         val deck = player
                         val entry = deck.currentMediaItem?.let { "${deck.currentMediaItemIndex}:${it.mediaId}" }
                         radioDj?.tick(deck, entry, blocked)
+                        // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
+                        if (!transport.isFading && !isCrossfading &&
+                            !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
+                            (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f)) {
+                            val expected = targetVolume()
+                            if (player.volume != expected) player.volume = expected
+                            fmVolumePending = false
+                        }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
