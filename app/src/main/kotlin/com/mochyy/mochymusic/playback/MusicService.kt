@@ -1135,7 +1135,7 @@ class MusicService :
             fmVolumePending = true
             if (playerInitialized.value && ::playerVolume.isInitialized &&
                 !transport.isFading && !isCrossfading &&
-                !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning)) {
+                !(crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked)) {
                 player.volume = targetVolume()
                 fmVolumePending = false
             }
@@ -1148,7 +1148,7 @@ class MusicService :
                         audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "Salida BitPerfect: mezcla de voz suspendida"
                         isMuted.value || baseMusicVolume() <= 0f -> "Salida silenciada"
                         transport.isFading || isCrossfading ||
-                            (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) -> "Esperando transición"
+                            (crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) -> "Esperando transición"
                         else -> null
                     }
                     try {
@@ -1157,7 +1157,7 @@ class MusicService :
                         radioDj?.tick(deck, entry, blocked)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         if (!transport.isFading && !isCrossfading &&
-                            !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
+                            !(crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) &&
                             (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f)) {
                             val expected = targetVolume()
                             if (player.volume != expected) player.volume = expected
