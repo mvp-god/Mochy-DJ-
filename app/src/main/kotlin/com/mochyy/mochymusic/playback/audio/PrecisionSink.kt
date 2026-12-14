@@ -195,6 +195,7 @@ class PrecisionSink(
         while (input.remaining() >= 2) target.putShort(FmMusicGain.pcm16(input.short, gain))
         while (input.hasRemaining()) target.put(input.get())
         target.flip()
+        target.order(source.order())
         return target
     }
 
