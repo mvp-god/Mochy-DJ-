@@ -21,6 +21,7 @@ class CrossmixClockSink(
     private val trackLevel: TrackLevel? = null,
     /** the visualizer's ear: every buffer, with its time, before the processors touch it */
     private val spectrum: AudioSpectrum? = null,
+    private val fmGain: () -> Float = { 1f },
 ) : ForwardingAudioSink(delegate) {
 
     private var lastTimestampUs = Long.MIN_VALUE
@@ -30,6 +31,7 @@ class CrossmixClockSink(
     private var appliedCurve: VolumeCurve? = null
     private var appliedReplayGain = 1f
     private var appliedTrackNormalization = 1f
+    private var appliedFmGain = 1f
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         // a buffer the sink couldn't take yet comes back with the same timestamp part consumed, and stamping it again would pull the clock back by whatever was already processed
@@ -39,12 +41,11 @@ class CrossmixClockSink(
             spectrum?.onBuffer(buffer, presentationTimeUs)
         }
         // the curve or the song's normalization changed and the player won't send its unchanged volume again
-        if (audioFx != null && (
+        if (fmGain() != appliedFmGain || (audioFx != null && (
                 audioFx.volumeCurve !== appliedCurve ||
                     replayGainFactor() != appliedReplayGain ||
                     trackNormalizationFactor() != appliedTrackNormalization
-                )
-        ) applyVolume()
+                ))) applyVolume()
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
@@ -58,7 +59,9 @@ class CrossmixClockSink(
         appliedCurve = curve
         appliedReplayGain = replayGainFactor()
         appliedTrackNormalization = trackNormalizationFactor()
-        super.setVolume((curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization)
+        appliedFmGain = fmGain()
+        val normal = (curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization
+        super.setVolume(FmMusicGain.outputGain(normal, appliedFmGain))
     }
 
     private fun replayGainFactor(): Float {
