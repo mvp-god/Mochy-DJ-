@@ -1167,7 +1167,9 @@ class MusicService :
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
                 }
-                kotlinx.coroutines.delay(250L)
+                // Keep FM responsive during playback and speech; relax polling when idle.
+                val playIntent = playerInitialized.value && player.playWhenReady
+                kotlinx.coroutines.delay(radioDj?.tickIntervalMs(playIntent, fmVolumePending) ?: 1000L)
             }
         }
         scope.launch {
@@ -2836,14 +2838,15 @@ class MusicService :
         if (current < 0) return
         val next = deck.nextMediaItemIndex
         val remaining = deck.duration - deck.currentPosition
-        val candidates = (current + 1 until minOf(deck.mediaItemCount, current + 13)).map { i -> i to deck.getMediaItemAt(i) }
-        val chosen = candidates.firstOrNull { (i, item) ->
+        // Stop at the first eligible item without allocating a list of every candidate.
+        val index = (current + 1 until minOf(deck.mediaItemCount, current + 13)).firstOrNull { i ->
+            val item = deck.getMediaItemAt(i)
             !item.isManualQueued && (item.isAutoplay || currentQueue.isSongRadio || radioByChoice) &&
                 item.metadata?.isVideoSong == true &&
                 (i != next || remaining > 30_000L) &&
                 studioResolver.shouldTry(provider, item.mediaId, now)
         } ?: return
-        val (index, original) = chosen
+        val original = deck.getMediaItemAt(index)
         val seed = original.metadata ?: return
         val mode = localQueueMood.value
         studioScanJob = scope.launch(SilentHandler) {
