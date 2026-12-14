@@ -14,7 +14,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
     private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var ended = false
     private var frame = ShortArray(0)
-    private var limiter = SpeechLimiter(gainDb, 48000)
+    private var limiter = SpeechLimiter(gainDb, 48000, balance = true)
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount < 1)
@@ -47,7 +47,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
         ended = false
         if (pending != AudioProcessor.AudioFormat.NOT_SET) {
             frame = ShortArray(pending.channelCount)
-            limiter = SpeechLimiter(gainDb, pending.sampleRate)
+            limiter = SpeechLimiter(gainDb, pending.sampleRate, balance = true)
         }
     }
     @Deprecated("Deprecated in AudioProcessor")
