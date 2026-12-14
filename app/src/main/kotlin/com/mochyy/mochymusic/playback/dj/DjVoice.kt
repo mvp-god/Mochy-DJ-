@@ -207,7 +207,7 @@ internal object DjVoice {
     }
 
     /** Only official HTTPS endpoint; no credential redirects, automatic retries or pre-generation. */
-    private fun requestFish(context: Context, model: String, voice: String, message: String, secret: String): File {
+    private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String): File {
         val payload = JSONObject().put("text", message).put("reference_id", voice).put("format", "mp3")
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
         val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
@@ -229,7 +229,10 @@ internal object DjVoice {
                     val buffer = ByteArray(8192)
                     var total = 0L
                     val started = SystemClock.elapsedRealtime()
+                    val job = currentCoroutineContext()
+                    val expectedBytes = conn.contentLengthLong.takeIf { conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true) }
                     while (true) {
+                        job.ensureActive()
                         check(SystemClock.elapsedRealtime() - started < 20_000L) { "Tiempo de descarga de voz" }
                         val count = input.read(buffer)
                         if (count == -1) break
@@ -237,6 +240,7 @@ internal object DjVoice {
                         check(total <= FishCachePolicy.MaxClip) { "Clip demasiado grande" }
                         out.write(buffer, 0, count)
                     }
+                    check(expectedBytes == null || expectedBytes < 0 || total == expectedBytes) { "Descarga de voz incompleta" }
                 }
             }
             check(FishCachePolicy.valid(output)) { "Audio API no válido" }
@@ -251,10 +255,12 @@ internal object DjVoice {
         if (file.parentFile == context.cacheDir) file.delete()
     }
 
-    /** A separate PCM speech deck with its own gain and peak limiter. No audio focus request. */
+    /** One local speech deck per announcement, including cached prefix/detail fragments. */
     @androidx.media3.common.util.UnstableApi
-    suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {}, onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
+    suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
+                        onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
         withContext(Dispatchers.Main) {
+            require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context))
             val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
@@ -268,55 +274,51 @@ internal object DjVoice {
             try {
                 player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
-                // Match the multimedia output without opening direct USB or changing hardware volume.
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
                 player.setPreferredAudioDevice(preferredDevice)
                 player.playbackParameters = androidx.media3.common.PlaybackParameters(speed(context), 1f)
-                withTimeout(45_000L) {
-                    suspendCancellableCoroutine<Unit> { cont ->
-                        val listener = object : androidx.media3.common.Player.Listener {
-                            override fun onPlaybackStateChanged(state: Int) {
-                                if (state == androidx.media3.common.Player.STATE_READY && cont.isActive) {
-                                    player.removeListener(this)
-                                    cont.resume(Unit)
-                                }
-                            }
-                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                player.removeListener(this)
-                                if (cont.isActive) cont.resumeWithException(error)
-                            }
-                        }
-                        player.addListener(listener)
-                        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(file)))
-                        player.prepare()
+                player.setMediaItems(files.map { androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(it)) })
+                player.prepare()
+                // Never attenuate music while synthesis or decoder preparation is pending.
+                withTimeout(6000L) {
+                    while (player.playbackState != androidx.media3.common.Player.STATE_READY) {
+                        player.playerError?.let { throw it }
+                        check(player.playbackState != androidx.media3.common.Player.STATE_ENDED) { "Audio de voz vacío" }
+                        kotlinx.coroutines.delay(50L)
                     }
-                    beforeStart()
-                    suspendCancellableCoroutine<Unit> { cont ->
-                        var announced = false
-                        val listener = object : androidx.media3.common.Player.Listener {
-                            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                                if (isPlaying && !announced && cont.isActive) {
-                                    announced = true
-                                    onStart()
-                                }
-                            }
-                            override fun onPlaybackStateChanged(state: Int) {
-                                if (state == androidx.media3.common.Player.STATE_ENDED && cont.isActive) cont.resume(Unit)
-                            }
-                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                if (cont.isActive) cont.resumeWithException(error)
-                            }
+                }
+                beforeStart()
+                player.playerError?.let { throw it }
+                player.play()
+                val monitor = FmSpeechProgress(SystemClock.elapsedRealtime())
+                var announced = false
+                withTimeout(90_000L) {
+                    while (true) {
+                        player.playerError?.let { throw it }
+                        if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                            check(announced) { "Locución sin inicio" }
+                            break
                         }
-                        player.addListener(listener)
-                        player.play()
+                        val advancing = monitor.observe(SystemClock.elapsedRealtime(), player.currentMediaItemIndex,
+                            player.currentPosition, player.isPlaying)
+                        if (advancing && !announced) {
+                            announced = true
+                            onStart()
+                        }
+                        check(!monitor.stalled(SystemClock.elapsedRealtime())) { "Locución sin progreso" }
+                        kotlinx.coroutines.delay(50L)
                     }
                 }
             } finally { player.release() }
         }
 
+    suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {},
+                     onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
+        playAll(context, listOf(file), beforeStart, onStart, preferredDevice)
+
     suspend fun sample(context: Context, provider: String) {
         val message = "Bienvenidos a Mochy DJ. Disfruta de tu música favorita."
         val prepared = prepare(context, provider, message)
-        try { prepared.files.forEach { play(context, it) } } finally { prepared.files.forEach { removeTemporary(context, it) } }
+        try { playAll(context, prepared.files) } finally { prepared.files.forEach { removeTemporary(context, it) } }
     }
 }
