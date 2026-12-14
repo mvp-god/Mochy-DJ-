@@ -26,12 +26,12 @@ internal class SpeechLeveler(sampleRate: Int) {
         // Keep the previous gain through quiet gaps; never chase digital silence.
         if (energy < .000036f) return currentGain
         power += (energy - power) * if (energy > power) powerAttack else powerRelease
-        val target = (Target / sqrt(power.coerceAtLeast(.000036f))).coerceIn(.25f, 2.5f)
+        val target = (Target / sqrt(power.coerceAtLeast(.000036f))).coerceIn(.25f, 3f)
         currentGain += (target - currentGain) * if (target < currentGain) gainDown else gainUp
         return currentGain
     }
 
     private companion object {
-        const val Target = .14f
+        const val Target = .17f
     }
 }
