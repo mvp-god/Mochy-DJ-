@@ -50,7 +50,7 @@ internal fun MochyDjSettings() {
     var songs by remember { mutableStateOf(prefs.getBoolean("announceSongs", true)) }
     var hourInterval by remember { mutableStateOf(DjVoice.hourInterval(context)) }
     var clockAligned by remember { mutableStateOf(prefs.getBoolean("clockAligned", true)) }
-    var studio by remember { mutableStateOf(com.mochyy.mochymusic.playback.queues.StudioEditionResolver.enabled(context)) }
+    var studio by remember { mutableStateOf(com.mochyy.mochymusic.playback.queues.StudioEditionResolver.mode(context)) }
     var gain by remember { mutableStateOf(DjVoice.gain(context).toFloat()) }
     var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
@@ -84,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · Native Radio Fidelity 2.3.1", style = MaterialTheme.typography.titleLarge)
+        Text("Mochi DJ · Studio Edition Intelligence 2.3.2", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -98,11 +98,25 @@ internal fun MochyDjSettings() {
             fallback = it; radio.edit().putBoolean("soundalike", it).apply()
         }
         Text("Solo al agotarse las fuentes de la cola. Envía título y artista al proveedor externo; no envía tu cuenta. Los filtros nativos proceden del catálogo; los filtros locales usan radio e historial del dispositivo.", style = MaterialTheme.typography.bodySmall)
-        DjSwitch("Preferir versiones de estudio", studio) {
-            studio = it
-            radio.edit().putBoolean("preferStudio", it).apply()
+        Text("Formato de recomendaciones", style = MaterialTheme.typography.titleMedium)
+        for ((mode, label, description) in listOf(
+            Triple(com.mochyy.mochymusic.playback.queues.StudioEditionMode.NATIVE, "Catálogo original", "Mantiene las versiones que devuelve el catálogo."),
+            Triple(com.mochyy.mochymusic.playback.queues.StudioEditionMode.PREFERRED, "Preferir versiones de estudio", "Sustituye videos cuando encuentra una equivalencia; conserva el original si no la encuentra."),
+            Triple(com.mochyy.mochymusic.playback.queues.StudioEditionMode.STRICT, "Solo canciones de estudio", "Exige audio oficial identificado. Omite videos y resultados sin equivalencia verificable.")
+        )) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = studio == mode, onClick = {
+                    studio = mode
+                    radio.edit().putString("studioEditionMode", mode.id)
+                        .putBoolean("preferStudio", mode != com.mochyy.mochymusic.playback.queues.StudioEditionMode.NATIVE).apply()
+                })
+                Column(Modifier.weight(1f)) {
+                    Text(label)
+                    Text(description, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
-        Text("Conserva las recomendaciones y sustituye videos solo por equivalencias verificadas de título, artista y duración. No altera la canción actual ni las añadidas a mano.", style = MaterialTheme.typography.bodySmall)
+        Text("Se aplica a nuevas recomendaciones y continuaciones. Inicia una radio nueva para renovar la cola existente. No altera la canción seleccionada, las listas elegidas manualmente ni las canciones añadidas a mano. El modo estricto puede reducir la cantidad de resultados.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         Text("Locutor FM Intelligence · experimental", style = MaterialTheme.typography.titleLarge)
         DjSwitch("Activar locutor", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }
