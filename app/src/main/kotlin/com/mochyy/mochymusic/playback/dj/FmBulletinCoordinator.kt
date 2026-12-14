@@ -33,7 +33,7 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
         ns.tick(now,wall,playing,ne,prefs.getInt("fmNewsInterval",30),false)
         val loc = if (we) place() else null
         val wc = if (we) loc?.toString() ?: city() else ""
-        val selected = cats()
+        val selected = if (ne) cats() else emptySet()
         val nc = if (ne) region()+"|"+selected.joinToString(",") else ""
         if (wc != weatherKey || nc != newsKey) {
             job?.cancel(); job = null
@@ -87,7 +87,9 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
                 minOf(v.time+FmBulletinRules.WeatherAge,v.fetched+FmBulletinRules.CacheAge),weatherKey) }
         } else null
         val n = if (enabled(BulletinKind.NEWS) && ns.pending(now) && FmBulletinRules.fresh(newsFetched,wall,FmBulletinRules.CacheAge)) {
-            news.firstOrNull { FmBulletinRules.key(it) !in spoken && FmBulletinRules.eligible(it,cats(),region(),wall) }?.let {
+            val selected = cats()
+            val selectedRegion = region()
+            news.firstOrNull { FmBulletinRules.key(it) !in spoken && FmBulletinRules.eligible(it,selected,selectedRegion,wall) }?.let {
                 Bulletin(BulletinKind.NEWS,FmBulletinRules.message(it),it.feed.name,
                     minOf(it.date+FmBulletinRules.NewsAge,newsFetched+FmBulletinRules.CacheAge),FmBulletinRules.key(it),it.link)
             }
@@ -115,7 +117,11 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
         if (!enabled(b.kind) || wall > b.expires) return false
         return if (b.kind == BulletinKind.WEATHER) ws.pending(now) &&
             b.key == (place()?.toString() ?: city()) && weather?.let { FmBulletinRules.weather(it,fields(),wall) == b.text } == true
-        else ns.pending(now) && b.key !in spoken && news.any { FmBulletinRules.key(it) == b.key && FmBulletinRules.eligible(it,cats(),region(),wall) }
+        else {
+            val selected = cats()
+            val selectedRegion = region()
+            ns.pending(now) && b.key !in spoken && news.any { FmBulletinRules.key(it) == b.key && FmBulletinRules.eligible(it,selected,selectedRegion,wall) }
+        }
     }
     fun consume(b: Bulletin) {
         arbiter.consume(b.kind)
