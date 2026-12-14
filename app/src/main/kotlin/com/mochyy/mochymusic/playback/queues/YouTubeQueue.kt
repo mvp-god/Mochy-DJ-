@@ -30,6 +30,7 @@ class YouTubeQueue(
         private set
 
     override val isSongRadio: Boolean get() = isSongRadioEndpoint(endpoint)
+    internal val isRecommendationMix: Boolean get() = nativeMoodProvider != null || isMix()
 
     override suspend fun getInitialStatus(): Queue.Status {
         return withContext(IO) {
