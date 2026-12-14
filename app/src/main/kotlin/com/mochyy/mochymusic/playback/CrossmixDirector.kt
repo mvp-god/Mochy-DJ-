@@ -111,6 +111,10 @@ class CrossmixDirector(
 
     val isTransitioning: Boolean get() = running != null
     val isArmingOrRunning: Boolean get() = running != null || armed != null
+    // FM may play over the single incoming deck while its tempo settles. Do not
+    // confuse that tail of a session with an actual two-deck overlap.
+    val isFmTransitionBlocked: Boolean get() =
+        com.mochyy.mochymusic.playback.dj.FmTransitionPolicy.blocks(armed != null, running?.released == false)
 
     // wakes a sleeping wait when playback resumes, seeks, or changes speed
     fun nudge() {
