@@ -1131,14 +1131,11 @@ class MusicService :
                 !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
-        }, masterGain = { fmMasterGain() }) {
+        }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
+            if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
+        }) {
             fmVolumePending = true
-            if (playerInitialized.value && ::playerVolume.isInitialized &&
-                !transport.isFading && !isCrossfading &&
-                !(crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked)) {
-                player.volume = targetVolume()
-                fmVolumePending = false
-            }
+            reconcileFmVolume()
         }
         radioDjJob = scope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -1156,13 +1153,7 @@ class MusicService :
                         val entry = deck.currentMediaItem?.let { "${deck.currentMediaItemIndex}:${it.mediaId}" }
                         radioDj?.tick(deck, entry, blocked)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
-                        if (!transport.isFading && !isCrossfading &&
-                            !(crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) &&
-                            (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f)) {
-                            val expected = targetVolume()
-                            if (player.volume != expected) player.volume = expected
-                            fmVolumePending = false
-                        }
+                        if (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
@@ -2052,6 +2043,21 @@ class MusicService :
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
     // The output volume applies to audio already queued in AudioTrack, not only future PCM buffers.
     private fun targetVolume(): Float = baseMusicVolume() * (radioDj?.musicMultiplier ?: 1f)
+
+    private fun reconcileFmVolume() {
+        if (!playerInitialized.value || !::playerVolume.isInitialized) return
+        val fm = radioDj?.musicMultiplier ?: 1f
+        val mixing = crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked
+        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm)) return
+        val expected = targetVolume()
+        if (player.volume != expected) player.volume = expected
+        // Crossmix envelopes are PCM-side, unlike a plain volume-ramped crossfade.
+        // On FM cancellation restore both decks' base gain, not their transition envelopes.
+        if (fm == 1f && crossmixDirectorInit && crossmixDirector.isTransitioning) {
+            fadingPlayer?.let { if (it.volume != expected) it.volume = expected }
+        }
+        fmVolumePending = false
+    }
 
     // Unducked app gain, including the same volume curve used by the music sink.
     // Android's multimedia stream volume remains a separate shared hardware control.
@@ -2946,6 +2952,20 @@ class MusicService :
         val hideVideos = dataStore.get(HideVideoSongsKey, false)
 
         val queue = currentQueue
+        // A selected native chip owns its pagination. Never silently switch it to
+        // library history, another provider, or a new seed at the queue's tail.
+        if (queue is YouTubeQueue && queue.nativeMoodProvider != null) {
+            if (CatalogBackend.activeModuleId != queue.nativeMoodProvider || !queue.hasNextPage()) return null
+            val page = try {
+                withContext(Dispatchers.IO) { queue.nextPage() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to continue native mood")
+                return null
+            }
+            val filtered = page.filterExplicit(hideExplicit).filterVideoSongs(hideVideos)
+            return filtered.takeIf { it.isNotEmpty() }?.let { it to true }
+        }
         if (queue.hasOwnNextPage()) {
             val rawPage = runCatching { withContext(Dispatchers.IO) { queue.nextPage() } }
                 .onFailure { Timber.tag(TAG).w(it, "Failed to load next queue page") }
@@ -3200,7 +3220,10 @@ class MusicService :
                 }.orEmpty()
                 if (request == queueMoodRequest && player.currentMediaItem?.mediaId == currentId &&
                     CatalogBackend.activeModuleId == provider && CatalogBackend.queueMoodsEnabled.value) {
+                    val selectedTitle = (currentQueue as? YouTubeQueue)
+                        ?.takeIf { it.nativeMoodProvider == provider }?.nativeMoodTitle
                     queueMoodChips.value = chips.filter { it.endpoint != null }.distinctBy { it.title }
+                        .map { if (selectedTitle == null) it else it.copy(isSelected = it.title == selectedTitle) }
                 }
             } finally {
                 if (request == queueMoodRequest) queueMoodLoading.value = false
@@ -3231,7 +3254,8 @@ class MusicService :
                     showBanner("Sin recomendaciones válidas; se conserva la cola.")
                     return@launch
                 }
-                currentQueue = YouTubeQueue(result.endpoint)
+                currentQueue = YouTubeQueue(result.endpoint, initialContinuation = result.continuation,
+                    nativeMoodProvider = provider, nativeMoodTitle = chip.title)
                 radioByChoice = true
                 localQueueMood.value = null
                 queueMoodChips.value = (result.chips.ifEmpty { queueMoodChips.value })
