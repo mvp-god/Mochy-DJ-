@@ -72,6 +72,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
     }
 
+    fun tickIntervalMs(playIntent: Boolean, volumePending: Boolean): Long =
+        FmEfficiencyPolicy.tickIntervalMs(
+            enabled = prefs.getBoolean("enabled", false),
+            playIntent = playIntent,
+            speechActive = active?.isCompleted == false || pausedDeck != null || preparingTransition || musicMultiplier != 1f,
+            volumePending = volumePending
+        )
+
     fun tick(player: ExoPlayer?, entryId: String?, blocked: String?) {
         val item = player?.currentMediaItem
         val id = item?.mediaId
