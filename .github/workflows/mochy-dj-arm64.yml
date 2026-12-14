@@ -1,7 +1,7 @@
-name: Mochi DJ 2.0 Release ARM64
+name: Mochi DJ 2.1 FM Audio Release ARM64
 on:
   push:
-    branches: [mochy-dj-2.0-stable]
+    branches: [mochi-dj-2.1-fm-audio]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   arm64:
-    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochy-dj-2.0-stable'
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.1-fm-audio'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -85,13 +85,13 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total and failures == 0, (total, failures)
+          assert total >= 530 and failures == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 8, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 8, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 4}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
@@ -127,25 +127,33 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk"
+          cp "$apk" "output/Mochi-DJ-2.1-FM-Audio-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.1-FM-Audio-ARM64.apk" | tee output/SIGNING-REPORT.txt
           expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
-          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' output/SIGNING-REPORT.txt | head -1 | tr '[:upper:]' '[:lower:]')"
-          test -n "$actual" && test "$actual" = "$expected"
+          actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' output/SIGNING-REPORT.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
+          grep -Fxq 'Number of signers: 1' output/SIGNING-REPORT.txt
+          if [[ ! "$actual" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+            echo "::error::Release certificate missing or does not match the project keystore"
+            exit 1
+          fi
+          if [[ "$actual" != "af74e355afac7b9aa5c143e722c970a7962743b8a97438cdc1515d8067113dd5" ]]; then
+            echo "::error::Release certificate differs from the published 2.0 certificate"
+            exit 1
+          fi
           echo "Verified APK uses project certificate SHA-256: $actual"
-          "$aapt" dump badging "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk" > output/APK-INFO.txt
+          "$aapt" dump badging "output/Mochi-DJ-2.1-FM-Audio-ARM64.apk" > output/APK-INFO.txt
           grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
-          grep -Fq "versionCode='20000'" output/APK-INFO.txt
-          grep -Fq "versionName='2.0.0'" output/APK-INFO.txt
+          grep -Fq "versionCode='20100'" output/APK-INFO.txt
+          grep -Fq "versionName='2.1.0'" output/APK-INFO.txt
           grep -Fq "application-label:'Mochi DJ'" output/APK-INFO.txt
           if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
-          unzip -t "output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk"
+          unzip -t "output/Mochi-DJ-2.1-FM-Audio-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/Mochi-DJ-2.0-Ultimate-Stable-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/Mochi-DJ-2.1-FM-Audio-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               print("Verified ARM64-only native libraries:", abis)
@@ -156,13 +164,13 @@ jobs:
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochi-DJ-2.0-Ultimate-Stable-ARM64
+          name: Mochi-DJ-2.1-FM-Audio-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochi-DJ-2.0-test-reports
+          name: Mochi-DJ-2.1-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/
