@@ -12,7 +12,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -190,6 +190,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             updateStatus("Solo introducciones · esperando ventana instrumental")
             return
         }
+        fun speechFitsWindow(durationMs: Long, attackMs: Long): Boolean =
+            FmSpeechWindow.fits(player.currentPosition, player.duration, transitionBoundaryMs(player),
+                player.playbackParameters.speed, durationMs, attackMs, DjVoice.release(app).toLong())
+        if (readyKinds.isNotEmpty() && !allowTransitionPreparation && !speechFitsWindow(6000L, DjVoice.attack(app).toLong())) {
+            updateStatus("FM · esperando ventana antes de la transición")
+            return
+        }
         val plan = scheduler.select(now, readyKinds, allowTransitionPreparation)
         if (plan.isEmpty()) {
             updateStatus(if (readyKinds.isNotEmpty()) "FM · intervención pendiente" else "Esperando siguiente evento")
@@ -252,7 +259,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 val prepared = DjVoice.prepare(app, provider, message, prefix.takeIf { split }, titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS)
                 clips += prepared.files
                 val voiceSource = prepared.source
-                val duration = if (introEnabled) SmartIntroLoader.speechDuration(clips) else null
+                val duration = SmartIntroLoader.speechDuration(clips)
+                val speechBudget = duration ?: 20_000L
                 ensureActive()
                 fun sameTrack() = generation == currentGeneration && transportEpoch == intentEpoch &&
                     currentKey == key && player.currentMediaItem?.mediaId == id &&
@@ -307,6 +315,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         if (!valid()) throw CancellationException("Track changed")
                         // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
                         validatePendingSpeech()
+                        if (!speechFitsWindow(speechBudget, DjVoice.attack(app).toLong())) {
+                            updateStatus("FM · locución aplazada por transición")
+                            throw CancellationException("Insufficient speech window")
+                        }
                         if (!started && activeIntroEnd != null && !fitsIntro()) {
                             if (mode == "intro") throw CancellationException("Intro too short")
                             // Adaptive mode uses an owned pause or normal ducking when the intro no longer fits.
@@ -327,6 +339,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             }
                         }
                         if (!valid()) throw CancellationException("Track changed")
+                        if (pausedDeck !== player && !speechFitsWindow(speechBudget, 0L)) {
+                            updateStatus("FM · locución aplazada por transición")
+                            throw CancellationException("Insufficient speech window")
+                        }
                         activeIntroEnd?.let {
                             if (SmartIntroWindow.stop(it, player.currentPosition)) {
                                 if (mode == "intro") throw CancellationException("Intro ended")
@@ -344,7 +360,6 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 legacy?.let { prefs.edit().putString("used", it.second.joinToString(",")).putInt("last", it.first).apply() }
                             }
                             selectedKinds.forEach { rotation.consume(personalities.rotationKey(profile,it),it.count) }
-                            if (hourDue) hours.consumed()
                             if (factDue) facts.consumed()
                             if (greetingDue) intelligence.consumeGreeting()
                             if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact) }
@@ -352,6 +367,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
                     })
+                // Mark the clock announcement consumed only when the whole clip finished.
+                if (hourDue) hours.consumed()
                 speechInProgress = false
                 resumeOwned()
                 ramp(1f, DjVoice.release(app))
