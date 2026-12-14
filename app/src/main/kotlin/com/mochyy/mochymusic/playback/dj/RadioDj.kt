@@ -142,9 +142,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             if (ownedPause && (player.playWhenReady || !pauseAllowed(player))) { cancelForTransport(); return }
             val end = activeIntroEnd
             if (active?.isActive == true && end != null && SmartIntroWindow.stop(end, player.currentPosition)) {
-                generation++; gate.interrupted(now); cancel()
-                updateStatus("Ventana instrumental terminada")
-                return
+                if (mode == "intro") {
+                    generation++; gate.interrupted(now); cancel()
+                    updateStatus("Ventana instrumental terminada")
+                    return
+                }
+                // Adaptive mode finishes the spoken sentence over the ducked music.
+                activeIntroEnd = null
             }
             if (active?.isActive == true && !SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id)) {
                 generation++; gate.interrupted(now); cancel()
@@ -314,7 +318,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             }
                         }
                         if (!valid()) throw CancellationException("Track changed")
-                        activeIntroEnd?.let { if (SmartIntroWindow.stop(it, player.currentPosition)) throw CancellationException("Intro ended") }
+                        activeIntroEnd?.let {
+                            if (SmartIntroWindow.stop(it, player.currentPosition)) {
+                                if (mode == "intro") throw CancellationException("Intro ended")
+                                activeIntroEnd = null
+                            }
+                        }
                         validatePendingSpeech()
                     }, onStart = {
                         if (!started) {
