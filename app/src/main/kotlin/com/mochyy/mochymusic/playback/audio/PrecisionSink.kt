@@ -222,7 +222,7 @@ class PrecisionSink(
         if (outEncoding == C.ENCODING_PCM_FLOAT) {
             for (i in 0 until count) for (c in 0 until channels) target.putFloat(clampFloat(data[c][i] * gain))
         } else {
-            for (i in 0 until count) for (c in 0 until channels) target.putShort(ditherTo16(data[c][i] * gain))
+            for (i in 0 until count) for (c in 0 until channels) target.putShort(if (gain == 0f) 0.toShort() else ditherTo16(data[c][i] * gain))
         }
         target.flip()
         return target
