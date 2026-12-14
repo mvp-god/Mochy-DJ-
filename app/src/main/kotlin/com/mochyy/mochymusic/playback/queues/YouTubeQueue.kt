@@ -18,8 +18,11 @@ import kotlinx.coroutines.withContext
 class YouTubeQueue(
     private var endpoint: WatchEndpoint,
     override val preloadItem: MediaMetadata? = null,
+    initialContinuation: String? = null,
+    internal val nativeMoodProvider: String? = null,
+    internal val nativeMoodTitle: String? = null,
 ) : Queue {
-    private var continuation: String? = null
+    private var continuation: String? = initialContinuation
     private var failedPageLoads = 0
 
     @Volatile
@@ -160,17 +163,22 @@ class YouTubeQueue(
     override suspend fun nextPage(): List<MediaItem> {
         return withContext(IO) {
             val currentContinuation = continuation ?: return@withContext emptyList()
+            if (nativeMoodProvider != null && CatalogBackend.activeModuleId != nativeMoodProvider)
+                return@withContext emptyList()
             var lastException: Throwable? = null
 
             for (attempt in 0..MAX_RETRIES) {
                 try {
                     val nextResult = CatalogBackend.next(endpoint, currentContinuation).getOrThrow()
+                    if (nativeMoodProvider != null && CatalogBackend.activeModuleId != nativeMoodProvider)
+                        return@withContext emptyList()
                     endpoint = nextResult.endpoint
-                    continuation = nextResult.continuation
+                    continuation = if (nativeMoodProvider != null && nextResult.continuation == currentContinuation) null else nextResult.continuation
                     failedPageLoads = 0
                     val items = nextResult.items.map { it.toMediaItem() }
-                    return@withContext if (isMix()) items.filterNot(droppedFromMix()) else items
-                } catch (e: Exception) {
+                    return@withContext if (isMix() || nativeMoodProvider != null) items.filterNot(droppedFromMix()) else items
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) {
                     lastException = e
                     if (attempt < MAX_RETRIES) delay(RETRY_DELAY_MS * (attempt + 1))
                 }
