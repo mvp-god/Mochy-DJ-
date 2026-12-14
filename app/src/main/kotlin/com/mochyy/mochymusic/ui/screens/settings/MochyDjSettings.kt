@@ -84,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · FM Audio 2.1", style = MaterialTheme.typography.titleLarge)
+        Text("Mochi DJ · FM Stability 2.1.1", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
