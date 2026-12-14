@@ -12,7 +12,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -296,7 +296,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
                     if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                 }
-                DjVoice.playAll(app, clips, preferredDevice = speechDevice, beforeStart = {
+                DjVoice.playAll(app, clips, preferredDevice = speechDevice, masterGain = masterGain, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
                         // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
                         validatePendingSpeech()
