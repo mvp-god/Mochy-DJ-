@@ -8,9 +8,18 @@ internal object FishCachePolicy {
     const val MaxBytes = 32L * 1024 * 1024
     const val MaxClip = 8L * 1024 * 1024
     const val MaxEntries = 512
-    fun key(model: String, voice: String, text: String): String =
-        MessageDigest.getInstance("SHA-256").digest(("fish|" + model + "|" + voice + "|" + text).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    private const val Hex = "0123456789abcdef"
+    fun key(model: String, voice: String, text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(("fish|" + model + "|" + voice + "|" + text).toByteArray(Charsets.UTF_8))
+        return buildString(digest.size * 2) {
+            for (byte in digest) {
+                val value = byte.toInt() and 255
+                append(Hex[value ushr 4])
+                append(Hex[value and 15])
+            }
+        }
+    }
     fun valid(file: File): Boolean = try {
         if (!file.isFile || file.length() !in 4L..MaxClip) false else file.inputStream().use {
             val a = it.read(); val b = it.read(); val c = it.read()
@@ -33,6 +42,7 @@ internal object FishCachePolicy {
     }
     fun evictions(entries: List<Triple<String, Long, Long>>, maxBytes: Long = MaxBytes, maxEntries: Int = MaxEntries): List<String> {
         var bytes = entries.sumOf { it.second }; var count = entries.size
+        if (bytes <= maxBytes && count <= maxEntries) return emptyList()
         val result = mutableListOf<String>()
         for (entry in entries.sortedWith(compareBy<Triple<String, Long, Long>> { it.third }.thenBy { it.first })) {
             if (bytes <= maxBytes && count <= maxEntries) break
@@ -73,8 +83,13 @@ internal class FishVoiceCache(private val dir: File) {
         prune()
     }
     fun prune() {
-        dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("pending-") }.forEach { it.delete() }
-        val files = entries()
+        val snapshot = dir.listFiles().orEmpty()
+        val files = ArrayList<File>()
+        for (file in snapshot) {
+            if (!file.isFile) continue
+            if (file.name.startsWith("pending-")) file.delete()
+            else if (CacheName.matches(file.name)) files.add(file)
+        }
         FishCachePolicy.evictions(files.map { Triple(it.name, it.length(), it.lastModified()) })
             .forEach { File(dir, it).delete() }
     }
