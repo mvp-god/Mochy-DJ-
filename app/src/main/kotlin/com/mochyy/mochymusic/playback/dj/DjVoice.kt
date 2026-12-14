@@ -55,9 +55,9 @@ internal object DjVoice {
         SecretGuard.register(Domain, clear)
         return true
     }
-    fun musicGain(percent: Int): Float = percent.coerceIn(0, 100) / 100f
+    fun musicGain(percent: Int): Float = com.mochyy.mochymusic.playback.audio.FmMusicGain.percentGain(percent)
     fun musicPercent(context: Context): Int = prefs(context).let {
-        it.getInt("musicPercent", 100 - it.getInt("duck", 90)).coerceIn(0, 100)
+        it.getInt("musicPercent", 100 - it.getInt("duck", 94)).coerceIn(0, com.mochyy.mochymusic.playback.audio.FmMusicGain.MaxPercent)
     }
     fun provider(context: Context): String {
         val pref = prefs(context)
