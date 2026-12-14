@@ -36,7 +36,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var speechRouteId: Int? = null
     private var generation = 0L
     private var status = ""
-    var musicMultiplier = 1f
+    @Volatile var musicMultiplier = 1f
         private set
     private val personalities = FmPersonalityEngine { path -> app.assets.open(path).bufferedReader().use { it.readText() } }
     private var lastBlocked: String? = null
@@ -61,10 +61,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     }
     fun reportFailure(reason: String) { updateStatus("Error del disparador: " + reason.take(80)) }
     private fun volume(value: Float) { musicMultiplier = value.coerceIn(0f,1f); runCatching { applyVolume() } }
-    private suspend fun ramp(to: Float, duration: Int) {
+    private suspend fun ramp(to: Float, duration: Int, stillCurrent: () -> Boolean = { true }) {
         val from = musicMultiplier
         val start = SystemClock.elapsedRealtime()
-        while (true) {
+        while (stillCurrent()) {
             val progress = (SystemClock.elapsedRealtime() - start).toFloat() / duration.coerceAtLeast(1)
             volume(SpeechLimiter.ramp(from, to, progress))
             if (progress >= 1f) break
@@ -253,7 +253,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
                 fun fitsIntro() = intro.end?.let { boundary -> duration != null &&
                     SmartIntroWindow.fits(boundary, player.currentPosition, duration, player.playbackParameters.speed,
-                        DjVoice.attack(app).toLong() + DjVoice.release(app).toLong()) } == true
+                        DjVoice.attack(app).toLong() + DjVoice.release(app).toLong() + 150L) } == true
                 fun valid() = sameTrack() && lastBlocked == null && prefs.getBoolean("enabled", false) &&
                     (player.isPlaying || (pausedDeck === player && !player.playWhenReady && pauseAllowed(player)))
                 if (!valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
@@ -281,9 +281,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 if (factDue && !facts.pending(SystemClock.elapsedRealtime())) return@launch
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
+                fun validatePendingSpeech() {
+                if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
+                if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
+                if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true))) throw CancellationException("Stale or disabled context")
+                if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
+                if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
+                }
                 for (clip in clips) {
                     DjVoice.play(app, clip, preferredDevice = speechDevice, beforeStart = {
                         if (!valid()) throw CancellationException("Track changed")
+                        // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
+                        validatePendingSpeech()
                         if (!started && activeIntroEnd != null && !fitsIntro()) {
                             if (mode == "intro") throw CancellationException("Intro too short")
                             // Adaptive mode uses an owned pause or normal ducking when the intro no longer fits.
@@ -298,15 +307,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 pausedDeck = player
                                 activeIntroEnd = null
                                 player.pause()
-                            } else ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
+                            } else {
+                                ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app))
+                                // Let buffered music follow the fade before speech starts.
+                                delay(150L)
+                            }
                         }
                         if (!valid()) throw CancellationException("Track changed")
                         activeIntroEnd?.let { if (SmartIntroWindow.stop(it, player.currentPosition)) throw CancellationException("Intro ended") }
-                        if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
-                        if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
-                        if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true))) throw CancellationException("Stale or disabled context")
-                        if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
-                        if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
+                        validatePendingSpeech()
                     }, onStart = {
                         if (!started) {
                             started = true
@@ -363,6 +372,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         lastBlocked != null || !pauseAllowed(player))) runCatching { player.play() }
                 }
                 preparingTransition = false
+                // For a failed/stale clip on the same deck, release smoothly. A manual transport
+                // cancellation already restores immediately and invalidates this ownership.
+                if (musicMultiplier != 1f && generation == currentGeneration && transportEpoch == intentEpoch && player.isPlaying) {
+                    withContext(NonCancellable) {
+                        ramp(1f, DjVoice.release(app)) { generation == currentGeneration && transportEpoch == intentEpoch }
+                    }
+                }
                 volume(1f)
                 target = null
                 speechRouteId = null
