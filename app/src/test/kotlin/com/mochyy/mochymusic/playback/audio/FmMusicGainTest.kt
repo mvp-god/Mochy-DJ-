@@ -33,6 +33,24 @@ class FmMusicGainTest {
         assertEquals(.8f, FmMusicGain.outputGain(.8f, 1f), 0f)
     }
 
+    @Test fun backgroundFollowsMasterAtEveryVolume() {
+        for (master in listOf(.1f, .25f, .5f, 1f)) {
+            assertEquals(master * .06f, FmMusicGain.outputGain(.9f, .06f, master), .000001f)
+        }
+    }
+
+    @Test fun masterMuteSilencesSpeechAndBackground() {
+        assertEquals(0f, FmMusicGain.master(0f), 0f)
+        assertEquals(0f, FmMusicGain.outputGain(.9f, .2f, 0f), 0f)
+        assertEquals(0f, FmMusicGain.master(Float.NaN), 0f)
+    }
+
+    @Test fun masterLimitDoesNotChangeMusicOutsideSpeech() {
+        assertEquals(.75f, FmMusicGain.outputGain(.75f, 1f, .2f), 0f)
+        assertEquals(.25f, FmMusicGain.master(.25f), 0f)
+        assertEquals(1f, FmMusicGain.master(2f), 0f)
+    }
+
     @Test fun invalidGainCannotCorruptPcm() {
         assertEquals(1000, FmMusicGain.pcm16(1000.toShort(), Float.NaN).toInt())
         assertEquals(1000, FmMusicGain.pcm16(1000.toShort(), Float.POSITIVE_INFINITY).toInt())
