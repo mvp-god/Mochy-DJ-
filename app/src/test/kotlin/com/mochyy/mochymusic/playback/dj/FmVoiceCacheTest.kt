@@ -59,4 +59,18 @@ class FmVoiceCacheTest {
         try { File(dir,"$key.mp3").writeText("invalid"); assertNull(FishVoiceCache(dir).hit(key,dir)) }
         finally { dir.deleteRecursively() }
     }
+    @Test fun optimizedHashPreservesExistingCacheKeys() {
+        val model = "s1"
+        val voice = "voice"
+        val text = "¡Hola, canción!"
+        val legacy = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("fish|" + model + "|" + voice + "|" + text).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        assertEquals(legacy, FishCachePolicy.key(model, voice, text))
+    }
+    @Test fun noEvictionsWithinBudgetAndDeterministicTies() {
+        val entries = listOf(Triple("b", 5L, 1L), Triple("a", 5L, 1L))
+        assertTrue(FishCachePolicy.evictions(entries, 10, 2).isEmpty())
+        assertEquals(listOf("a"), FishCachePolicy.evictions(entries, 5, 2))
+    }
 }
