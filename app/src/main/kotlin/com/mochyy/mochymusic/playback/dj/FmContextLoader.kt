@@ -21,6 +21,9 @@ internal class FmContextLoader(
     private val cache = LinkedHashMap<Key, Entry>()
     private var wanted = emptyList<Key>()
     private var job: Job? = null
+    private var lastCheckAt = -1000L
+    private var lastCurrentId: String? = null
+    private var lastNextId: String? = null
 
     private fun key(song: MediaMetadata) = Key(song.id, song.title, song.artists.map { it.name }, song.album?.title)
     private fun cached(song: MediaMetadata): FmContextSnapshot? =
@@ -31,10 +34,17 @@ internal class FmContextLoader(
 
     fun refresh(current: MediaMetadata, next: MediaMetadata?) {
         if (OfflineMode.isOn) { clear(); return }
+        val now = SystemClock.elapsedRealtime()
+        if (!FmEfficiencyPolicy.contextCheckDue(now, lastCheckAt,
+                lastCurrentId == current.id && lastNextId == next?.id)) return
         val songs = listOfNotNull(current, next).distinctBy(::key)
         val keys = songs.map(::key)
-        if (keys == wanted && (job?.isActive == true || songs.all { cached(it) != null })) return
-        stop()
+        val alreadyCurrent = keys == wanted && (job?.isActive == true || songs.all { cached(it) != null })
+        if (!alreadyCurrent) stop()
+        lastCheckAt = now
+        lastCurrentId = current.id
+        lastNextId = next?.id
+        if (alreadyCurrent) return
         wanted = keys
         job = scope.launch {
             for (song in songs) {
@@ -60,7 +70,10 @@ internal class FmContextLoader(
         }
     }
 
-    fun stop() { job?.cancel(); job = null; wanted = emptyList() }
+    fun stop() {
+        job?.cancel(); job = null; wanted = emptyList()
+        lastCheckAt = -1000L; lastCurrentId = null; lastNextId = null
+    }
     fun clear() { stop(); cache.clear() }
 
     private fun local(song: MediaMetadata) = FmContextSnapshot(
