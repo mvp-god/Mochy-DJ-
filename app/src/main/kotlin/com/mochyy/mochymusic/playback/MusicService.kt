@@ -2037,8 +2037,8 @@ class MusicService :
     }
 
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
-    // FM attenuation is applied independently to decoded PCM, not the shared player/fade volume.
-    private fun targetVolume(): Float = baseMusicVolume()
+    // The output volume applies to audio already queued in AudioTrack, not only future PCM buffers.
+    private fun targetVolume(): Float = baseMusicVolume() * (radioDj?.musicMultiplier ?: 1f)
 
     private fun baseMusicVolume(): Float = when {
         isMuted.value -> 0f
@@ -5065,10 +5065,9 @@ class MusicService :
                         ).build(),
                     audioOutputs,
                     inspector,
-                    fmGain = { radioDj?.musicMultiplier ?: 1f },
                 ).also { precision = it }
                 val passRouter = PassRouterSink(precisionSink, PassSink(audioPass), audioPass, inspector).also { router = it }
-                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum)
+                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum, fmGain = { radioDj?.musicMultiplier ?: 1f })
             }
 
             // media3's own audio renderer, built the same way, that hands the router each song's file format before its decoder starts
