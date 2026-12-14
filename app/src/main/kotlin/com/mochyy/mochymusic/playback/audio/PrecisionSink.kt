@@ -20,6 +20,7 @@ class PrecisionSink(
     delegate: AudioSink,
     private val outputs: AudioOutputs,
     private val inspector: StreamInspector?,
+    private val fmGain: () -> Float = { 1f },
 ) : ForwardingAudioSink(delegate) {
 
     /** the file format being decoded, set by the audio renderer before it asks the sink about float */
@@ -42,6 +43,8 @@ class PrecisionSink(
     // a reworked buffer the sink hasn't taken all of yet, and the decoder buffer it came from
     private var pending: ByteBuffer? = null
     private var pendingSource: ByteBuffer? = null
+    private var directSource: ByteBuffer? = null
+    private var duckBuffer: ByteBuffer? = null
 
     // scratch kept between buffers, so the playback thread doesn't allocate for every one
     private var planes = Array(2) { FloatArray(0) }
@@ -103,6 +106,7 @@ class PrecisionSink(
         resampler = nextResampler
         pending = null
         pendingSource = null
+        directSource = null
         handedFormat = handed
         if (MimeTypes.AUDIO_RAW == format.sampleMimeType) {
             outputs.prepareMixer(handed.sampleRate, outputChannels?.size ?: format.channelCount, handed.pcmEncoding)
@@ -112,15 +116,29 @@ class PrecisionSink(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         // an effect or the output changed mid-song: the sink drains the old track and reopens, a moment's gap
-        if (pending == null && inputFormat != null &&
+        if (pending == null && directSource == null && inputFormat != null &&
             (configuredAllowed != outputs.floatAllowed || configuredTarget != outputs.fixedOutputRate || configuredCap != outputs.effectRateCap)
         ) {
             applyConfiguration()
         }
-        if (!processing) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        // A partially accepted original buffer must keep its identity until the sink finishes it.
+        if (directSource === buffer) {
+            val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            if (done) directSource = null
+            return done
+        }
+        val format = inputFormat
+        val gain = fmGain().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+        val canDuckDirect = format != null && format.sampleMimeType == MimeTypes.AUDIO_RAW &&
+            (format.pcmEncoding == C.ENCODING_PCM_16BIT || format.pcmEncoding == C.ENCODING_PCM_16BIT_BIG_ENDIAN)
+        if (!processing && pending == null && (gain == 1f || !canDuckDirect)) {
+            val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            directSource = if (done) null else buffer
+            return done
+        }
 
         if (pending == null || pendingSource !== buffer) {
-            pending = rework(buffer, inputFormat!!)
+            pending = if (processing) rework(buffer, inputFormat!!, gain) else duckPcm16(buffer, format!!, gain)
             pendingSource = buffer
             buffer.position(buffer.limit())
         }
@@ -151,6 +169,7 @@ class PrecisionSink(
     override fun flush() {
         pending = null
         pendingSource = null
+        directSource = null
         resampler?.reset()
         super.flush()
     }
@@ -158,12 +177,28 @@ class PrecisionSink(
     override fun reset() {
         pending = null
         pendingSource = null
+        directSource = null
         resampler?.reset()
         super.reset()
     }
 
     // decoder pcm to float planes, through the resampler when there is one, then float or dithered 16-bit
-    private fun rework(source: ByteBuffer, format: Format): ByteBuffer {
+    // Keep the original PCM encoding and sample rate. No track reopen or extra DSP stage.
+    private fun duckPcm16(source: ByteBuffer, format: Format, gain: Float): ByteBuffer {
+        val order = if (format.pcmEncoding == C.ENCODING_PCM_16BIT_BIG_ENDIAN) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
+        val size = source.remaining()
+        val input = source.duplicate().order(order)
+        val target = duckBuffer?.takeIf { it.capacity() >= size }
+            ?: ByteBuffer.allocateDirect(size).also { duckBuffer = it }
+        target.clear()
+        target.order(order)
+        while (input.remaining() >= 2) target.putShort(FmMusicGain.pcm16(input.short, gain))
+        while (input.hasRemaining()) target.put(input.get())
+        target.flip()
+        return target
+    }
+
+    private fun rework(source: ByteBuffer, format: Format, gain: Float): ByteBuffer {
         val channels = format.channelCount
         val input = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         val frameBytes = bytesPerSample(format.pcmEncoding) * channels
@@ -185,9 +220,9 @@ class PrecisionSink(
             ?: ByteBuffer.allocateDirect(bytes + bytes / 4).order(ByteOrder.LITTLE_ENDIAN).also { out = it }
         target.clear()
         if (outEncoding == C.ENCODING_PCM_FLOAT) {
-            for (i in 0 until count) for (c in 0 until channels) target.putFloat(clampFloat(data[c][i]))
+            for (i in 0 until count) for (c in 0 until channels) target.putFloat(clampFloat(data[c][i] * gain))
         } else {
-            for (i in 0 until count) for (c in 0 until channels) target.putShort(ditherTo16(data[c][i]))
+            for (i in 0 until count) for (c in 0 until channels) target.putShort(ditherTo16(data[c][i] * gain))
         }
         target.flip()
         return target
