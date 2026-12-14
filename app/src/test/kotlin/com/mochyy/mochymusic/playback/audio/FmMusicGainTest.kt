@@ -23,6 +23,16 @@ class FmMusicGainTest {
         assertEquals(1000, FmMusicGain.pcm16(1000.toShort(), 2f).toInt())
     }
 
+    @Test fun normalizationCannotOverpowerSpeech() {
+        assertEquals(.06f, FmMusicGain.outputGain(.24f, .06f), .000001f)
+        assertEquals(.02f, FmMusicGain.outputGain(.02f, .06f), .000001f)
+    }
+
+    @Test fun silenceAndRestorationAtOutput() {
+        assertEquals(0f, FmMusicGain.outputGain(.8f, 0f), 0f)
+        assertEquals(.8f, FmMusicGain.outputGain(.8f, 1f), 0f)
+    }
+
     @Test fun invalidGainCannotCorruptPcm() {
         assertEquals(1000, FmMusicGain.pcm16(1000.toShort(), Float.NaN).toInt())
         assertEquals(1000, FmMusicGain.pcm16(1000.toShort(), Float.POSITIVE_INFINITY).toInt())
