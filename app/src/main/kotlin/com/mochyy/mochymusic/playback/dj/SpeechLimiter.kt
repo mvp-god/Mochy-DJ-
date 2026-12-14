@@ -1,7 +1,6 @@
 package com.mochyy.mochymusic.playback.dj
 
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -13,9 +12,16 @@ internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Bool
     private var reduction = 1f
     private val leveler = SpeechLeveler(sampleRate)
     private val ceiling = if (balance) BalancedCeiling else Ceiling
+    private val ceilingInt = ceiling.toInt()
 
     fun apply(frame: ShortArray) {
-        val peak = frame.maxOfOrNull { abs(it.toInt()) }?.toFloat() ?: return
+        if (frame.isEmpty()) return
+        var maxSample = 0
+        for (sample in frame) {
+            val magnitude = abs(sample.toInt())
+            if (magnitude > maxSample) maxSample = magnitude
+        }
+        val peak = maxSample.toFloat()
         val leveled = if (balance) leveler.gain(frame) else 1f
         val desiredGain = if (balance) (boost * leveled).coerceAtMost(4f) else boost
         val boosted = peak * desiredGain
@@ -23,7 +29,7 @@ internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Bool
         reduction = min(limit, reduction + (1f - reduction) * release)
         val scale = desiredGain * reduction
         for (i in frame.indices) {
-            frame[i] = (frame[i] * scale).roundToInt().coerceIn(-ceiling.toInt(), ceiling.toInt()).toShort()
+            frame[i] = (frame[i] * scale).roundToInt().coerceIn(-ceilingInt, ceilingInt).toShort()
         }
     }
 
