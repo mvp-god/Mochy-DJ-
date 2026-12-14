@@ -84,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · Ultimate Stable Edition 2.0", style = MaterialTheme.typography.titleLarge)
+        Text("Mochi DJ · FM Audio 2.1", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -212,8 +212,9 @@ internal fun MochyDjSettings() {
             DjSwitch("Usar Fish también en clima y noticias", fishBulletins) { fishBulletins = it; prefs.edit().putBoolean("fishBulletins", it).apply() }
             Text("Fish recibe el texto de los boletines, incluida la ciudad del clima, si activas esta opción. No recibe las coordenadas de ubicación directamente. Los audios guardados pueden contener esa información.", style = MaterialTheme.typography.bodySmall)
         } else Text("Voz Android: necesita una voz española instalada sin conexión.", style = MaterialTheme.typography.bodySmall)
-        Text("Música durante locución: ${music.toInt()} %")
-        Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..100f)
+        Text("Música de fondo durante locución: ${music.toInt()} %")
+        Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..20f)
+        Text("Prioridad de voz: 0 % silencia la música; 5–10 % deja un fondo discreto. El volumen habitual se recupera al terminar.", style = MaterialTheme.typography.bodySmall)
         Text("El locutor sigue la salida multimedia seleccionada. La ganancia se aplica a la siguiente locución, con limitador de picos; no modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
         Text("Última salida solicitada: " + prefs.getString("fmSpeechRoute", "Sin locuciones recientes").orEmpty(), style = MaterialTheme.typography.bodySmall)
         Text("Ganancia del locutor: " + (if (gain > 0) "+" else "") + "${gain.toInt()} dB")
