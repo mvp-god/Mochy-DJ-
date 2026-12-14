@@ -40,7 +40,6 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         private set
     private val personalities = FmPersonalityEngine { path -> app.assets.open(path).bufferedReader().use { it.readText() } }
     private var lastBlocked: String? = null
-    private var transitionClearedAt = 0L
     private var transitionKey: String? = null
     private var preparingTransition = false
     private var pausedDeck: ExoPlayer? = null
@@ -80,7 +79,6 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val now = SystemClock.elapsedRealtime()
         val enabled = prefs.getBoolean("enabled", false)
         val isTransition = blocked == "Esperando transición"
-        if (lastBlocked == "Esperando transición" && blocked == null) transitionClearedAt = now
         lastBlocked = blocked
         val ownedPause = pausedDeck != null && pausedDeck === player
         // Voice is already on disk; a brief network stall in the music is not a reason to cut it.
@@ -119,12 +117,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         if (currentKey != key || (target != null && target !== player)) {
             generation++
             currentKey = key
-            transitionKey = key.takeIf { isTransition && player?.isPlaying == true }
+            transitionKey = key.takeIf { isTransition && player?.playWhenReady == true }
             intro.clear()
             gate.observe(key)
             cancel()
         }
-        val allowTransitionPreparation = isTransition && transitionKey == key && prefs.getBoolean("fmSmartIntro", false)
+        if (!isTransition) transitionKey = null
+        val allowTransitionPreparation = FmTransitionPolicy.canPrepare(isTransition, transitionKey, key)
         if ((blocked != null && !allowTransitionPreparation) || !playing || player == null || item == null || key == null) {
             contextLoader.stop()
             if (active?.isActive == true) { generation++; gate.interrupted(now); pausedDeck = null; cancel() }
@@ -253,8 +252,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     FmPersonality.from(prefs.getString("fmPersonality", "original")) == profile
                 if (preparingTransition) {
                     val ready = withTimeoutOrNull(25_000L) {
-                        while (sameTrack() && player.isPlaying && (lastBlocked == "Esperando transición" ||
-                            SystemClock.elapsedRealtime() - transitionClearedAt < 350L)) delay(100L)
+                        while (sameTrack() && player.playWhenReady && lastBlocked == "Esperando transición") delay(100L)
                         sameTrack() && player.isPlaying && lastBlocked == null
                     } ?: false
                     preparingTransition = false
