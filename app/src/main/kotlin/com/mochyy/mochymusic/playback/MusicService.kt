@@ -1131,7 +1131,7 @@ class MusicService :
                 !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
-        }) {
+        }, masterGain = { fmMasterGain() }) {
             fmVolumePending = true
             if (playerInitialized.value && ::playerVolume.isInitialized &&
                 !transport.isFading && !isCrossfading &&
@@ -2050,6 +2050,10 @@ class MusicService :
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
     // The output volume applies to audio already queued in AudioTrack, not only future PCM buffers.
     private fun targetVolume(): Float = baseMusicVolume() * (radioDj?.musicMultiplier ?: 1f)
+
+    // Unducked app gain, including the same volume curve used by the music sink.
+    // Android's multimedia stream volume remains a separate shared hardware control.
+    private fun fmMasterGain(): Float = if (::playerVolume.isInitialized) audioFx.volumeCurve.gain(baseMusicVolume()) else 0f
 
     private fun baseMusicVolume(): Float = when {
         isMuted.value -> 0f
@@ -5078,7 +5082,7 @@ class MusicService :
                     inspector,
                 ).also { precision = it }
                 val passRouter = PassRouterSink(precisionSink, PassSink(audioPass), audioPass, inspector).also { router = it }
-                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum, fmGain = { radioDj?.musicMultiplier ?: 1f })
+                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum, fmGain = { radioDj?.musicMultiplier ?: 1f }, fmMasterGain = { fmMasterGain() })
             }
 
             // media3's own audio renderer, built the same way, that hands the router each song's file format before its decoder starts
