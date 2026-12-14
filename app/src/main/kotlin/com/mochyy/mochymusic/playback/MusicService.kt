@@ -2053,7 +2053,7 @@ class MusicService :
 
     // Unducked app gain, including the same volume curve used by the music sink.
     // Android's multimedia stream volume remains a separate shared hardware control.
-    private fun fmMasterGain(): Float = if (::playerVolume.isInitialized) audioFx.volumeCurve.gain(baseMusicVolume()) else 0f
+    private fun fmMasterGain(): Float = if (::playerVolume.isInitialized && ::audioFx.isInitialized) audioFx.volumeCurve.gain(baseMusicVolume()) else 0f
 
     private fun baseMusicVolume(): Float = when {
         isMuted.value -> 0f
