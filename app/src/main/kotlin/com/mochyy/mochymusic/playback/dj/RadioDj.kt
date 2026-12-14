@@ -164,9 +164,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val songPending = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
             gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
         val greetingPending = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
-        val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
-        val contextCandidate = if (contextPending && metadata != null)
-            contextEngine.select(contextLoader.snapshot(metadata), enabledKinds) else null
+        val contextCandidate = if (contextPending && metadata != null) {
+            val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
+            contextEngine.select(contextLoader.snapshot(metadata), enabledKinds)
+        } else null
         val externalCandidates = bulletins.candidates(now, System.currentTimeMillis())
         val readyKinds = mutableSetOf<FmIntervention>()
         if (songPending) readyKinds += FmIntervention.SONG
