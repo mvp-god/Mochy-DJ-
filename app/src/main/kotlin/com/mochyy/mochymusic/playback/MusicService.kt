@@ -431,7 +431,7 @@ class MusicService :
     }
 
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
-    private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
+    @Volatile private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
     private var radioDjJob: Job? = null
     private var studioScanJob: Job? = null
     private var studioScanAt = 0L
@@ -1126,7 +1126,7 @@ class MusicService :
         player.addListener(this@MusicService)
         radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database, { audioOutputs.activeDevice() }, { deck ->
             playerInitialized.value && player === deck && (hasAudioFocus || mixWithOtherApps) &&
-                castConnectionHandler?.isCasting?.value != true && audioPass.status.value is AudioPass.Status.Off &&
+                castConnectionHandler?.isCasting?.value != true && audioPass.status.value is AudioPass.Status.Off && audioOutputs.mixer.value?.bitPerfect != true &&
                 !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
@@ -1142,7 +1142,7 @@ class MusicService :
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
                     val blocked = when {
                         castConnectionHandler?.isCasting?.value == true -> "Salida remota (Cast)"
-                        audioPass.status.value !is AudioPass.Status.Off -> "Audio Pass activo: mezcla de voz suspendida"
+                        audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "Salida BitPerfect: mezcla de voz suspendida"
                         isMuted.value || baseMusicVolume() <= 0f -> "Salida silenciada"
                         transport.isFading || isCrossfading ||
                             (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) -> "Esperando transición"
@@ -2037,7 +2037,8 @@ class MusicService :
     }
 
     /** the volume the playing song should be at now: the user's, nothing while muted, a fifth while ducked */
-    private fun targetVolume(): Float = baseMusicVolume() * (radioDj?.musicMultiplier ?: 1f)
+    // FM attenuation is applied independently to decoded PCM, not the shared player/fade volume.
+    private fun targetVolume(): Float = baseMusicVolume()
 
     private fun baseMusicVolume(): Float = when {
         isMuted.value -> 0f
@@ -5064,6 +5065,7 @@ class MusicService :
                         ).build(),
                     audioOutputs,
                     inspector,
+                    fmGain = { radioDj?.musicMultiplier ?: 1f },
                 ).also { precision = it }
                 val passRouter = PassRouterSink(precisionSink, PassSink(audioPass), audioPass, inspector).also { router = it }
                 return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum)
