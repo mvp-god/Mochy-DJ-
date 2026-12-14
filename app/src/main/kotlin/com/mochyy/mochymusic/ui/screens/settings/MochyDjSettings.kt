@@ -84,7 +84,7 @@ internal fun MochyDjSettings() {
     }
     LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · FM Stability 2.1.1", style = MaterialTheme.typography.titleLarge)
+        Text("Mochi DJ · FM Balance 2.1.2", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -215,7 +215,7 @@ internal fun MochyDjSettings() {
         Text("Música de fondo durante locución: ${music.toInt()} %")
         Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..20f)
         Text("Prioridad de voz: 0 % silencia la música; 5–10 % deja un fondo discreto. El volumen habitual se recupera al terminar.", style = MaterialTheme.typography.bodySmall)
-        Text("El locutor sigue la salida multimedia seleccionada. La ganancia se aplica a la siguiente locución, con limitador de picos; no modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
+        Text("El locutor sigue el volumen interno de la música y la salida multimedia. Su voz se nivela automáticamente y tiene un limitador de picos. La ganancia ajusta la siguiente locución; no modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
         Text("Última salida solicitada: " + prefs.getString("fmSpeechRoute", "Sin locuciones recientes").orEmpty(), style = MaterialTheme.typography.bodySmall)
         Text("Ganancia del locutor: " + (if (gain > 0) "+" else "") + "${gain.toInt()} dB")
         Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { prefs.edit().putInt("gainDb", gain.toInt()).apply() }, valueRange = -12f..12f, steps = 23)
