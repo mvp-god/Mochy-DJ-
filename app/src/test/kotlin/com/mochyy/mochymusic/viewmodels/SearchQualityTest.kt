@@ -57,6 +57,21 @@ class SearchQualityTest {
         assertFalse(SearchQuality.strong("one dance drake", "One Dance-Drake", listOf("Uploader"), false))
         assertEquals(0, SearchQuality.score("one dance drake", "Navidad Sin Ti", listOf("Los Bukis"), true, false))
     }
+    @Test fun compoundQueryRequiresWholeArtistCredit() {
+        assertTrue(SearchQuality.exactPair("one dance drake", "One Dance", listOf("Drake", "Wizkid", "Kyla")))
+        assertTrue(SearchQuality.exactPair("drake one dance", "One Dance (con Kyla)", listOf("Drake")))
+        assertFalse(SearchQuality.credible("one dance drake", "Only One Dance", listOf("Lil Drake Savage")))
+        assertFalse(SearchQuality.credible("one dance drake", "One Dance", listOf("Cletus Eazy Drake and the Fire Trap")))
+        assertFalse(SearchQuality.strong("one dance drake", "Only One Dance", listOf("Lil Drake Savage"), true))
+    }
+    @Test fun typoWithWholeArtistCreditIsRecoverable() {
+        assertTrue(SearchQuality.strong("linkin park un the end", "In the End", listOf("Linkin Park"), true))
+        assertFalse(SearchQuality.strong("linkin park un the end", "Waiting for the End", listOf("Linkin Park"), true))
+    }
+    @Test fun liveInTexasIsNotDefaultMusic() {
+        assertFalse(SearchQuality.musicEligible("In the End (Live In Texas)", "linkin park in the end", false))
+        assertTrue(SearchQuality.musicEligible("In the End (Live In Texas)", "linkin park in the end live in texas", false))
+    }
     @Test fun requestedRemixIsNotPenalizedAsUnrequested() {
         assertFalse(SearchQuality.alternate("Tema (Remix)", "tema remix"))
         assertTrue(SearchQuality.alternate("Tema (Remix)", "tema"))

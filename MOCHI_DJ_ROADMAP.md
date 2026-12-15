@@ -1,0 +1,25 @@
+# Mochi DJ — Master roadmap update (2.3.x)
+The original Mochy Roadmap.md remains unchanged. Base: signed 2.3.3 (1cfd20e).
+
+## 2.3.4 — Search relevance
+- Whole artist credits, title/artist order, limited typo recovery, unrequested live variants; no unrelated Music fillers.
+- Publish native summary immediately; cancel obsolete filter work. Validate exact tracks and regional availability with live device tests.
+- Do not claim a track is unavailable merely because search omitted it.
+
+## 2.3.5 — Downloadable catalog foundation (planned)
+- Optional independent versioned MusicBrainz CC0 metadata-only SQLite package; no audio, no changes to APK payload.
+- Generate compact normalized artist/recording/release/ISRC index; measure actual size and coverage, especially Latin American music.
+- Signed manifest + SHA-256, staged download with free-space checks, atomic install/rollback, no arbitrary database paths. Download on user request; Wi-Fi option.
+- Separate read-only catalog from persistent adaptive store. Indexed queries on IO dispatcher; no bulk RAM load. Start with open data, verify licenses of any additional provider. No permanent third-party catalog mirrors without permission.
+- No network dependency in the critical playback path. Catalog evidence identifies recordings, not provider playback availability.
+
+## 2.3.6 — Adaptive library & radio (planned)
+- Grow locally using authorized metadata, verified recording equivalences and user listening signals. Store provenance, timestamps, confidence, expiry and provider scope; revalidate stale mappings.
+- Context indexes for genre/artist/seed, avoid duplicates, preserve native recommendation order and discovery.
+- Default proposed 1 GiB, selectable 2/5 GiB, growth on demand, actual free-space guard; user can clear/export/disable. Not a promise of coverage or speed.
+- Use current app history/local DB when appropriate; do not fabricate stream IDs. No external verification blocking playback, no changes to audio chain.
+- Device tests: One Dance / Drake (Views), In the End / Linkin Park (Hybrid Theory), incorrect artist names, requested live/remixes, missing source, cold/warm latency, offline lookup, queue continuity, native filters, cancellation.
+- Gate: benchmarks, no regression to FM/Crossmix, signed ARM64 validation.
+
+## Preserve master roadmap
+2.4 FM Intelligence Pro; 2.5 Universal Integration; 2.6 Adaptive Experience; 2.7 Native Audio Fidelity; 2.7.1 Hi-Fi Local Library; 2.8 Pure Audio Reference; 2.9 Release Candidate; 3.0 Ultimate Edition. Improvements evolve across stages; no replacement of native recommendation engine.

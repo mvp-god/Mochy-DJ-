@@ -555,7 +555,13 @@ fun OnlineSearchResult(
                         }
                         val exactIds = exactSongs.mapTo(HashSet()) { it.id }
                         page.summaries.forEachIndexed { index, section ->
-                            val rows = section.items.filter { it.id != top?.id && it.id !in exactIds }
+                            val rows = section.items.filter {
+                                it.id != top?.id && it.id !in exactIds &&
+                                    (it !is SongItem || (
+                                        com.mochyy.mochymusic.viewmodels.CatalogSearchQuality.credible(viewModel.query, it) &&
+                                            !com.mochyy.mochymusic.viewmodels.SearchQuality.alternate(it.title, viewModel.query)
+                                        ))
+                            }
                             if (rows.isNotEmpty()) {
                                 // a row's own rule already closes the previous section
                                 val ruleAbove = !renderedSection
@@ -774,7 +780,7 @@ private fun pickTopResult(items: List<CatalogItem>, query: String): CatalogItem?
         }
     }?.takeIf { item ->
         when (item) {
-            is SongItem -> catalog.matches(query, item) && !quality.alternate(item.title, query)
+            is SongItem -> catalog.credible(query, item) && !quality.alternate(item.title, query)
             is AlbumItem -> quality.matchesAll(query, item.title, item.artists.orEmpty().map { it.name })
             is PlaylistItem -> quality.matchesAll(query, item.title, listOfNotNull(item.author?.name))
             else -> quality.matchesAll(query, item.title)

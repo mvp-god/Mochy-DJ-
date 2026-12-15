@@ -46,6 +46,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -126,7 +127,7 @@ constructor(
             activeServiceId = null
             activeServiceName = null
 
-            filter.collect { activeFilter ->
+            filter.collectLatest { activeFilter ->
                 loadFilter(activeFilter)
             }
         }
@@ -159,6 +160,10 @@ constructor(
                         .filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts).withoutRepeats()
                     val songs = page.summaries.flatMap { it.items }
                         .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
+                    // Render the native summary before any optional recovery lookup.
+                    exactSongMatches = CatalogSearchQuality.rank(query, songs)
+                        .filter { CatalogSearchQuality.strong(query, it) }.take(8)
+                    summaryPage = page
                     // One bounded native music lookup when the summary lacks a credible match.
                     val extra = if (SearchQuality.words(query).size >= 2 && songs.none { CatalogSearchQuality.strong(query, it) }) {
                         kotlinx.coroutines.withTimeoutOrNull(4000L) {
@@ -170,7 +175,6 @@ constructor(
                     } else emptyList()
                     exactSongMatches = CatalogSearchQuality.rank(query, songs + extra)
                         .filter { CatalogSearchQuality.strong(query, it) }.take(8)
-                    summaryPage = page
                 }.onFailure {
                     summaryFailed = true
                     reportException(it)

@@ -9,7 +9,7 @@ import java.util.Locale
 internal object SearchQuality {
     private val marks = Regex("\\p{M}+")
     private val breaks = Regex("[^\\p{L}\\p{N}]+")
-    private val alternateMarkers = listOf("nightcore", "slowed", "sped up", "karaoke", "cover", "tribute", "tributo", "remix", "en vivo", "en directo", "live at", "live version", "instrumental")
+    private val alternateMarkers = listOf("nightcore", "slowed", "sped up", "karaoke", "cover", "tribute", "tributo", "remix", "en vivo", "en directo", "live at", "live in", "live from", "live on", "live version", "live recording", "instrumental")
     fun words(text: String): List<String> =
         marks.replace(Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD), "")
             .split(breaks).filter { it.isNotBlank() }
@@ -37,6 +37,44 @@ internal object SearchQuality {
         }
     }
 
+    // Match a whole artist credit, never a token inside an unrelated artist name.
+    private fun titleCore(title: String): List<String> {
+        val tokens = words(StudioEditionPolicy.cleanTitle(title))
+        val suffix = tokens.indexOfFirst { it in listOf("feat", "featuring", "ft", "con", "with") }
+        return if (suffix > 0) tokens.take(suffix) else tokens
+    }
+
+    private fun titleNearMatch(typed: List<String>, expected: List<String>): Boolean {
+        if (typed == expected) return true
+        if (expected.size < 3 || typed.size != expected.size) return false
+        val differences = typed.zip(expected).filter { (a, b) -> a != b }
+        return differences.size == 1 && differences.all { (a, b) ->
+            a.length >= 2 && a.length == b.length && a.zip(b).count { (x, y) -> x != y } == 1
+        }
+    }
+
+    fun exactPair(query: String, title: String, artists: List<String>): Boolean {
+        val typed = words(query)
+        val core = titleCore(title)
+        if (core.isEmpty()) return false
+        return artists.map(::words).filter { it.isNotEmpty() }.any { credit ->
+            typed.size > credit.size && (
+                (typed.take(credit.size) == credit && titleNearMatch(typed.drop(credit.size), core)) ||
+                (typed.takeLast(credit.size) == credit && titleNearMatch(typed.dropLast(credit.size), core))
+            )
+        }
+    }
+
+    fun credible(query: String, title: String, artists: List<String>): Boolean {
+        val typed = words(query)
+        if (typed.isEmpty()) return false
+        if (exactPair(query, title, artists) || typed == words(title) || typed == titleCore(title) ||
+            artists.any { words(it) == typed }) return true
+        // A multi-term query sharing some artist tokens is not a title-only match.
+        if (creditHits(query, artists) > 0 && !containsPhrase(words(title), typed)) return false
+        return matchesAll(query, title, artists)
+    }
+
     fun creditHits(query: String, artists: List<String>): Int {
         val credits = artists.flatMap(::words).toSet()
         return words(query).distinct().count { it in credits }
@@ -53,13 +91,13 @@ internal object SearchQuality {
         // Coverage first. A real credit outranks an artist name pasted into a video title.
         return (hits * 1000 / typed.size + (if (complete) 1000 else 0) +
             creditHits(query, artists) * 120 + (if (audio) 260 else 0) +
-            (if (album) 35 else 0) + (if (titleWords == words(query)) 75 else 0) -
+            (if (album) 35 else 0) + (if (titleWords == words(query)) 75 else 0) +\n            (if (exactPair(query, title, artists)) 1700 else 0) -
             (if (video) 200 else 0) - (if (alternate(title, query)) 400 else 0)).coerceAtLeast(1)
     }
 
     fun strong(query: String, title: String, artists: List<String>, audio: Boolean): Boolean =
-        audio && matchesAll(query, title, artists) && !alternate(title, query) &&
-            (creditHits(query, artists) > 0 || words(title) == words(query))
+        audio && !alternate(title, query) &&
+            (exactPair(query, title, artists) || words(title) == words(query) || titleCore(title) == words(query))
 
     fun musicEligible(title: String, query: String, video: Boolean): Boolean =
         !video && !StudioEditionPolicy.videoMarker(title) && !alternate(title, query)
@@ -73,6 +111,10 @@ internal object CatalogSearchQuality {
         query, song.title, song.artists.map { it.name }, verified(song),
         song.isVideoSong || StudioEditionPolicy.videoMarker(song.title), song.album != null
     )
+    fun credible(query: String, song: SongItem): Boolean =
+        SearchQuality.credible(query, song.title, song.artists.map { it.name })
+    fun exactPair(query: String, song: SongItem): Boolean =
+        SearchQuality.exactPair(query, song.title, song.artists.map { it.name })
     fun matches(query: String, song: SongItem, partial: Boolean = false): Boolean =
         SearchQuality.matchesAll(query, song.title, song.artists.map { it.name }, partial)
     fun rank(query: String, songs: List<SongItem>): List<SongItem> =
@@ -83,16 +125,17 @@ internal object CatalogSearchQuality {
         val ranked = rank(query, songs).filter {
             SearchQuality.musicEligible(it.title, query, it.isVideoSong) && score(query, it) > 0
         }
-        val full = ranked.filter { matches(query, it) }
-        val withCredit = full.any { strong(query, it) && SearchQuality.creditHits(query, it.artists.map { a -> a.name }) > 0 }
-        return if (full.isNotEmpty()) {
-            if (withCredit) full.filter { SearchQuality.creditHits(query, it.artists.map { a -> a.name }) > 0 } else full
-        } else ranked
+        val full = ranked.filter { credible(query, it) }
+        val exact = full.filter { exactPair(query, it) }
+        // Do not fill a compound title/artist query with unrelated artists when retrieval fails.
+        return if (exact.isNotEmpty()) exact else full
     }
 
     /** In a live query every typed term must match title or artist; the last term may be unfinished. */
     fun suggestions(query: String, songs: List<SongItem>): List<SongItem> =
         rank(query, songs).filter {
-            SearchQuality.musicEligible(it.title, query, it.isVideoSong) && matches(query, it, partial = true)
+            SearchQuality.musicEligible(it.title, query, it.isVideoSong) &&
+                (credible(query, it) || (matches(query, it, partial = true) &&
+                    SearchQuality.creditHits(query, it.artists.map { a -> a.name }) == 0))
         }
 }
