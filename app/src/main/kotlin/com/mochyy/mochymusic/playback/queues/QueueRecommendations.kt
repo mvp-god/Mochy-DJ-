@@ -54,6 +54,14 @@ object QueueRecommendations {
             ProviderStats.record(Slot.Queue, source, found.isNotEmpty())
             if (found.isNotEmpty()) return found
         }
+        // Native queue stack always wins. The learned reserve is only considered
+        // when the configured catalog had no usable next page.
+        if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&
+            com.mochyy.mochymusic.catalog.LocalMetadataCatalog.learningEnabled(context) &&
+            !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+            val learned = keep(LearnedRadioReserve.next(database, seed))
+            if (learned.isNotEmpty()) return learned
+        }
         // Only opt-in and only after the configured queue stack had no result.
         if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&
             AdaptiveRadio.enabled(context) && !com.mochyy.mochymusic.utils.OfflineMode.isOn) {

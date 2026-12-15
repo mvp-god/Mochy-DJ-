@@ -1577,6 +1577,21 @@ interface DatabaseDao {
     )
     fun relatedSongs(songId: String): List<Song>
 
+    // Only previously observed native relationships for this seed. Do not mix
+    // all artists or genres together when the native radio has no more results.
+    @Transaction
+    @Query("""
+        SELECT DISTINCT s.* FROM related_song_map r JOIN song s ON s.id = r.relatedSongId
+        WHERE r.songId = :seedId AND s.id != :seedId
+          AND s.isLocal = 0 AND s.isVideo = 0 AND s.duration > 0
+          AND EXISTS (SELECT 1 FROM song seed WHERE seed.id = :seedId AND
+              (seed.inLibrary IS NOT NULL OR seed.liked = 1 OR EXISTS (
+                  SELECT 1 FROM event e WHERE e.songId = :seedId
+              )))
+        ORDER BY s.liked DESC, s.totalPlayTime DESC, s.id LIMIT 20
+    """)
+    suspend fun adaptiveRelatedHints(seedId: String): List<Song>
+
     @Transaction
     @Query(
         """

@@ -397,6 +397,8 @@ private fun LocalMetadataCatalogCard() {
     val detail = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val bytes = remember { androidx.compose.runtime.mutableStateOf(0L) }
     val store = com.mochyy.mochymusic.catalog.LocalMetadataCatalog
+    val limit = remember { androidx.compose.runtime.mutableStateOf(store.limitMiB(context)) }
+    val learning = remember { androidx.compose.runtime.mutableStateOf(store.learningEnabled(context)) }
     LaunchedEffect(Unit) {
         bytes.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.bytes(context) }
     }
@@ -424,6 +426,18 @@ private fun LocalMetadataCatalogCard() {
     SectionText(stringResource(R.string.mochi_catalog_title))
     Spacer(Modifier.height(8.dp))
     Text(stringResource(R.string.mochi_catalog_description), style = storageText(13f))
+    Spacer(Modifier.height(8.dp))
+    Text(stringResource(R.string.mochi_catalog_limit, limit.value), style = storageText(13f))
+    StepSlider(steps = listOf(256, 512, 1024, 2048, 5120), value = limit.value,
+        onValueChange = { if (!busy.value) { limit.value = it; store.setLimitMiB(context, it) } })
+    Text(stringResource(R.string.mochi_catalog_limit_note), style = storageText(12f))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.mochi_catalog_learning), style = storageText(13f), modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = learning.value, onCheckedChange = {
+            learning.value = it
+            store.setLearningEnabled(context, it)
+        })
+    }
     Spacer(Modifier.height(8.dp))
     StorageActionButton(
         label = stringResource(R.string.mochi_catalog_import),

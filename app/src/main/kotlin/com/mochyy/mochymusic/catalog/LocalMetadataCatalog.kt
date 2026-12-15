@@ -19,7 +19,18 @@ import kotlin.coroutines.coroutineContext
 
 /** User-selected metadata only. No audio, provider IDs, personal history or executable packs. */
 internal object LocalMetadataCatalog {
-    private const val MAX_BYTES = 5L * 1024 * 1024 * 1024
+    private const val MIB = 1024L * 1024
+    private val allowedLimits = setOf(256, 512, 1024, 2048, 5120)
+    private fun prefs(context: Context) = context.getSharedPreferences("mochi_catalog_settings", Context.MODE_PRIVATE)
+    fun limitMiB(context: Context): Int = prefs(context).getInt("limitMiB", 1024).takeIf { it in allowedLimits } ?: 1024
+    fun setLimitMiB(context: Context, limit: Int) {
+        require(limit in allowedLimits)
+        prefs(context).edit().putInt("limitMiB", limit).apply()
+    }
+    fun learningEnabled(context: Context): Boolean = prefs(context).getBoolean("learning", true)
+    fun setLearningEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("learning", enabled).apply()
+    }
     private const val RESERVE_BYTES = 256L * 1024 * 1024
     private val writes = Mutex()
     private val MBID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -49,6 +60,7 @@ internal object LocalMetadataCatalog {
 
     suspend fun install(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         writes.withLock {
+            val maxBytes = limitMiB(context) * MIB
             val target = file(context)
             val stage = File(context.filesDir, "mochi-metadata-v1.stage")
             check(!stage.exists() || stage.delete())
@@ -99,14 +111,14 @@ internal object LocalMetadataCatalog {
                                     }
                                     db.setTransactionSuccessful()
                                 } finally { db.endTransaction() }
-                                require(stage.length() <= MAX_BYTES && context.filesDir.usableSpace > RESERVE_BYTES) { "Catalog storage limit" }
+                                require(stage.length() <= maxBytes && context.filesDir.usableSpace > RESERVE_BYTES) { "Catalog storage limit" }
                                 if (finished) break
                             }
                         }
                     }
                     require(rows > 0) { "Empty catalog" }
                     db.execSQL("CREATE INDEX tracks_album ON tracks(album_key)")
-                    require(stage.length() <= MAX_BYTES && context.filesDir.usableSpace > RESERVE_BYTES)
+                    require(stage.length() <= maxBytes && context.filesDir.usableSpace > RESERVE_BYTES)
                 }
                 coroutineContext.ensureActive()
                 // Same filesystem atomic rename: keep the old index if parsing or cancellation fails.
