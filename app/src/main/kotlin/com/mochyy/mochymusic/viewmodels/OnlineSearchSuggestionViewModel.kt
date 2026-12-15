@@ -53,7 +53,9 @@ constructor(
         viewModelScope.launch {
             query
                 .flatMapLatest { query ->
-                    if (query.isEmpty()) {
+                    // Never show the previous query's results while the new lookup is pending.
+                    _viewState.value = SearchSuggestionViewState(isLoading = query.isNotBlank())
+                    if (query.isBlank()) {
                         // If Home hasn't populated the user recommendation cache yet, lazily warm it from the active pack
                         if (UserRecommendationsCache.songs.value.isEmpty() &&
                             !com.mochyy.mochymusic.utils.OfflineMode.isOn &&
@@ -165,31 +167,31 @@ constructor(
                                 .filterExplicit(hideExplicit)
                                 .filterVideoSongs(hideVideoSongs)
 
-                            val suggestedSongs = rawItems.filterIsInstance<SongItem>()
-                            // Ensure up to 2 crisp top-match songs via the active pack when live suggestions have fewer than 2 songs
-                            val extraSongMatches = if (parsedUrl == null && suggestedSongs.size < 2) {
+                            val suggestedSongs = CatalogSearchQuality.suggestions(query, rawItems.filterIsInstance<SongItem>())
+                            // A large unrelated response is not evidence of a matching song.
+                            val extraSongMatches = if (parsedUrl == null && suggestedSongs.none { CatalogSearchQuality.strong(query, it) }) {
                                 withContext(Dispatchers.IO) {
-                                    CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items
-                                        ?.filterIsInstance<SongItem>()
-                                        ?.filterExplicit(hideExplicit)
-                                        ?.filterVideoSongs(hideVideoSongs)
-                                        ?.take(6)
-                                        .orEmpty()
+                                    kotlinx.coroutines.withTimeoutOrNull(3000L) {
+                                        CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items
+                                            ?.filterIsInstance<SongItem>()
+                                            ?.filterExplicit(hideExplicit)
+                                            ?.filterVideoSongs(hideVideoSongs)
+                                            ?.let { CatalogSearchQuality.suggestions(query, it) }
+                                            ?.take(6)
+                                            .orEmpty()
+                                    }.orEmpty()
                                 }
                             } else {
                                 emptyList()
                             }
 
-                            val allMatchedSongs = (suggestedSongs + extraSongMatches).distinctBy { it.id }
+                            val allMatchedSongs = CatalogSearchQuality.suggestions(query, suggestedSongs + extraSongMatches)
                             val topMatches = allMatchedSongs.take(2)
-                            val topMatchIds = topMatches.mapTo(HashSet()) { it.id }
-                            val recSongs = (allMatchedSongs.drop(2) + UserRecommendationsCache.songs.value)
-                                .distinctBy { it.id }
-                                .filter { it.id !in topMatchIds }
-                                .filterExplicit(hideExplicit)
-                                .filterVideoSongs(hideVideoSongs)
-                                .take(6)
-                            val nonSongItems = rawItems.filterNot { it is SongItem && it.id in topMatchIds }
+                            // Home recommendations belong only to an empty search field.
+                            val recSongs = allMatchedSongs.drop(2).take(6)
+                            val nonSongItems = if (parsedUrl != null) rawItems else rawItems.filter {
+                                it !is SongItem && SearchQuality.matchesAll(query, it.title, partial = true)
+                            }
 
                             database
                                 .searchHistory(query)
@@ -201,7 +203,8 @@ constructor(
                                         result
                                             ?.queries
                                             ?.filter { suggestionQuery ->
-                                                history.none { it.query == suggestionQuery }
+                                                history.none { it.query == suggestionQuery } &&
+                                                    SearchQuality.matchesAll(query, suggestionQuery, partial = true)
                                             }
                                             // a suggestion repeated twice gave two rows the same key and closed the app
                                             ?.distinct()
