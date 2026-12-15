@@ -699,8 +699,14 @@ internal fun SearchActiveContent(
                                 color = SearchColors.Secondary,
                                 fontSize = 13.sp,
                             )
-                        } else {
+                        } else if (state.isLoading) {
                             SearchLoadingDots()
+                        } else {
+                            Text(
+                                text = stringResource(R.string.search_no_results),
+                                color = SearchColors.Secondary,
+                                fontSize = 13.sp,
+                            )
                         }
                     }
                 }
