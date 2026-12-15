@@ -77,6 +77,26 @@ class SearchQualityTest {
         assertFalse(SearchQuality.musicEligible("In the End (Live In Texas)", "linkin park in the end", false))
         assertTrue(SearchQuality.musicEligible("In the End (Live In Texas)", "linkin park in the end live in texas", false))
     }
+    @Test fun incompleteArtistWithSpellingVariation() {
+        assertTrue(SearchQuality.partialPair("mia eddy", "Mía", listOf("Eddie Santiago")))
+        assertTrue(SearchQuality.credible("mia eddy", "Mía", listOf("Eddie Santiago")))
+        assertEquals("eddie santiago mia", SearchQuality.canonicalHint("mia eddy", "Mía", listOf("Eddie Santiago")))
+        assertFalse(SearchQuality.partialPair("one dance drake", "One Dance", listOf("Lil Drake Savage")))
+        assertFalse(SearchQuality.partialPair("mia eddy", "Mía", listOf("Galy Galiano")))
+    }
+    @Test fun fallbackDoesNotRequireExistingCandidate() {
+        assertEquals("eddy mia", SearchQuality.alternateNativeQuery("mia eddy"))
+        assertNull(SearchQuality.alternateNativeQuery("mia"))
+    }
+    @Test fun musicKeepsNativeAudioWhenStrictMatchFails() {
+        val song = com.mochyy.mochymusic.module.catalog.SongItem(
+            id = "test", title = "Mía", artists = listOf(com.mochyy.mochymusic.module.catalog.CatalogArtistRef("Eddie Santiago")),
+            thumbnail = "", musicVideoType = "MUSIC_VIDEO_TYPE_ATV"
+        )
+        assertEquals(listOf(song), CatalogSearchQuality.music("mia eddy", listOf(song)))
+        assertEquals(listOf(song), CatalogSearchQuality.music("mia typo", listOf(song)))
+        assertTrue(CatalogSearchQuality.music("mia", listOf(song.copy(musicVideoType = "MUSIC_VIDEO_TYPE_OMV"))).isEmpty())
+    }
     @Test fun requestedRemixIsNotPenalizedAsUnrequested() {
         assertFalse(SearchQuality.alternate("Tema (Remix)", "tema remix"))
         assertTrue(SearchQuality.alternate("Tema (Remix)", "tema"))

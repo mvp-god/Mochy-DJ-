@@ -23,6 +23,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +38,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
 
-/** imports audio files from the phone one at a time in the background, here and not in a screen so it keeps going when the sheet closes and the progress card can show it */
+/** imports audio files from the phone with bounded parallelism in the background, here and not in a screen so it keeps going when the sheet closes and the progress card can show it */
 @Singleton
 class LocalImportService @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -113,7 +116,13 @@ class LocalImportService @Inject constructor(
             if (files.isEmpty()) return@launch
             val session = database.insert(ImportSession(source = ImportSession.DEVICE_SOURCE, startedAt = LocalDateTime.now()))
             try {
-                files.forEachIndexed { index, file -> importOne(index, file, session) }
+                // Adapted from upstream PR #626: bounded parallel file imports.
+                val slots = Semaphore(3)
+                coroutineScope {
+                    files.forEachIndexed { index, file ->
+                        launch { slots.withPermit { importOne(index, file, session) } }
+                    }
+                }
             } finally {
                 withContext(NonCancellable) {
                     database.deleteImportSessionIfEmpty(session)

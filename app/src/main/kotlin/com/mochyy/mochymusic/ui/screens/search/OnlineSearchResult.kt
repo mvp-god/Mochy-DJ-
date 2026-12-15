@@ -555,13 +555,12 @@ fun OnlineSearchResult(
                         }
                         val exactIds = exactSongs.mapTo(HashSet()) { it.id }
                         page.summaries.forEachIndexed { index, section ->
-                            val rows = section.items.filter {
-                                it.id != top?.id && it.id !in exactIds &&
-                                    (it !is SongItem || (
-                                        com.mochyy.mochymusic.viewmodels.CatalogSearchQuality.credible(viewModel.query, it) &&
-                                            !com.mochyy.mochymusic.viewmodels.SearchQuality.alternate(it.title, viewModel.query)
-                                        ))
-                            }
+                            val nativeRows = section.items.filter { it.id != top?.id && it.id !in exactIds }
+                            val rows = if (nativeRows.all { it is SongItem }) {
+                                com.mochyy.mochymusic.viewmodels.CatalogSearchQuality.rank(
+                                    viewModel.query, nativeRows.filterIsInstance<SongItem>()
+                                )
+                            } else nativeRows
                             if (rows.isNotEmpty()) {
                                 // a row's own rule already closes the previous section
                                 val ruleAbove = !renderedSection

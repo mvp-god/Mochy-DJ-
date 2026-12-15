@@ -186,9 +186,13 @@ constructor(
                             }
 
                             val allMatchedSongs = CatalogSearchQuality.suggestions(query, suggestedSongs + extraSongMatches)
-                            val topMatches = allMatchedSongs.take(2)
+                            val topMatches = allMatchedSongs.filter { CatalogSearchQuality.credible(query, it) }.take(3)
                             // Home recommendations belong only to an empty search field.
-                            val recSongs = allMatchedSongs.drop(2).take(6)
+                            val recSongs = (allMatchedSongs + rawItems.filterIsInstance<SongItem>())
+                                .distinctBy { it.id }.filter { candidate ->
+                                    topMatches.none { it.id == candidate.id } &&
+                                        SearchQuality.musicEligible(candidate.title, query, candidate.isVideoSong)
+                                }.take(4)
                             val nonSongItems = if (parsedUrl != null) rawItems else rawItems.filter {
                                 it !is SongItem && SearchQuality.matchesAll(query, it.title, partial = true)
                             }
@@ -203,8 +207,7 @@ constructor(
                                         result
                                             ?.queries
                                             ?.filter { suggestionQuery ->
-                                                history.none { it.query == suggestionQuery } &&
-                                                    SearchQuality.matchesAll(query, suggestionQuery, partial = true)
+                                                history.none { it.query == suggestionQuery }
                                             }
                                             // a suggestion repeated twice gave two rows the same key and closed the app
                                             ?.distinct()

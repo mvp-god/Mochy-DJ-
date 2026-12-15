@@ -12,6 +12,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
+import com.mochyy.mochymusic.db.MusicDatabase
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.SearchFilter
+import com.mochyy.mochymusic.module.catalog.SearchSummary
+import kotlinx.coroutines.withTimeoutOrNull
 import com.mochyy.mochymusic.constants.HideExplicitKey
 import com.mochyy.mochymusic.constants.HideVideoSongsKey
 import com.mochyy.mochymusic.constants.HideYoutubeShortsKey
@@ -59,6 +64,7 @@ class OnlineSearchViewModel
 constructor(
     @ApplicationContext val context: Context,
     savedStateHandle: SavedStateHandle,
+    private val database: MusicDatabase,
 ) : ViewModel() {
     // navigation already decoded it, decoding again turned a typed + into a space
     val query = savedStateHandle.get<String>("query").orEmpty()
@@ -100,6 +106,8 @@ constructor(
         selectedSource = id
         serviceResult = null
         summaryPage = null
+        summaryFailed = false
+        failedFilters.clear()
         exactSongMatches = emptyList()
         viewStateMap.clear()
         start(id)
@@ -146,6 +154,32 @@ constructor(
         }
     }
 
+    // Use local library/history as metadata hints only, not synthetic playback IDs.
+    private suspend fun localHint(): String? = withContext(Dispatchers.IO) {
+        val tokens = SearchQuality.words(query)
+        val prefixes = listOfNotNull(tokens.firstOrNull(), tokens.lastOrNull())
+            .map { it.take(3) }.filter { it.length >= 2 }.distinct()
+        val history = prefixes.flatMap { database.localCatalogHints(it) }.distinctBy { it.id }
+        history.firstNotNullOfOrNull { song ->
+            SearchQuality.canonicalHint(query, song.title, song.artists.map { it.name })
+        }
+    }
+
+    private suspend fun recover(candidates: List<SongItem>, hideExplicit: Boolean, hideVideo: Boolean, hideShorts: Boolean): List<SongItem> {
+        if (candidates.any { CatalogSearchQuality.strong(query, it) }) return emptyList()
+        val canonical = withTimeoutOrNull(250L) {
+            try { localHint() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        } ?: CatalogSearchQuality.recoveryQuery(query, candidates) ?: SearchQuality.alternateNativeQuery(query)
+        if (canonical == null || SearchQuality.words(canonical) == SearchQuality.words(query)) return emptyList()
+        return withTimeoutOrNull(2200L) {
+            CatalogBackend.search(canonical, SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty()
+                .filterExplicit(hideExplicit).filterVideoSongs(hideVideo).filterYoutubeShorts(hideShorts)
+                .filterIsInstance<SongItem>().filter {
+                    SearchQuality.musicEligible(it.title, query, it.isVideoSong) && CatalogSearchQuality.credible(query, it)
+                }
+        }.orEmpty()
+    }
+
     private suspend fun loadFilter(activeFilter: com.mochyy.mochymusic.module.catalog.SearchFilter?) {
         if (activeFilter == null) {
             if (summaryPage != null || summaryFailed) return
@@ -164,30 +198,24 @@ constructor(
                     exactSongMatches = CatalogSearchQuality.rank(query, songs)
                         .filter { CatalogSearchQuality.strong(query, it) }.take(8)
                     summaryPage = page
-                    // One bounded native music lookup when the summary lacks a credible match.
                     val extra = if (SearchQuality.words(query).size >= 2 && songs.none { CatalogSearchQuality.strong(query, it) }) {
-                        kotlinx.coroutines.withTimeoutOrNull(4000L) {
-                            CatalogBackend.search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
-                                .getOrNull()?.items.orEmpty().filterExplicit(hideExplicit)
-                                .filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
-                                .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
+                        withTimeoutOrNull(1600L) {
+                            CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty()
+                                .filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
+                                .filterIsInstance<SongItem>()
                         }.orEmpty()
                     } else emptyList()
-                    val candidates = songs + extra
+                    val recovered = recover(songs + extra, hideExplicit, hideVideoSongs, hideYoutubeShorts)
+                    val candidates = (songs + extra + recovered).distinctBy { it.id }
                     exactSongMatches = CatalogSearchQuality.rank(query, candidates)
                         .filter { CatalogSearchQuality.strong(query, it) }.take(8)
-                    if (exactSongMatches.isEmpty()) {
-                        val retryQuery = CatalogSearchQuality.recoveryQuery(query, candidates)
-                        if (retryQuery != null) {
-                            val recovered = kotlinx.coroutines.withTimeoutOrNull(2000L) {
-                                CatalogBackend.search(retryQuery, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
-                                    .getOrNull()?.items.orEmpty().filterExplicit(hideExplicit)
-                                    .filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
-                                    .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
-                            }.orEmpty()
-                            exactSongMatches = CatalogSearchQuality.rank(query, candidates + recovered)
-                                .filter { CatalogSearchQuality.strong(query, it) }.take(8)
-                        }
+                    val knownIds = page.summaries.flatMap { it.items }.mapTo(HashSet()) { it.id }
+                    val additional = CatalogSearchQuality.music(query, extra + recovered)
+                        .filter { it.id !in knownIds && CatalogSearchQuality.credible(query, it) }
+                    if (additional.isNotEmpty()) {
+                        summaryPage = page.copy(summaries = page.summaries + SearchSummary(
+                            context.getString(com.mochyy.mochymusic.R.string.mochi_catalog_related), additional
+                        ))
                     }
                 }.onFailure {
                     summaryFailed = true
@@ -218,21 +246,13 @@ constructor(
                         val candidates = rows.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>() +
                             summaryPage?.summaries.orEmpty().flatMap { it.items }
                                 .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
-                        val retryQuery = CatalogSearchQuality.recoveryQuery(query, candidates)
-                        if (retryQuery != null) {
-                            val recovered = kotlinx.coroutines.withTimeoutOrNull(2000L) {
-                                CatalogBackend.search(retryQuery, activeFilter).getOrNull()?.items.orEmpty()
-                                    .filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs)
-                                    .filterYoutubeShorts(hideYoutubeShorts)
-                                    .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
-                            }.orEmpty().filter { CatalogSearchQuality.strong(query, it) }
-                            if (recovered.isNotEmpty() && filter.value == activeFilter && activeServiceId == null &&
-                                viewStateMap[key]?.continuation == result.continuation) {
-                                viewStateMap[key] = ItemsPage(
-                                    CatalogSearchQuality.music(query, ordered.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>() + recovered),
-                                    result.continuation,
-                                )
-                            }
+                        val recovered = recover(candidates, hideExplicit, hideVideoSongs, hideYoutubeShorts)
+                        if (recovered.isNotEmpty() && filter.value == activeFilter && activeServiceId == null &&
+                            viewStateMap[key]?.continuation == result.continuation) {
+                            viewStateMap[key] = ItemsPage(
+                                CatalogSearchQuality.music(query, ordered.filterIsInstance<SongItem>() + recovered),
+                                result.continuation,
+                            )
                         }
                     }
                 }.onFailure {

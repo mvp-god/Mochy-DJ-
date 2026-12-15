@@ -66,7 +66,47 @@ internal object SearchQuality {
         }
     }
 
+    // Abbreviations must begin an artist credit, never an interior token.
+    private fun aliasWord(a: String, b: String): Boolean {
+        if (a == b || (a.length >= 3 && b.startsWith(a))) return true
+        fun ending(s: String) = if (s.length >= 4 && s.endsWith("ie")) s.dropLast(2) + "y" else s
+        return a.length >= 4 && b.length >= 4 && ending(a) == ending(b)
+    }
+
+    fun partialPair(query: String, title: String, artists: List<String>): Boolean {
+        val typed = words(query)
+        val core = titleCore(title)
+        if (core.isEmpty() || typed.size <= core.size) return false
+        val terms = when {
+            typed.take(core.size) == core -> typed.drop(core.size)
+            typed.takeLast(core.size) == core -> typed.dropLast(core.size)
+            else -> return false
+        }
+        return artists.map(::words).any { credit ->
+            terms.size <= credit.size && terms.zip(credit).all { (a,b) -> aliasWord(a,b) }
+        }
+    }
+
+    fun canonicalHint(query: String, title: String, artists: List<String>): String? {
+        if (alternate(title, query) || !partialPair(query, title, artists)) return null
+        val typed = words(query)
+        val core = titleCore(title)
+        val terms = if (typed.take(core.size) == core) typed.drop(core.size) else typed.dropLast(core.size)
+        val credit = artists.firstOrNull { artist ->
+            val names = words(artist)
+            terms.size <= names.size && terms.zip(names).all { (a,b) -> aliasWord(a,b) }
+        } ?: return null
+        return (words(credit) + core).joinToString(" ").takeIf { words(it) != typed }
+    }
+
+    fun alternateNativeQuery(query: String): String? {
+        val typed = words(query)
+        if (typed.size !in 2..6) return null
+        return (typed.takeLast(1) + typed.dropLast(1)).joinToString(" ").takeIf { words(it) != typed }
+    }
+
     fun recoveryQuery(query: String, title: String, artists: List<String>): String? {
+        canonicalHint(query, title, artists)?.let { return it }
         if (!exactPair(query, title, artists) || alternate(title, query)) return null
         val typed = words(query)
         val core = titleCore(title)
@@ -84,7 +124,7 @@ internal object SearchQuality {
     fun credible(query: String, title: String, artists: List<String>): Boolean {
         val typed = words(query)
         if (typed.isEmpty()) return false
-        if (exactPair(query, title, artists) || typed == words(title) || typed == titleCore(title) ||
+        if (exactPair(query, title, artists) || partialPair(query, title, artists) || typed == words(title) || typed == titleCore(title) ||
             artists.any { words(it) == typed }) return true
         // A multi-term query sharing some artist tokens is not a title-only match.
         if (creditHits(query, artists) > 0 && !containsPhrase(words(title), typed)) return false
@@ -108,7 +148,7 @@ internal object SearchQuality {
         return (hits * 1000 / typed.size + (if (complete) 1000 else 0) +
             creditHits(query, artists) * 120 + (if (audio) 260 else 0) +
             (if (album) 35 else 0) + (if (titleWords == words(query)) 75 else 0) +
-            (if (exactPair(query, title, artists)) 1700 else 0) -
+            (if (exactPair(query, title, artists)) 1700 else if (partialPair(query, title, artists)) 900 else 0) -
             (if (video) 200 else 0) - (if (alternate(title, query)) 400 else 0)).coerceAtLeast(1)
     }
 
@@ -147,16 +187,18 @@ internal object CatalogSearchQuality {
             SearchQuality.musicEligible(it.title, query, it.isVideoSong) && score(query, it) > 0
         }
         val full = ranked.filter { credible(query, it) }
-        val exact = full.filter { exactPair(query, it) }
-        // Do not fill a compound title/artist query with unrelated artists when retrieval fails.
-        return if (exact.isNotEmpty()) exact else full
+        // Exact candidates first; preserve native audio when intent cannot be resolved.
+        return (full + ranked).distinctBy { it.id }.ifEmpty {
+            songs.distinctBy { it.id }.filter {
+                SearchQuality.musicEligible(it.title, query, it.isVideoSong)
+            }
+        }
     }
 
     /** In a live query every typed term must match title or artist; the last term may be unfinished. */
     fun suggestions(query: String, songs: List<SongItem>): List<SongItem> =
         rank(query, songs).filter {
             SearchQuality.musicEligible(it.title, query, it.isVideoSong) &&
-                (credible(query, it) || (matches(query, it, partial = true) &&
-                    SearchQuality.creditHits(query, it.artists.map { a -> a.name }) == 0))
+                (credible(query, it) || matches(query, it, partial = true))
         }
 }

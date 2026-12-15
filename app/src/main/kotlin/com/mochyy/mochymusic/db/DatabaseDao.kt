@@ -1373,6 +1373,18 @@ interface DatabaseDao {
     }.map { it.reversed(descending) }
 
     @Transaction
+    @Query("""
+        SELECT s.* FROM song s
+        WHERE (s.inLibrary IS NOT NULL OR s.liked = 1 OR EXISTS (SELECT 1 FROM event e WHERE e.songId = s.id))
+        AND (lower(s.title) LIKE :prefix || '%' OR EXISTS (
+            SELECT 1 FROM song_artist_map m JOIN artist a ON a.id = m.artistId
+            WHERE m.songId = s.id AND lower(a.name) LIKE :prefix || '%'
+        ))
+        ORDER BY s.totalPlayTime DESC LIMIT 80
+    """)
+    suspend fun localCatalogHints(prefix: String): List<Song>
+
+    @Transaction
     @Query("SELECT * FROM song WHERE title LIKE '%' || :query || '%' AND inLibrary IS NOT NULL LIMIT :previewSize")
     fun searchSongs(
         query: String,
