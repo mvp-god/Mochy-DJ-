@@ -196,16 +196,15 @@ internal object CatalogSearchQuality {
 
     /** Exact matches outrank broader artist/title matches. Preserve native recall. */
     fun music(query: String, songs: List<SongItem>): List<SongItem> {
-        val ranked = rank(query, songs).filter {
-            SearchQuality.musicEligible(it.title, query, it.isVideoSong) && score(query, it) > 0
+        val eligible = songs.distinctBy { it.id }.filter {
+            SearchQuality.musicEligible(it.title, query, it.isVideoSong)
         }
+        val ranked = rank(query, eligible)
         val full = ranked.filter { credible(query, it) }
-        // Exact candidates first; preserve native audio when intent cannot be resolved.
-        return (full + ranked).distinctBy { it.id }.ifEmpty {
-            songs.distinctBy { it.id }.filter {
-                SearchQuality.musicEligible(it.title, query, it.isVideoSong)
-            }
-        }
+        // A lyric fragment or translated query need not appear in the title.
+        // Keep every eligible native result, including zero lexical overlap,
+        // and give exact/credible results the first positions.
+        return (full + ranked).distinctBy { it.id }
     }
 
     /** In a live query every typed term must match title or artist; the last term may be unfinished. */

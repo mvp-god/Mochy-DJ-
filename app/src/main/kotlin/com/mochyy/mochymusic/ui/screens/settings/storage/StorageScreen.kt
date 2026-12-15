@@ -396,6 +396,8 @@ private fun LocalMetadataCatalogCard() {
     val busy = remember { androidx.compose.runtime.mutableStateOf(false) }
     val detail = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val bytes = remember { androidx.compose.runtime.mutableStateOf(0L) }
+    val operation = remember { androidx.compose.runtime.mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val progress = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val store = com.mochyy.mochymusic.catalog.LocalMetadataCatalog
     val limit = remember { androidx.compose.runtime.mutableStateOf(store.limitMiB(context)) }
     val learning = remember { androidx.compose.runtime.mutableStateOf(store.learningEnabled(context)) }
@@ -404,20 +406,27 @@ private fun LocalMetadataCatalogCard() {
     }
     val installedText = stringResource(R.string.mochi_catalog_installed)
     val failedText = stringResource(R.string.mochi_catalog_failed)
+    val cancelledText = stringResource(R.string.mochi_catalog_cancelled)
+    val indexingText = stringResource(R.string.mochi_catalog_importing)
+    val downloadingText = stringResource(R.string.mochi_catalog_downloading)
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null && !busy.value) {
             busy.value = true
             detail.value = null
-            scope.launch {
+            progress.value = null
+            operation.value = scope.launch {
                 try {
-                    val count = store.install(context, uri)
+                    val count = store.install(context, uri) { rows ->
+                        scope.launch { if (busy.value) progress.value = "$indexingText $rows" }
+                    }
                     detail.value = installedText + ": " + count
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                } catch (e: kotlinx.coroutines.CancellationException) { detail.value = cancelledText; throw e }
                 catch (_: Exception) { detail.value = failedText }
                 finally {
                     busy.value = false
+                    progress.value = null
                     bytes.value = store.bytes(context)
                 }
             }
@@ -453,16 +462,27 @@ private fun LocalMetadataCatalogCard() {
         onClick = {
             busy.value = true
             detail.value = null
-            scope.launch {
+            progress.value = null
+            operation.value = scope.launch {
                 try {
-                    val count = com.mochyy.mochymusic.catalog.CatalogPackageDownload.install(context)
+                    val count = com.mochyy.mochymusic.catalog.CatalogPackageDownload.install(context,
+                        onDownload = { received, total ->
+                            scope.launch { if (busy.value) progress.value = "$downloadingText ${received * 100 / total}%" }
+                        }, onIndex = { rows ->
+                            scope.launch { if (busy.value) progress.value = "$indexingText $rows" }
+                        })
                     detail.value = installedText + ": " + count
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                } catch (e: kotlinx.coroutines.CancellationException) { detail.value = cancelledText; throw e }
                 catch (_: Exception) { detail.value = failedText }
-                finally { busy.value = false; bytes.value = store.bytes(context) }
+                finally { busy.value = false; progress.value = null; bytes.value = store.bytes(context) }
             }
         },
     )
+    if (busy.value && operation.value?.isActive == true) {
+        progress.value?.let { Text(it, style = storageText(13f)) }
+        StorageActionButton(label = stringResource(R.string.mochi_catalog_cancel),
+            detail = null, enabled = true, onClick = { operation.value?.cancel() })
+    }
     Spacer(Modifier.height(8.dp))
     val menu = LocalMenuState.current
     val clearTitle = stringResource(R.string.mochi_catalog_clear)

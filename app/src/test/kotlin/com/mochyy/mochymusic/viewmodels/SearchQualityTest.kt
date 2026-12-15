@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchQualityTest {
+    @Test fun nativeLyricMatchesWithNoTitleOverlapAreNotLost() {
+        val a = com.mochyy.mochymusic.module.catalog.SongItem("a","A song",listOf(com.mochyy.mochymusic.module.catalog.CatalogArtistRef("Artist")),thumbnail="",musicVideoType="MUSIC_VIDEO_TYPE_ATV")
+        val b = a.copy(id="b",title="Another recording")
+        assertEquals(setOf("a","b"),CatalogSearchQuality.music("a remembered phrase",listOf(a,b)).map { it.id }.toSet())
+    }
     @Test fun exactShelfDedupDoesNotRemoveNativeResults() {
         val first = com.mochyy.mochymusic.module.catalog.SongItem(
             id = "a", title = "Mía", artists = listOf(com.mochyy.mochymusic.module.catalog.CatalogArtistRef("Eddie Santiago")),

@@ -13,4 +13,6 @@
 <string name="mochi_catalog_limit">Límite del catálogo: %1$d MiB</string>
 <string name="mochi_catalog_limit_note">Se aplica a la próxima importación. No elimina el catálogo existente.</string>
 <string name="mochi_catalog_learning">Usar canciones relacionadas aprendidas cuando la radio nativa se agote</string>
+<string name="mochi_catalog_cancel">Cancelar operación del catálogo</string>
+<string name="mochi_catalog_cancelled">Operación del catálogo cancelada.</string>
 </resources>

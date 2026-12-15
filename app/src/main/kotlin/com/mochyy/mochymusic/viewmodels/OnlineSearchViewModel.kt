@@ -161,9 +161,11 @@ constructor(
         val prefixes = listOfNotNull(tokens.firstOrNull(), tokens.lastOrNull())
             .map { it.take(3) }.filter { it.length >= 2 }.distinct()
         val history = prefixes.flatMap { database.localCatalogHints(it) }.distinctBy { it.id }
-        history.firstNotNullOfOrNull { song ->
+        val hints = history.mapNotNull { song ->
             SearchQuality.canonicalHint(query, song.title, song.artists.map { it.name })
-        } ?: LocalMetadataCatalog.hint(context, query)
+                ?: SearchQuality.recoveryQuery(query, song.title, song.artists.map { it.name })
+        }.distinct()
+        hints.singleOrNull() ?: LocalMetadataCatalog.hint(context, query)
     }
 
     private suspend fun localLyricHint(): String? = withContext(Dispatchers.IO) {

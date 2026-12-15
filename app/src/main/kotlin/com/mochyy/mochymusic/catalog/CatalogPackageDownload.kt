@@ -45,7 +45,7 @@ internal object CatalogPackageDownload {
         error("Too many redirects")
     }
 
-    suspend fun install(context: Context): Int = withContext(Dispatchers.IO) {
+    suspend fun install(context: Context, onDownload: (Long, Long) -> Unit = { _, _ -> }, onIndex: (Int) -> Unit = {}): Int = withContext(Dispatchers.IO) {
         val manifestConnection = connect("manifest.json")
         val manifest = try {
             manifestConnection.inputStream.use { input ->
@@ -66,6 +66,9 @@ internal object CatalogPackageDownload {
         val expected = manifest.getString("sha256")
         val bytes = manifest.getLong("bytes")
         require(expected.matches(Regex("[0-9a-f]{64}")) && bytes in 1..MAX_COMPRESSED)
+        require(CatalogSnapshot.matches(bytes, expected, manifest.getString("snapshot"), manifest.getInt("rows"))) {
+            "Catalog manifest differs from reviewed snapshot"
+        }
         require(context.filesDir.usableSpace > bytes + RESERVE)
         val staged = File.createTempFile("catalog-download-", ".gz", context.filesDir)
         try {
@@ -76,6 +79,7 @@ internal object CatalogPackageDownload {
                     staged.outputStream().buffered().use { output ->
                         val buffer = ByteArray(65536)
                         var received = 0L
+                        var reported = 0L
                         while (true) {
                             coroutineContext.ensureActive()
                             val count = input.read(buffer)
@@ -84,6 +88,10 @@ internal object CatalogPackageDownload {
                             require(received <= bytes && context.filesDir.usableSpace > RESERVE)
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
+                            if (received - reported >= 524288 || received == bytes) {
+                                onDownload(received, bytes)
+                                reported = received
+                            }
                         }
                         require(received == bytes) { "Incomplete catalog download" }
                     }
@@ -92,7 +100,7 @@ internal object CatalogPackageDownload {
             val actual = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
             require(actual == expected) { "Catalog checksum mismatch" }
             coroutineContext.ensureActive()
-            LocalMetadataCatalog.install(context, Uri.fromFile(staged))
+            LocalMetadataCatalog.install(context, Uri.fromFile(staged), onIndex)
         } finally { staged.delete() }
     }
 }

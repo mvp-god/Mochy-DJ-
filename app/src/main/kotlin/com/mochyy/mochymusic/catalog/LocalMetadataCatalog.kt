@@ -58,7 +58,7 @@ internal object LocalMetadataCatalog {
         return if (first == 0x1f && second == 0x8b) GZIPInputStream(input) else input
     }
 
-    suspend fun install(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
+    suspend fun install(context: Context, uri: Uri, onProgress: (Int) -> Unit = {}): Int = withContext(Dispatchers.IO) {
         writes.withLock {
             val maxBytes = limitMiB(context) * MIB
             val target = file(context)
@@ -112,12 +112,14 @@ internal object LocalMetadataCatalog {
                                     db.setTransactionSuccessful()
                                 } finally { db.endTransaction() }
                                 require(stage.length() <= maxBytes && context.filesDir.usableSpace > RESERVE_BYTES) { "Catalog storage limit" }
+                                if (rows % 1000 == 0 || finished) onProgress(rows)
                                 if (finished) break
                             }
                         }
                     }
                     require(rows > 0) { "Empty catalog" }
                     db.execSQL("CREATE INDEX tracks_album ON tracks(album_key)")
+                    db.execSQL("CREATE INDEX tracks_artist ON tracks(artist_key,title_key)")
                     require(stage.length() <= maxBytes && context.filesDir.usableSpace > RESERVE_BYTES)
                 }
                 coroutineContext.ensureActive()
@@ -156,29 +158,37 @@ internal object LocalMetadataCatalog {
     }
 
     fun hint(context: Context, query: String): String? {
-        val tokens = SearchQuality.words(query)
+        val splits = CatalogHintPolicy.splits(query)
         val target = file(context)
-        if (tokens.size < 2 || !target.isFile) return null
-        // Bound both query work and candidate count; index by title + leading artist prefix.
+        if (splits.isEmpty() || !target.isFile) return null
         return try {
             SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                for (split in 1 until minOf(tokens.size, 7)) {
-                    for ((title, artist) in listOf(
-                        tokens.take(split) to tokens.drop(split),
-                        tokens.drop(split) to tokens.take(split)
-                    )) {
-                        val titleKey = title.joinToString(" ")
-                        val prefix = artist.first().take(3)
-                        if (prefix.length < 2) continue
-                        db.rawQuery("SELECT title,artist FROM tracks WHERE title_key = ? AND artist_key >= ? AND artist_key < ? LIMIT 40",
-                            arrayOf(titleKey, prefix, prefix + "\uFFFF")).use { cursor ->
-                            while (cursor.moveToNext()) {
-                                SearchQuality.canonicalHint(query, cursor.getString(0), listOf(cursor.getString(1)))?.let { return it }
-                            }
-                        }
+                val exact = mutableListOf<CatalogHintPolicy.Row>()
+                for (split in splits) {
+                    val prefix = split.artist.take(3)
+                    if (prefix.length < 2) continue
+                    db.rawQuery("SELECT DISTINCT title,artist FROM tracks WHERE title_key = ? AND artist_key >= ? AND artist_key < ? LIMIT 41",
+                        arrayOf(split.title, prefix, prefix + "\uFFFF")).use { cursor ->
+                        if (cursor.count > 40) return null // too ambiguous, leave native search alone
+                        while (cursor.moveToNext()) exact.add(CatalogHintPolicy.Row(cursor.getString(0), cursor.getString(1)))
                     }
                 }
-                null
+                CatalogHintPolicy.choose(query, exact)?.let { return it }
+                if (exact.isNotEmpty()) return null
+                // A title typo may be repaired only against a full artist credit and
+                // an indexed lookup. No scan of the entire catalog or old v1 files.
+                val indexed = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='index' AND name='tracks_artist'", null)
+                    .use { it.moveToFirst() }
+                if (!indexed) return null
+                val near = mutableListOf<CatalogHintPolicy.Row>()
+                for (split in splits.filter { it.title.count { c -> c == ' ' } >= 2 }) {
+                    db.rawQuery("SELECT DISTINCT title,artist FROM tracks WHERE artist_key = ? LIMIT 2001",
+                        arrayOf(split.artist)).use { cursor ->
+                        if (cursor.count > 2000) return null
+                        while (cursor.moveToNext()) near.add(CatalogHintPolicy.Row(cursor.getString(0), cursor.getString(1)))
+                    }
+                }
+                CatalogHintPolicy.choose(query, near)
             }
         } catch (_: Exception) { null }
     }
