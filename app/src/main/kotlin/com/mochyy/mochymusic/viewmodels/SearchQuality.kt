@@ -107,7 +107,8 @@ internal object SearchQuality {
         // Coverage first. A real credit outranks an artist name pasted into a video title.
         return (hits * 1000 / typed.size + (if (complete) 1000 else 0) +
             creditHits(query, artists) * 120 + (if (audio) 260 else 0) +
-            (if (album) 35 else 0) + (if (titleWords == words(query)) 75 else 0) +\n            (if (exactPair(query, title, artists)) 1700 else 0) -
+            (if (album) 35 else 0) + (if (titleWords == words(query)) 75 else 0) +
+            (if (exactPair(query, title, artists)) 1700 else 0) -
             (if (video) 200 else 0) - (if (alternate(title, query)) 400 else 0)).coerceAtLeast(1)
     }
 
