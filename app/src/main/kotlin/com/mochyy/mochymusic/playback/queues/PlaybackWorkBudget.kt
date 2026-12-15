@@ -16,20 +16,12 @@ internal object PlaybackWorkBudget {
         else -> Budget(8_000, 4, 2, true, true)
     }
 
-    private fun prefs(context: Context) = context.getSharedPreferences("mochi_energy", Context.MODE_PRIVATE)
-    fun extraSaver(context: Context): Boolean = prefs(context).getBoolean("extraSaver", false)
-    fun setExtraSaver(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("extraSaver",enabled).apply()
-    }
-    data class Status(val thermal: Int?, val systemSaver: Boolean, val extraSaver: Boolean, val budget: Budget)
-    fun status(context: Context): Status {
+    fun current(context: Context): Budget {
         val pm = context.getSystemService(PowerManager::class.java)
         val saver = pm?.isPowerSaveMode == true
-        val thermal = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus else null
-        val extra = extraSaver(context)
-        return Status(thermal,saver,extra,policy(thermal ?: 0,saver || extra))
+        val thermal = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
+        return policy(thermal, saver)
     }
-    fun current(context: Context): Budget = status(context).budget
 
     fun scanAllowed(playIntent: Boolean, ready: Boolean, budget: Budget): Boolean =
         playIntent && ready && budget.studioSearches > 0
