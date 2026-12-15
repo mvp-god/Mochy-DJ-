@@ -1384,6 +1384,16 @@ interface DatabaseDao {
     """)
     suspend fun localCatalogHints(prefix: String): List<Song>
 
+    // Search only already-present lyrics embedded in the user's own local files.
+    @Transaction
+    @Query("""
+        SELECT s.* FROM song s JOIN lyrics l ON l.id = s.id
+        WHERE s.isLocal = 1 AND l.provider = 'Embedded'
+        AND instr(lower(l.lyrics), :fragment) > 0
+        ORDER BY s.totalPlayTime DESC LIMIT 5
+    """)
+    suspend fun localEmbeddedLyricMatches(fragment: String): List<Song>
+
     @Transaction
     @Query("SELECT * FROM song WHERE title LIKE '%' || :query || '%' AND inLibrary IS NOT NULL LIMIT :previewSize")
     fun searchSongs(

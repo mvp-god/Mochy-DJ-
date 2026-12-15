@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StudioEditionTest {
+    @Test fun identityRejectsLiveAlbumEvenWhenTitleMatches() {
+        val source = com.mochyy.mochymusic.catalog.RecordingIdentity("Tema", listOf("A"), 200, album = "Studio")
+        assertFalse(StudioEditionResolver.equivalent(source, source.copy(album = "Live in Lima")))
+    }
+    @Test fun identitySupportsAccentsAndFeatureAnnotations() {
+        val source = com.mochyy.mochymusic.catalog.RecordingIdentity("Mía (feat. B)", listOf("José", "B"), 200)
+        assertTrue(StudioEditionResolver.equivalent(source, source.copy(title = "Mia", artists = listOf("Jose", "B"))))
+    }
     @Test fun officialVideoSuffixCanMatchAlbumTrack() {
         assertTrue(StudioEditionResolver.exact("Tema (Official Music Video)", listOf("José"), 205, "Tema", listOf("José"), 201))
     }

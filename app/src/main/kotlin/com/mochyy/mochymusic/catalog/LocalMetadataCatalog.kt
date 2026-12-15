@@ -12,6 +12,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
+import java.io.InputStream
+import java.io.PushbackInputStream
+import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 /** User-selected metadata only. No audio, provider IDs, personal history or executable packs. */
@@ -34,6 +37,15 @@ internal object LocalMetadataCatalog {
         }
     }
 
+    private fun decoded(stream: InputStream): InputStream {
+        val input = PushbackInputStream(stream, 2)
+        val first = input.read()
+        val second = input.read()
+        if (second >= 0) input.unread(second)
+        if (first >= 0) input.unread(first)
+        return if (first == 0x1f && second == 0x8b) GZIPInputStream(input) else input
+    }
+
     suspend fun install(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         writes.withLock {
             val target = file(context)
@@ -47,7 +59,7 @@ internal object LocalMetadataCatalog {
                     db.execSQL("CREATE TABLE tracks(title TEXT NOT NULL, artist TEXT NOT NULL, title_key TEXT NOT NULL, artist_key TEXT NOT NULL, UNIQUE(title_key,artist_key))")
                     db.compileStatement("INSERT OR IGNORE INTO tracks(title,artist,title_key,artist_key) VALUES(?,?,?,?)").use { insert ->
                         val stream = context.contentResolver.openInputStream(uri) ?: error("Cannot open catalog")
-                        BufferedReader(stream.reader(Charsets.UTF_8), 65536).use { reader ->
+                        BufferedReader(decoded(stream).reader(Charsets.UTF_8), 65536).use { reader ->
                             require(line(reader)?.removePrefix("\uFEFF") == "title\tartist") { "Invalid catalog header" }
                             while (true) {
                                 coroutineContext.ensureActive()

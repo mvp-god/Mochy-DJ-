@@ -41,3 +41,8 @@ Internal commits and CI tests are not public subversions. No new signed Release 
 - Do not mark a feature complete or a release stable until relevant checks actually pass. A passing unit suite does not establish device behavior or live catalog coverage; report skipped tests, CI failures and remaining device validation explicitly.
 - 2.3.6 consolidates all pending catalog, identity, search/lyrics, native radio and adaptive-learning objectives; do not publish intermediate numbered subversions. Retain the master roadmap starting at 2.4 FM Intelligence Pro.
 - This authorization is limited to routine project work; destructive or irreversible operations, secrets changes, new costs, external service agreements and material roadmap changes require separate review. No implication of continuous autonomous execution outside an active task or a configured CI workflow.
+
+### 2.3.6 integration checkpoint
+- Recording identity now validates actual studio-replacement candidates; highlighted exact search results deduplicate equivalent records only, retaining native search recall. No new online requests in playback.
+- Local lyric hint for one unambiguous match in already stored Embedded lyrics on local files; original free-text native query is still first. Not a global lyric service, and no remote lyric collection.
+- Gzip metadata imports accepted; 618 Android regression tests required. Full catalog distribution, richer fields, and recommendation learning remain pending.

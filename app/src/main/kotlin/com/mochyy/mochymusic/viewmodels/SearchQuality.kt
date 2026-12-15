@@ -1,6 +1,8 @@
 package com.mochyy.mochymusic.viewmodels
 
 import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.catalog.MusicIdentity
+import com.mochyy.mochymusic.catalog.RecordingIdentity
 import com.mochyy.mochymusic.playback.queues.StudioEditionPolicy
 import java.text.Normalizer
 import java.util.Locale
@@ -181,7 +183,18 @@ internal object CatalogSearchQuality {
     fun rank(query: String, songs: List<SongItem>): List<SongItem> =
         songs.distinctBy { it.id }.sortedByDescending { score(query, it) }
 
-    /** Exact matches outrank broader artist/title matches. No unrelated fillers in Music. */
+    // Collapse equivalent editions only in the highlighted shelf, not the native result list.
+    fun exactMatches(query: String, songs: List<SongItem>): List<SongItem> {
+        val found = mutableListOf<SongItem>()
+        fun identity(s: SongItem) = RecordingIdentity(s.title, s.artists.map { it.name }, s.duration, album = s.album?.name)
+        for (candidate in rank(query, songs).filter { strong(query, it) }) {
+            if (found.none { MusicIdentity.same(identity(it), identity(candidate)) }) found.add(candidate)
+            if (found.size == 8) break
+        }
+        return found
+    }
+
+    /** Exact matches outrank broader artist/title matches. Preserve native recall. */
     fun music(query: String, songs: List<SongItem>): List<SongItem> {
         val ranked = rank(query, songs).filter {
             SearchQuality.musicEligible(it.title, query, it.isVideoSong) && score(query, it) > 0

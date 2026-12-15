@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.catalog.MusicIdentity
+import com.mochyy.mochymusic.catalog.RecordingIdentity
 import com.mochyy.mochymusic.extensions.metadata
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.MediaMetadata
@@ -42,8 +44,10 @@ internal class StudioEditionResolver {
                     result.firstOrNull { s ->
                         s.id != seed.id && StudioEditionPolicy.verifiedAudio(s.musicVideoType, s.title) &&
                             s.album != null && s.explicit == seed.explicit &&
-                            exact(seed.title, seed.artists.map { it.name }, seed.duration,
-                                s.title, s.artists.map { it.name }, s.duration ?: -1) &&
+                            equivalent(
+                                RecordingIdentity(seed.title, seed.artists.map { it.name }, seed.duration, album = seed.album?.title),
+                                RecordingIdentity(s.title, s.artists.map { it.name }, s.duration, album = s.album?.name)
+                            ) &&
                             (seed.artists.mapNotNull { it.id }.isEmpty() || s.artists.mapNotNull { it.id }.isEmpty() ||
                                 seed.artists.mapNotNull { it.id }.toSet() == s.artists.mapNotNull { it.id }.toSet())
                     }?.toMediaItem()
@@ -101,6 +105,9 @@ internal class StudioEditionResolver {
         fun enabled(context: Context): Boolean = mode(context) != StudioEditionMode.NATIVE
         private fun normalized(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFC)
             .lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+        // Provider ATV evidence is still required by the caller. This only checks identity.
+        fun equivalent(source: RecordingIdentity, target: RecordingIdentity): Boolean =
+            MusicIdentity.same(source.copy(title = StudioEditionPolicy.cleanTitle(source.title)), target)
         fun exact(sourceTitle: String, sourceArtists: List<String>, sourceSeconds: Int,
                   targetTitle: String, targetArtists: List<String>, targetSeconds: Int): Boolean {
             val source = normalized(StudioEditionPolicy.cleanTitle(sourceTitle))

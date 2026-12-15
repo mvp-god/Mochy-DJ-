@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchQualityTest {
+    @Test fun exactShelfDedupDoesNotRemoveNativeResults() {
+        val first = com.mochyy.mochymusic.module.catalog.SongItem(
+            id = "a", title = "Mía", artists = listOf(com.mochyy.mochymusic.module.catalog.CatalogArtistRef("Eddie Santiago")),
+            duration = 240, thumbnail = "", musicVideoType = "MUSIC_VIDEO_TYPE_ATV"
+        )
+        val second = first.copy(id = "b")
+        assertEquals(1, CatalogSearchQuality.exactMatches("mia eddie santiago", listOf(first, second)).size)
+        assertEquals(2, CatalogSearchQuality.music("mia eddie santiago", listOf(first, second)).size)
+    }
     @Test fun officialCreditBeatsUploaderTitle() {
         val official = SearchQuality.score("one dance drake", "One Dance (con Kyla)", listOf("Drake"), true, false, true)
         val upload = SearchQuality.score("one dance drake", "One Dance-Drake", listOf("Chris Obando"), false, true)
