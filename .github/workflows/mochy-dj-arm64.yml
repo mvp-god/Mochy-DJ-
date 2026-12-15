@@ -1,7 +1,7 @@
-name: Mochi DJ 2.3.2 Studio Edition Intelligence Release ARM64
+name: Mochi DJ 2.3.3 Search and Resource Integrity Release ARM64
 on:
   push:
-    branches: [mochi-dj-2.3.2-studio-edition]
+    branches: [mochi-dj-2.3.3-search-resource-integrity]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   arm64:
-    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.3.2-studio-edition'
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.3.3-search-resource-integrity'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -74,6 +74,29 @@ jobs:
           assert total == 3000
           print("Verified 3000 FM expressions including 200 original")
           PY
+      - name: Verify restored resource definitions and Spanish format arguments
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, xml.etree.ElementTree as ET
+          from collections import defaultdict
+          base = pathlib.Path("app/src/main/res")
+          recovered = ET.parse(base/"values/mochi_resource_recovery.xml").getroot()
+          keys = {node.attrib["name"] for node in recovered.findall("string")}
+          assert len(keys) == 64, len(keys)
+          def collect(folder):
+              found = defaultdict(list)
+              for path in folder.glob("*.xml"):
+                  for node in ET.parse(path).getroot().findall("string"):
+                      if node.attrib.get("name") in keys:
+                          found[node.attrib["name"]].append("".join(node.itertext()))
+              return found
+          default, spanish = collect(base/"values"), collect(base/"values-es")
+          for key in sorted(keys):
+              assert len(default[key]) == len(spanish[key]) == 1, (key, len(default[key]), len(spanish[key]))
+              pattern = r"%\d+\$[a-zA-Z]"
+              assert sorted(re.findall(pattern, default[key][0])) == sorted(re.findall(pattern, spanish[key][0])), key
+          print("Verified 64 unique base and Spanish resource definitions with matching format arguments")
+          PY
       - name: Compile Kotlin and run ARM64 unit tests
         run: ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-configuration-cache --console=plain --stacktrace
       - name: Verify regression test results
@@ -85,13 +108,13 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 580 and failures == 0, (total, failures)
+          assert total >= 592 and failures == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "StudioEditionPolicyTest": 10, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 3, "StudioEditionPolicyTest": 10, "SearchQualityTest": 12, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
@@ -119,7 +142,12 @@ jobs:
           keytool -exportcert -storetype PKCS12 -keystore app/keystore/release.keystore -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > "$RUNNER_TEMP/mochy-dj-cert.der"
           sha256sum "$RUNNER_TEMP/mochy-dj-cert.der" | cut -d " " -f1 > "$RUNNER_TEMP/mochy-dj-cert.sha256"
           test "$(wc -c < "$RUNNER_TEMP/mochy-dj-cert.der")" -gt 100
-          ./gradlew :app:assembleArm64FossRelease --no-daemon --no-configuration-cache --console=plain --stacktrace
+          ./gradlew :app:assembleArm64FossRelease --no-daemon --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/mochi-release.log"
+          if grep -E '\[ExtraTranslation\]|without required default value' "$RUNNER_TEMP/mochi-release.log"; then
+            echo "::error::Release still reports missing default translation resources"
+            exit 1
+          fi
+          echo "Release log contains no ExtraTranslation or missing-default-value warnings"
       - name: Verify Release package, certificate and ARM64 APK
         shell: bash
         run: |
@@ -127,11 +155,11 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64.apk"
+          cp "$apk" "output/Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64.apk" | tee output/SIGNING-REPORT.txt
           expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
           actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' output/SIGNING-REPORT.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
           grep -Fxq 'Number of signers: 1' output/SIGNING-REPORT.txt
@@ -144,16 +172,16 @@ jobs:
             exit 1
           fi
           echo "Verified APK uses project certificate SHA-256: $actual"
-          "$aapt" dump badging "output/Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64.apk" > output/APK-INFO.txt
+          "$aapt" dump badging "output/Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64.apk" > output/APK-INFO.txt
           grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
-          grep -Fq "versionCode='20302'" output/APK-INFO.txt
-          grep -Fq "versionName='2.3.2'" output/APK-INFO.txt
+          grep -Fq "versionCode='20303'" output/APK-INFO.txt
+          grep -Fq "versionName='2.3.3'" output/APK-INFO.txt
           grep -Fq "application-label:'Mochi DJ'" output/APK-INFO.txt
           if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
-          unzip -t "output/Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64.apk"
+          unzip -t "output/Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               print("Verified ARM64-only native libraries:", abis)
@@ -164,13 +192,13 @@ jobs:
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochi-DJ-2.3.2-Studio-Edition-Intelligence-ARM64
+          name: Mochi-DJ-2.3.3-Search-Resource-Integrity-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochi-DJ-2.3.2-test-reports
+          name: Mochi-DJ-2.3.3-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/
