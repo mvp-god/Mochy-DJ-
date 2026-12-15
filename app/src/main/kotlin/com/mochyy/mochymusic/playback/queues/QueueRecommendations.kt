@@ -61,6 +61,8 @@ object QueueRecommendations {
             !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
             val learned = keep(LearnedRadioReserve.next(database, seed))
             if (learned.isNotEmpty()) return learned
+            val metadata = keep(CatalogRadioReserve.next(context, seed))
+            if (metadata.isNotEmpty()) return metadata
         }
         // Only opt-in and only after the configured queue stack had no result.
         if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&

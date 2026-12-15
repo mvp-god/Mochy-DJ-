@@ -157,6 +157,33 @@ internal object LocalMetadataCatalog {
         } catch (_: Exception) { null } // Includes old v1 indexes without album columns.
     }
 
+    // Last-resort discovery only: exact artist credit, indexed and bounded.
+    // Canonical data supplies names, never a playback ID or a studio assertion.
+    fun radioHints(context: Context, title: String, artist: String): List<CatalogHintPolicy.Row> {
+        val key = SearchQuality.words(artist).joinToString(" ")
+        val titleKey = SearchQuality.words(title).joinToString(" ")
+        val target = file(context)
+        if (key.length < 2 || !target.isFile) return emptyList()
+        return try {
+            SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val indexed = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='index' AND name='tracks_artist'", null)
+                    .use { it.moveToFirst() }
+                if (!indexed) return emptyList()
+                val result = mutableListOf<CatalogHintPolicy.Row>()
+                for ((op, bound) in listOf(">" to titleKey, "<" to titleKey)) {
+                    db.rawQuery("SELECT DISTINCT title,artist FROM tracks WHERE artist_key = ? AND title_key $op ? ORDER BY title_key LIMIT 24",
+                        arrayOf(key,bound)).use { cursor ->
+                        while (cursor.moveToNext()) result.add(CatalogHintPolicy.Row(cursor.getString(0),cursor.getString(1)))
+                    }
+                }
+                result.distinctBy { SearchQuality.words(it.title) }.filter {
+                    SearchQuality.words(it.title) != SearchQuality.words(title) &&
+                        !SearchQuality.alternate(it.title,title)
+                }.take(12)
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
     fun hint(context: Context, query: String): String? {
         val splits = CatalogHintPolicy.splits(query)
         val target = file(context)
