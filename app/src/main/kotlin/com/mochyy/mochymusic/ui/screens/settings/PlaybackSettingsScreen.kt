@@ -61,6 +61,7 @@ fun PlaybackSettingsScreen(navController: NavController) {
         SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
         SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
+        SettingsSection("Mochi DJ · Energía y temperatura", energyItems().matching(query))
         SettingsSection("Mochy DJ", listOf(
             linkItem(key = "Locutor FM y Radio", title = "Locutor FM y Radio",
                 icon = painterResource(R.drawable.queue_music),
@@ -255,3 +256,43 @@ private fun relatedItems(navController: NavController): List<SettingsItem> = lis
         onClick = { navController.navigate("audio_pass") },
     ),
 )
+
+
+@Composable
+private fun energyItems(): List<SettingsItem> {
+    val context = LocalContext.current
+    val policy = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget
+    var extra by remember { mutableStateOf(policy.extraSaver(context)) }
+    var status by remember { mutableStateOf(policy.status(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        extra = policy.extraSaver(context)
+        status = policy.status(context)
+    }
+    val thermal = when (status.thermal) {
+        null -> "No disponible"
+        0 -> "Normal"
+        1 -> "Leve"
+        2 -> "Moderada"
+        3 -> "Severa"
+        else -> "Crítica o superior"
+    }
+    val profile = when {
+        status.budget.studioSearches == 0 -> "Protección térmica"
+        status.budget.studioSearches == 2 -> "Ahorro"
+        else -> "Normal automático"
+    }
+    return listOf(
+        linkItem(key = "Estado energético", title = "Estado energético · actualizar",
+            value = "$profile · presión térmica: $thermal · ahorro Android: " + if (status.systemSaver) "Sí" else "No",
+            icon = rememberVectorPainter(Icons.Rounded.BatteryChargingFull),
+            onClick = { status = policy.status(context) }),
+        switchItem(key = "Ahorro adicional Mochi DJ", title = "Ahorro adicional de Mochi DJ",
+            description = "Reduce consultas y precarga opcionales. Desactivado usa el modo automático; Android conserva sus protecciones.",
+            icon = rememberVectorPainter(Icons.Rounded.BatteryChargingFull), checked = extra,
+            onCheckedChange = {
+                extra = it
+                policy.setExtraSaver(context,it)
+                status = policy.status(context)
+            })
+    )
+}

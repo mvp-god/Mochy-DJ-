@@ -94,7 +94,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
         val playing = enabled && (player?.isPlaying == true || ownedPause || continuingSpeech) && key != null
         val sessionPlaying = playing || (enabled && key != null && isTransition && player?.playWhenReady == true)
-        if (scheduler.newSession(now, sessionPlaying)) intelligence.resetGreeting()
+        if (scheduler.newSession(now, sessionPlaying)) {
+            intelligence.resetGreeting()
+            gate.reset()
+            gate.observe(key)
+        }
         val hourPending = hours.tick(now, System.currentTimeMillis(), sessionPlaying,
             enabled && prefs.getBoolean("time", false), DjVoice.hourInterval(app),
             prefs.getBoolean("clockAligned", true))
@@ -400,8 +404,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 speechInProgress = false
                 volume(1f)
                 clips.forEach { runCatching { DjVoice.removeTemporary(app,it) } }
-                if (started) scheduler.finished(plan,SystemClock.elapsedRealtime())
-                else scheduler.attempted(plan,SystemClock.elapsedRealtime())
+                // A canceled announcement from the old entry must not delay the new one.
+                if (generation == currentGeneration) {
+                    if (started) scheduler.finished(plan,SystemClock.elapsedRealtime())
+                    else scheduler.attempted(plan,SystemClock.elapsedRealtime())
+                }
                 if (pausedDeck === player) {
                     pausedDeck = null
                     if (FmAdaptivePolicy.canResume(true, currentKey == key && player.currentMediaItem?.mediaId == id,

@@ -434,6 +434,7 @@ class MusicService :
     @Volatile private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
     private var fmVolumePending = false
     private var radioDjJob: Job? = null
+    private val fmPlaybackEntry = com.mochyy.mochymusic.playback.dj.FmPlaybackEntry()
     private var studioScanJob: Job? = null
     private var studioScanAt = 0L
     private val studioResolver = com.mochyy.mochymusic.playback.queues.StudioEditionResolver()
@@ -1151,7 +1152,7 @@ class MusicService :
                     }
                     try {
                         val deck = player
-                        val entry = deck.currentMediaItem?.let { "${deck.currentMediaItemIndex}:${it.mediaId}" }
+                        val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         if (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f) reconcileFmVolume()
@@ -3810,6 +3811,7 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        fmPlaybackEntry.transition(mediaItem?.mediaId, reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
         clearStreamFailure()
         // a gapless change is already playing, only a song that has to load gets timed
         songLoadingSince = if (player.playbackState == Player.STATE_READY) 0L else android.os.SystemClock.elapsedRealtime()
@@ -3971,7 +3973,6 @@ class MusicService :
                 closeAudioEffectSession()
             }
         }
-        if (events.contains(EVENT_POSITION_DISCONTINUITY)) radioDj?.cancelForTransport()
         if (events.containsAny(EVENT_TIMELINE_CHANGED, EVENT_POSITION_DISCONTINUITY)) {
             currentMediaMetadata.value = player.currentMetadata
         }
@@ -5799,6 +5800,11 @@ class MusicService :
         newPosition: Player.PositionInfo,
         reason: Int
     ) {
+        // A timeline/index adjustment for the same recording is not a transport action.
+        if (com.mochyy.mochymusic.playback.dj.FmPlaybackEntry.shouldCancel(
+                oldPosition.mediaItem?.mediaId, newPosition.mediaItem?.mediaId,
+                reason == Player.DISCONTINUITY_REASON_SEEK,
+                reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) radioDj?.cancelForTransport()
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             crossmixDirector.onUserSeek()
             scheduleCrossfade()
