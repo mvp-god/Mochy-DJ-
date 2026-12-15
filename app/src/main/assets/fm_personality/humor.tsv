@@ -198,303 +198,303 @@ song	El comité de melodías aprobó una nueva canción por unanimidad. Damos pa
 song	El comité de melodías aprobó una nueva canción por unanimidad. Atención a:
 song	El comité de melodías aprobó una nueva canción por unanimidad. A continuación:
 song	El comité de melodías aprobó una nueva canción por unanimidad. Arranca:
-greeting	{greeting}. El despertador cumplió su parte. Y ahora vuelve la música.
-greeting	{greeting}. El despertador cumplió su parte. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. El despertador cumplió su parte. La selección recupera el micrófono.
-greeting	{greeting}. El despertador cumplió su parte. Seguimos, que el reloj no negocia.
-greeting	{greeting}. El despertador cumplió su parte. De vuelta a las canciones.
-greeting	{greeting}. Se abre la oficina imaginaria del ritmo. Y ahora vuelve la música.
-greeting	{greeting}. Se abre la oficina imaginaria del ritmo. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. Se abre la oficina imaginaria del ritmo. La selección recupera el micrófono.
-greeting	{greeting}. Se abre la oficina imaginaria del ritmo. Seguimos, que el reloj no negocia.
-greeting	{greeting}. Se abre la oficina imaginaria del ritmo. De vuelta a las canciones.
-greeting	{greeting}. La agenda ya perdió frente a la música. Y ahora vuelve la música.
-greeting	{greeting}. La agenda ya perdió frente a la música. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. La agenda ya perdió frente a la música. La selección recupera el micrófono.
-greeting	{greeting}. La agenda ya perdió frente a la música. Seguimos, que el reloj no negocia.
-greeting	{greeting}. La agenda ya perdió frente a la música. De vuelta a las canciones.
-greeting	{greeting}. El micrófono pasó lista y aquí estamos. Y ahora vuelve la música.
-greeting	{greeting}. El micrófono pasó lista y aquí estamos. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. El micrófono pasó lista y aquí estamos. La selección recupera el micrófono.
-greeting	{greeting}. El micrófono pasó lista y aquí estamos. Seguimos, que el reloj no negocia.
-greeting	{greeting}. El micrófono pasó lista y aquí estamos. De vuelta a las canciones.
-greeting	{greeting}. No hay examen, pero sí canciones. Y ahora vuelve la música.
-greeting	{greeting}. No hay examen, pero sí canciones. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. No hay examen, pero sí canciones. La selección recupera el micrófono.
-greeting	{greeting}. No hay examen, pero sí canciones. Seguimos, que el reloj no negocia.
-greeting	{greeting}. No hay examen, pero sí canciones. De vuelta a las canciones.
-greeting	{greeting}. El silencio pidió licencia. Y ahora vuelve la música.
-greeting	{greeting}. El silencio pidió licencia. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. El silencio pidió licencia. La selección recupera el micrófono.
-greeting	{greeting}. El silencio pidió licencia. Seguimos, que el reloj no negocia.
-greeting	{greeting}. El silencio pidió licencia. De vuelta a las canciones.
-greeting	{greeting}. Los auriculares quedaron a cargo. Y ahora vuelve la música.
-greeting	{greeting}. Los auriculares quedaron a cargo. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. Los auriculares quedaron a cargo. La selección recupera el micrófono.
-greeting	{greeting}. Los auriculares quedaron a cargo. Seguimos, que el reloj no negocia.
-greeting	{greeting}. Los auriculares quedaron a cargo. De vuelta a las canciones.
-greeting	{greeting}. La junta de melodías ya comenzó. Y ahora vuelve la música.
-greeting	{greeting}. La junta de melodías ya comenzó. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. La junta de melodías ya comenzó. La selección recupera el micrófono.
-greeting	{greeting}. La junta de melodías ya comenzó. Seguimos, que el reloj no negocia.
-greeting	{greeting}. La junta de melodías ya comenzó. De vuelta a las canciones.
-greeting	{greeting}. El sofá no ganó esta vez. Y ahora vuelve la música.
-greeting	{greeting}. El sofá no ganó esta vez. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. El sofá no ganó esta vez. La selección recupera el micrófono.
-greeting	{greeting}. El sofá no ganó esta vez. Seguimos, que el reloj no negocia.
-greeting	{greeting}. El sofá no ganó esta vez. De vuelta a las canciones.
-greeting	{greeting}. Bienvenidos al departamento musical. Y ahora vuelve la música.
-greeting	{greeting}. Bienvenidos al departamento musical. Fin del informe, sin preguntas de examen.
-greeting	{greeting}. Bienvenidos al departamento musical. La selección recupera el micrófono.
-greeting	{greeting}. Bienvenidos al departamento musical. Seguimos, que el reloj no negocia.
-greeting	{greeting}. Bienvenidos al departamento musical. De vuelta a las canciones.
-hour	El reloj no tiene sindicato de retrasos. {clock} Y ahora vuelve la música.
-hour	El reloj no tiene sindicato de retrasos. {clock} Fin del informe, sin preguntas de examen.
-hour	El reloj no tiene sindicato de retrasos. {clock} La selección recupera el micrófono.
-hour	El reloj no tiene sindicato de retrasos. {clock} Seguimos, que el reloj no negocia.
-hour	El reloj no tiene sindicato de retrasos. {clock} De vuelta a las canciones.
-hour	El calendario se negó a improvisar. {clock} Y ahora vuelve la música.
-hour	El calendario se negó a improvisar. {clock} Fin del informe, sin preguntas de examen.
-hour	El calendario se negó a improvisar. {clock} La selección recupera el micrófono.
-hour	El calendario se negó a improvisar. {clock} Seguimos, que el reloj no negocia.
-hour	El calendario se negó a improvisar. {clock} De vuelta a las canciones.
-hour	El reloj cumple mejor que mi agenda. {clock} Y ahora vuelve la música.
-hour	El reloj cumple mejor que mi agenda. {clock} Fin del informe, sin preguntas de examen.
-hour	El reloj cumple mejor que mi agenda. {clock} La selección recupera el micrófono.
-hour	El reloj cumple mejor que mi agenda. {clock} Seguimos, que el reloj no negocia.
-hour	El reloj cumple mejor que mi agenda. {clock} De vuelta a las canciones.
-hour	Pausa horaria sin una reunión interminable. {clock} Y ahora vuelve la música.
-hour	Pausa horaria sin una reunión interminable. {clock} Fin del informe, sin preguntas de examen.
-hour	Pausa horaria sin una reunión interminable. {clock} La selección recupera el micrófono.
-hour	Pausa horaria sin una reunión interminable. {clock} Seguimos, que el reloj no negocia.
-hour	Pausa horaria sin una reunión interminable. {clock} De vuelta a las canciones.
-hour	La hora llegó sin solicitar turno. {clock} Y ahora vuelve la música.
-hour	La hora llegó sin solicitar turno. {clock} Fin del informe, sin preguntas de examen.
-hour	La hora llegó sin solicitar turno. {clock} La selección recupera el micrófono.
-hour	La hora llegó sin solicitar turno. {clock} Seguimos, que el reloj no negocia.
-hour	La hora llegó sin solicitar turno. {clock} De vuelta a las canciones.
-hour	El reloj hizo su trabajo. {clock} Y ahora vuelve la música.
-hour	El reloj hizo su trabajo. {clock} Fin del informe, sin preguntas de examen.
-hour	El reloj hizo su trabajo. {clock} La selección recupera el micrófono.
-hour	El reloj hizo su trabajo. {clock} Seguimos, que el reloj no negocia.
-hour	El reloj hizo su trabajo. {clock} De vuelta a las canciones.
-hour	El tiempo no necesita actualizar la aplicación. {clock} Y ahora vuelve la música.
-hour	El tiempo no necesita actualizar la aplicación. {clock} Fin del informe, sin preguntas de examen.
-hour	El tiempo no necesita actualizar la aplicación. {clock} La selección recupera el micrófono.
-hour	El tiempo no necesita actualizar la aplicación. {clock} Seguimos, que el reloj no negocia.
-hour	El tiempo no necesita actualizar la aplicación. {clock} De vuelta a las canciones.
-hour	El minuto acaba de fichar entrada. {clock} Y ahora vuelve la música.
-hour	El minuto acaba de fichar entrada. {clock} Fin del informe, sin preguntas de examen.
-hour	El minuto acaba de fichar entrada. {clock} La selección recupera el micrófono.
-hour	El minuto acaba de fichar entrada. {clock} Seguimos, que el reloj no negocia.
-hour	El minuto acaba de fichar entrada. {clock} De vuelta a las canciones.
-hour	Informe del reloj, sin PowerPoint. {clock} Y ahora vuelve la música.
-hour	Informe del reloj, sin PowerPoint. {clock} Fin del informe, sin preguntas de examen.
-hour	Informe del reloj, sin PowerPoint. {clock} La selección recupera el micrófono.
-hour	Informe del reloj, sin PowerPoint. {clock} Seguimos, que el reloj no negocia.
-hour	Informe del reloj, sin PowerPoint. {clock} De vuelta a las canciones.
-hour	El cronómetro no aceptó excusas. {clock} Y ahora vuelve la música.
-hour	El cronómetro no aceptó excusas. {clock} Fin del informe, sin preguntas de examen.
-hour	El cronómetro no aceptó excusas. {clock} La selección recupera el micrófono.
-hour	El cronómetro no aceptó excusas. {clock} Seguimos, que el reloj no negocia.
-hour	El cronómetro no aceptó excusas. {clock} De vuelta a las canciones.
-weather	Mirar por la ventana no cuenta como investigación científica. {data} Y ahora vuelve la música.
-weather	Mirar por la ventana no cuenta como investigación científica. {data} Fin del informe, sin preguntas de examen.
-weather	Mirar por la ventana no cuenta como investigación científica. {data} La selección recupera el micrófono.
-weather	Mirar por la ventana no cuenta como investigación científica. {data} Seguimos, que el reloj no negocia.
-weather	Mirar por la ventana no cuenta como investigación científica. {data} De vuelta a las canciones.
-weather	El termómetro tiene la palabra, sin conferencia de prensa. {data} Y ahora vuelve la música.
-weather	El termómetro tiene la palabra, sin conferencia de prensa. {data} Fin del informe, sin preguntas de examen.
-weather	El termómetro tiene la palabra, sin conferencia de prensa. {data} La selección recupera el micrófono.
-weather	El termómetro tiene la palabra, sin conferencia de prensa. {data} Seguimos, que el reloj no negocia.
-weather	El termómetro tiene la palabra, sin conferencia de prensa. {data} De vuelta a las canciones.
-weather	El cielo no envió un correo, pero tenemos el reporte. {data} Y ahora vuelve la música.
-weather	El cielo no envió un correo, pero tenemos el reporte. {data} Fin del informe, sin preguntas de examen.
-weather	El cielo no envió un correo, pero tenemos el reporte. {data} La selección recupera el micrófono.
-weather	El cielo no envió un correo, pero tenemos el reporte. {data} Seguimos, que el reloj no negocia.
-weather	El cielo no envió un correo, pero tenemos el reporte. {data} De vuelta a las canciones.
-weather	Pronóstico breve, sin adivinar mirando una nube. {data} Y ahora vuelve la música.
-weather	Pronóstico breve, sin adivinar mirando una nube. {data} Fin del informe, sin preguntas de examen.
-weather	Pronóstico breve, sin adivinar mirando una nube. {data} La selección recupera el micrófono.
-weather	Pronóstico breve, sin adivinar mirando una nube. {data} Seguimos, que el reloj no negocia.
-weather	Pronóstico breve, sin adivinar mirando una nube. {data} De vuelta a las canciones.
-weather	El paraguas quiere saber si le toca trabajar. {data} Y ahora vuelve la música.
-weather	El paraguas quiere saber si le toca trabajar. {data} Fin del informe, sin preguntas de examen.
-weather	El paraguas quiere saber si le toca trabajar. {data} La selección recupera el micrófono.
-weather	El paraguas quiere saber si le toca trabajar. {data} Seguimos, que el reloj no negocia.
-weather	El paraguas quiere saber si le toca trabajar. {data} De vuelta a las canciones.
-weather	El clima no lee el calendario, así que vamos con el reporte. {data} Y ahora vuelve la música.
-weather	El clima no lee el calendario, así que vamos con el reporte. {data} Fin del informe, sin preguntas de examen.
-weather	El clima no lee el calendario, así que vamos con el reporte. {data} La selección recupera el micrófono.
-weather	El clima no lee el calendario, así que vamos con el reporte. {data} Seguimos, que el reloj no negocia.
-weather	El clima no lee el calendario, así que vamos con el reporte. {data} De vuelta a las canciones.
-weather	Actualización meteorológica, sin bola de cristal. {data} Y ahora vuelve la música.
-weather	Actualización meteorológica, sin bola de cristal. {data} Fin del informe, sin preguntas de examen.
-weather	Actualización meteorológica, sin bola de cristal. {data} La selección recupera el micrófono.
-weather	Actualización meteorológica, sin bola de cristal. {data} Seguimos, que el reloj no negocia.
-weather	Actualización meteorológica, sin bola de cristal. {data} De vuelta a las canciones.
-weather	El termómetro trabaja sin pedir vacaciones. {data} Y ahora vuelve la música.
-weather	El termómetro trabaja sin pedir vacaciones. {data} Fin del informe, sin preguntas de examen.
-weather	El termómetro trabaja sin pedir vacaciones. {data} La selección recupera el micrófono.
-weather	El termómetro trabaja sin pedir vacaciones. {data} Seguimos, que el reloj no negocia.
-weather	El termómetro trabaja sin pedir vacaciones. {data} De vuelta a las canciones.
-weather	La ventana ofrece opiniones; el reporte aporta datos. {data} Y ahora vuelve la música.
-weather	La ventana ofrece opiniones; el reporte aporta datos. {data} Fin del informe, sin preguntas de examen.
-weather	La ventana ofrece opiniones; el reporte aporta datos. {data} La selección recupera el micrófono.
-weather	La ventana ofrece opiniones; el reporte aporta datos. {data} Seguimos, que el reloj no negocia.
-weather	La ventana ofrece opiniones; el reporte aporta datos. {data} De vuelta a las canciones.
-weather	El departamento imaginario de nubes presenta su informe. {data} Y ahora vuelve la música.
-weather	El departamento imaginario de nubes presenta su informe. {data} Fin del informe, sin preguntas de examen.
-weather	El departamento imaginario de nubes presenta su informe. {data} La selección recupera el micrófono.
-weather	El departamento imaginario de nubes presenta su informe. {data} Seguimos, que el reloj no negocia.
-weather	El departamento imaginario de nubes presenta su informe. {data} De vuelta a las canciones.
-news	Un boletín breve, sin una reunión de tres horas. {data} Volvemos a la música.
-news	Un boletín breve, sin una reunión de tres horas. {data} Continuamos la programación.
-news	Un boletín breve, sin una reunión de tres horas. {data} Seguimos con la selección.
-news	Un boletín breve, sin una reunión de tres horas. {data} Gracias por escuchar.
-news	Un boletín breve, sin una reunión de tres horas. {data} Retomamos nuestro espacio musical.
-news	Pausa informativa: aquí sí citamos la fuente. {data} Volvemos a la música.
-news	Pausa informativa: aquí sí citamos la fuente. {data} Continuamos la programación.
-news	Pausa informativa: aquí sí citamos la fuente. {data} Seguimos con la selección.
-news	Pausa informativa: aquí sí citamos la fuente. {data} Gracias por escuchar.
-news	Pausa informativa: aquí sí citamos la fuente. {data} Retomamos nuestro espacio musical.
-news	El micrófono cede unos segundos a la actualidad. {data} Volvemos a la música.
-news	El micrófono cede unos segundos a la actualidad. {data} Continuamos la programación.
-news	El micrófono cede unos segundos a la actualidad. {data} Seguimos con la selección.
-news	El micrófono cede unos segundos a la actualidad. {data} Gracias por escuchar.
-news	El micrófono cede unos segundos a la actualidad. {data} Retomamos nuestro espacio musical.
-news	Noticias breves, no un documental de sobremesa. {data} Volvemos a la música.
-news	Noticias breves, no un documental de sobremesa. {data} Continuamos la programación.
-news	Noticias breves, no un documental de sobremesa. {data} Seguimos con la selección.
-news	Noticias breves, no un documental de sobremesa. {data} Gracias por escuchar.
-news	Noticias breves, no un documental de sobremesa. {data} Retomamos nuestro espacio musical.
-news	Un titular y su fuente, sin inventar argumentos. {data} Volvemos a la música.
-news	Un titular y su fuente, sin inventar argumentos. {data} Continuamos la programación.
-news	Un titular y su fuente, sin inventar argumentos. {data} Seguimos con la selección.
-news	Un titular y su fuente, sin inventar argumentos. {data} Gracias por escuchar.
-news	Un titular y su fuente, sin inventar argumentos. {data} Retomamos nuestro espacio musical.
-news	La agenda nos concede espacio para informar. {data} Volvemos a la música.
-news	La agenda nos concede espacio para informar. {data} Continuamos la programación.
-news	La agenda nos concede espacio para informar. {data} Seguimos con la selección.
-news	La agenda nos concede espacio para informar. {data} Gracias por escuchar.
-news	La agenda nos concede espacio para informar. {data} Retomamos nuestro espacio musical.
-news	La actualidad toma la palabra por un momento. {data} Volvemos a la música.
-news	La actualidad toma la palabra por un momento. {data} Continuamos la programación.
-news	La actualidad toma la palabra por un momento. {data} Seguimos con la selección.
-news	La actualidad toma la palabra por un momento. {data} Gracias por escuchar.
-news	La actualidad toma la palabra por un momento. {data} Retomamos nuestro espacio musical.
-news	Un reporte breve y directo. {data} Volvemos a la música.
-news	Un reporte breve y directo. {data} Continuamos la programación.
-news	Un reporte breve y directo. {data} Seguimos con la selección.
-news	Un reporte breve y directo. {data} Gracias por escuchar.
-news	Un reporte breve y directo. {data} Retomamos nuestro espacio musical.
-news	Un momento para informarnos con claridad. {data} Volvemos a la música.
-news	Un momento para informarnos con claridad. {data} Continuamos la programación.
-news	Un momento para informarnos con claridad. {data} Seguimos con la selección.
-news	Un momento para informarnos con claridad. {data} Gracias por escuchar.
-news	Un momento para informarnos con claridad. {data} Retomamos nuestro espacio musical.
-news	Hacemos espacio para el titular. {data} Volvemos a la música.
-news	Hacemos espacio para el titular. {data} Continuamos la programación.
-news	Hacemos espacio para el titular. {data} Seguimos con la selección.
-news	Hacemos espacio para el titular. {data} Gracias por escuchar.
-news	Hacemos espacio para el titular. {data} Retomamos nuestro espacio musical.
-context	Un detalle musical que no vendrá en el examen. {data} Y ahora vuelve la música.
-context	Un detalle musical que no vendrá en el examen. {data} Fin del informe, sin preguntas de examen.
-context	Un detalle musical que no vendrá en el examen. {data} La selección recupera el micrófono.
-context	Un detalle musical que no vendrá en el examen. {data} Seguimos, que el reloj no negocia.
-context	Un detalle musical que no vendrá en el examen. {data} De vuelta a las canciones.
-context	La ficha musical tiene datos, no rumores de pasillo. {data} Y ahora vuelve la música.
-context	La ficha musical tiene datos, no rumores de pasillo. {data} Fin del informe, sin preguntas de examen.
-context	La ficha musical tiene datos, no rumores de pasillo. {data} La selección recupera el micrófono.
-context	La ficha musical tiene datos, no rumores de pasillo. {data} Seguimos, que el reloj no negocia.
-context	La ficha musical tiene datos, no rumores de pasillo. {data} De vuelta a las canciones.
-context	Un apunte para presumir conocimientos sin inventarlos. {data} Y ahora vuelve la música.
-context	Un apunte para presumir conocimientos sin inventarlos. {data} Fin del informe, sin preguntas de examen.
-context	Un apunte para presumir conocimientos sin inventarlos. {data} La selección recupera el micrófono.
-context	Un apunte para presumir conocimientos sin inventarlos. {data} Seguimos, que el reloj no negocia.
-context	Un apunte para presumir conocimientos sin inventarlos. {data} De vuelta a las canciones.
-context	El catálogo hizo la tarea por nosotros. {data} Y ahora vuelve la música.
-context	El catálogo hizo la tarea por nosotros. {data} Fin del informe, sin preguntas de examen.
-context	El catálogo hizo la tarea por nosotros. {data} La selección recupera el micrófono.
-context	El catálogo hizo la tarea por nosotros. {data} Seguimos, que el reloj no negocia.
-context	El catálogo hizo la tarea por nosotros. {data} De vuelta a las canciones.
-context	Una curiosidad de esta producción, sin diapositivas. {data} Y ahora vuelve la música.
-context	Una curiosidad de esta producción, sin diapositivas. {data} Fin del informe, sin preguntas de examen.
-context	Una curiosidad de esta producción, sin diapositivas. {data} La selección recupera el micrófono.
-context	Una curiosidad de esta producción, sin diapositivas. {data} Seguimos, que el reloj no negocia.
-context	Una curiosidad de esta producción, sin diapositivas. {data} De vuelta a las canciones.
-context	La música tiene ficha técnica, aunque no use corbata. {data} Y ahora vuelve la música.
-context	La música tiene ficha técnica, aunque no use corbata. {data} Fin del informe, sin preguntas de examen.
-context	La música tiene ficha técnica, aunque no use corbata. {data} La selección recupera el micrófono.
-context	La música tiene ficha técnica, aunque no use corbata. {data} Seguimos, que el reloj no negocia.
-context	La música tiene ficha técnica, aunque no use corbata. {data} De vuelta a las canciones.
-context	Un detalle que merece atención sin reunión de comité. {data} Y ahora vuelve la música.
-context	Un detalle que merece atención sin reunión de comité. {data} Fin del informe, sin preguntas de examen.
-context	Un detalle que merece atención sin reunión de comité. {data} La selección recupera el micrófono.
-context	Un detalle que merece atención sin reunión de comité. {data} Seguimos, que el reloj no negocia.
-context	Un detalle que merece atención sin reunión de comité. {data} De vuelta a las canciones.
-context	Abrimos el expediente musical, sin dramatizar. {data} Y ahora vuelve la música.
-context	Abrimos el expediente musical, sin dramatizar. {data} Fin del informe, sin preguntas de examen.
-context	Abrimos el expediente musical, sin dramatizar. {data} La selección recupera el micrófono.
-context	Abrimos el expediente musical, sin dramatizar. {data} Seguimos, que el reloj no negocia.
-context	Abrimos el expediente musical, sin dramatizar. {data} De vuelta a las canciones.
-context	El catálogo pidió unos segundos de micrófono. {data} Y ahora vuelve la música.
-context	El catálogo pidió unos segundos de micrófono. {data} Fin del informe, sin preguntas de examen.
-context	El catálogo pidió unos segundos de micrófono. {data} La selección recupera el micrófono.
-context	El catálogo pidió unos segundos de micrófono. {data} Seguimos, que el reloj no negocia.
-context	El catálogo pidió unos segundos de micrófono. {data} De vuelta a las canciones.
-context	Una nota musical con información, no con teorías extrañas. {data} Y ahora vuelve la música.
-context	Una nota musical con información, no con teorías extrañas. {data} Fin del informe, sin preguntas de examen.
-context	Una nota musical con información, no con teorías extrañas. {data} La selección recupera el micrófono.
-context	Una nota musical con información, no con teorías extrañas. {data} Seguimos, que el reloj no negocia.
-context	Una nota musical con información, no con teorías extrañas. {data} De vuelta a las canciones.
-fact	Un aviso breve, sin reunión de tres horas. El tempo indica la velocidad del pulso musical.
-fact	Atención al dato, que no habrá examen. El timbre permite distinguir instrumentos que tocan la misma nota.
-fact	Pausa informativa con presupuesto de tiempo limitado. La dinámica describe los cambios de intensidad de una interpretación.
-fact	El departamento imaginario de información vuelve al aire. Una versión instrumental puede conservar la melodía sin la voz principal.
+greeting	{greeting}. La agenda ya perdió frente a la música.
+greeting	{greeting}. El micrófono pasó lista y aquí estamos.
+greeting	{greeting}. El silencio pidió licencia.
+greeting	{greeting}. Los auriculares quedaron a cargo.
+greeting	{greeting}. La junta de melodías ya comenzó.
+greeting	{greeting}. El sofá no ganó esta vez.
+greeting	{greeting}. Bienvenidos al departamento musical.
+greeting	{greeting}. Abrimos nuestra selección.
+greeting	{greeting}. Arranca esta sesión musical.
+greeting	{greeting}. Hay música preparada para este momento.
+greeting	{greeting}. Iniciamos con una nueva canción.
+greeting	{greeting}. El micrófono da paso a las melodías.
+greeting	{greeting}. Comienza otra jornada musical.
+greeting	{greeting}. Disfrutemos de lo que viene.
+greeting	{greeting}. Ya está listo el repertorio.
+greeting	{greeting}. Abrimos el espacio de canciones.
+greeting	{greeting}. Hoy nos acompaña la música.
+greeting	{greeting}. Empezamos por una nueva interpretación.
+greeting	{greeting}. Gracias por sintonizar.
+greeting	{greeting}. Damos inicio a este recorrido sonoro.
+greeting	{greeting}. Hay mucho por escuchar.
+greeting	{greeting}. Nos ponemos en marcha con el primer tema.
+greeting	{greeting}. Vamos a compartir algunas canciones.
+greeting	{greeting}. Abre la sesión una nueva melodía.
+greeting	{greeting}. Bienvenidos a este espacio musical.
+greeting	{greeting}. Arrancamos sin más demora.
+greeting	{greeting}. Que la primera melodía marque el comienzo.
+greeting	{greeting}. Damos paso a las primeras notas.
+greeting	{greeting}. Tenemos una selección por delante.
+greeting	{greeting}. Dejamos que la música abra el camino.
+greeting	{greeting}. En el aire, nuestra selección de hoy.
+greeting	{greeting}. Un saludo antes de comenzar.
+greeting	{greeting}. El turno es de la música.
+greeting	{greeting}. Nos espera un recorrido por el repertorio.
+greeting	{greeting}. Vamos directo a las canciones.
+greeting	{greeting}. Iniciamos el espacio de música.
+greeting	{greeting}. Hoy hay repertorio para disfrutar.
+greeting	{greeting}. El día tiene su propio sonido.
+greeting	{greeting}. Aquí comienza un nuevo momento musical.
+greeting	{greeting}. Abrimos con el tema elegido.
+greeting	{greeting}. Empieza una nueva selección.
+greeting	{greeting}. Ya podemos escuchar la primera pieza.
+greeting	{greeting}. Una canción para comenzar.
+greeting	{greeting}. De entrada, un poco de música.
+greeting	{greeting}. Que comience el recorrido musical.
+greeting	{greeting}. Listo el comienzo de la sesión.
+greeting	{greeting}. Retomamos nuestro espacio de escucha.
+greeting	{greeting}. ¡Qué buen momento para empezar!
+greeting	{greeting}. Ay, qué gusto volver al ritmo.
+greeting	{greeting}. Oye, seguimos con música.
+hour	El calendario se negó a improvisar. {clock}
+hour	El reloj cumple mejor que mi agenda. {clock}
+hour	Pausa horaria sin una reunión interminable. {clock}
+hour	La hora llegó sin solicitar turno. {clock}
+hour	El reloj hizo su trabajo. {clock}
+hour	El tiempo no necesita actualizar la aplicación. {clock}
+hour	El minuto acaba de fichar entrada. {clock}
+hour	Informe del reloj, sin PowerPoint. {clock}
+hour	Un dato del momento. {clock}
+hour	Actualizamos la hora. {clock}
+hour	Breve referencia horaria. {clock}
+hour	El reloj nos indica lo siguiente. {clock}
+hour	Hacemos una pausa para la hora. {clock}
+hour	Antes de seguir, la hora actual. {clock}
+hour	Un vistazo al reloj. {clock}
+hour	Marcamos la hora en nuestra programación. {clock}
+hour	Información horaria al momento. {clock}
+hour	Ponemos el reloj al día. {clock}
+hour	Entre canciones, compartimos la hora. {clock}
+hour	Una actualización de la hora. {clock}
+hour	Consultamos el reloj. {clock}
+hour	Aquí tienes la hora actual. {clock}
+hour	Un pequeño recordatorio horario. {clock}
+hour	Tenemos la hora de este momento. {clock}
+hour	La hora que marca el dispositivo. {clock}
+hour	El reloj sigue su curso. {clock}
+hour	Antes de continuar, una referencia de tiempo. {clock}
+hour	Un instante para actualizar la hora. {clock}
+hour	Desde la cabina, la hora. {clock}
+hour	No perdamos de vista el reloj. {clock}
+hour	Un aviso breve de tiempo. {clock}
+hour	Hacemos una actualización horaria. {clock}
+hour	La música sigue y el reloj también. {clock}
+hour	Una nota para situarnos en el tiempo. {clock}
+hour	Tomamos un momento para la hora. {clock}
+hour	Vamos con el dato horario. {clock}
+hour	Punto de referencia en la sesión. {clock}
+hour	El reloj señala la hora actual. {clock}
+hour	Entre melodías, el dato del reloj. {clock}
+hour	Informamos la hora local. {clock}
+hour	Una breve señal horaria. {clock}
+hour	La hora, antes de otra canción. {clock}
+hour	Revisamos la hora. {clock}
+hour	Una referencia para continuar. {clock}
+hour	La programación tiene también su reloj. {clock}
+hour	Un momento para situarnos. {clock}
+hour	Pasamos al aviso de la hora. {clock}
+hour	El reloj de la sesión marca lo siguiente. {clock}
+hour	Uy, cómo avanza el reloj. {clock}
+hour	Oye, tenemos la hora. {clock}
+weather	Mirar por la ventana no cuenta como investigación científica. {data}
+weather	El termómetro tiene la palabra, sin conferencia de prensa. {data}
+weather	El cielo no envió un correo, pero tenemos el reporte. {data}
+weather	Pronóstico breve, sin adivinar mirando una nube. {data}
+weather	El paraguas quiere saber si le toca trabajar. {data}
+weather	El clima no lee el calendario, así que vamos con el reporte. {data}
+weather	Actualización meteorológica, sin bola de cristal. {data}
+weather	El termómetro trabaja sin pedir vacaciones. {data}
+weather	La ventana ofrece opiniones; el reporte aporta datos. {data}
+weather	Así está el tiempo. {data}
+weather	Un vistazo a las condiciones actuales. {data}
+weather	Compartimos el reporte del tiempo. {data}
+weather	Una breve actualización meteorológica. {data}
+weather	Estas son las condiciones reportadas. {data}
+weather	Consulta de las condiciones exteriores. {data}
+weather	Vamos con la información meteorológica. {data}
+weather	El reporte local indica lo siguiente. {data}
+weather	Una nota sobre el ambiente exterior. {data}
+weather	Conozcamos el estado del tiempo. {data}
+weather	Entre canciones, el reporte meteorológico. {data}
+weather	La actualización del clima es esta. {data}
+weather	Un dato para tener en cuenta al salir. {data}
+weather	Pasamos a las condiciones del tiempo. {data}
+weather	La información disponible sobre el tiempo. {data}
+weather	Un momento para el reporte local. {data}
+weather	Así figura el tiempo en el reporte. {data}
+weather	Tenemos una actualización de condiciones. {data}
+weather	Breve información del ambiente. {data}
+weather	Una referencia meteorológica del momento. {data}
+weather	Revisamos el estado del tiempo. {data}
+weather	Con los datos disponibles, este es el reporte. {data}
+weather	El parte meteorológico señala lo siguiente. {data}
+weather	Información sobre las condiciones actuales. {data}
+weather	Una pausa para consultar el clima. {data}
+weather	Desde nuestra programación, el reporte del tiempo. {data}
+weather	Este es el dato meteorológico disponible. {data}
+weather	Un pequeño espacio para el clima. {data}
+weather	El tiempo, en pocas palabras. {data}
+weather	Tomamos nota del reporte exterior. {data}
+weather	Tenemos datos del estado del tiempo. {data}
+weather	Las condiciones de hoy, según el reporte. {data}
+weather	Consultamos la información meteorológica disponible. {data}
+weather	El ambiente exterior, según los datos. {data}
+weather	Una breve nota del tiempo local. {data}
+weather	Le damos paso al reporte del clima. {data}
+weather	Aquí va el parte del tiempo. {data}
+weather	Conozcamos las condiciones registradas. {data}
+weather	Un momento de información meteorológica. {data}
+weather	Compartimos las condiciones disponibles. {data}
+weather	Uy, vamos a mirar el clima. {data}
+news	Un titular de actualidad. {data}
+news	Compartimos esta información. {data}
+news	Pasamos al boletín informativo. {data}
+news	Una noticia antes de continuar. {data}
+news	La información disponible es la siguiente. {data}
+news	Hacemos espacio para la actualidad. {data}
+news	En nuestro espacio informativo. {data}
+news	Un breve reporte de noticias. {data}
+news	Conozcamos este titular. {data}
+news	Una actualización informativa. {data}
+news	Le damos paso a la noticia. {data}
+news	La actualidad también tiene su espacio. {data}
+news	Un momento para la información. {data}
+news	Este es uno de los titulares disponibles. {data}
+news	Compartimos una nota informativa. {data}
+news	Entre canciones, una noticia. {data}
+news	Pasamos a la información de actualidad. {data}
+news	Un vistazo al panorama informativo. {data}
+news	Presentamos este reporte. {data}
+news	Esta es la nota del boletín. {data}
+news	Abrimos un breve espacio de noticias. {data}
+news	La siguiente información forma parte de nuestro boletín. {data}
+news	Una pausa informativa. {data}
+news	El titular que compartimos es este. {data}
+news	Con la fuente correspondiente, la noticia. {data}
+news	Tenemos el siguiente reporte informativo. {data}
+news	Vamos con la noticia disponible. {data}
+news	Información entre melodías. {data}
+news	Un breve momento de actualidad. {data}
+news	Presentamos un titular y su fuente. {data}
+news	Esta es la información seleccionada. {data}
+news	Un espacio para conocer las noticias. {data}
+news	Actualidad en pocas palabras. {data}
+news	El boletín incluye esta información. {data}
+news	Damos paso al reporte. {data}
+news	Nuestra nota informativa es la siguiente. {data}
+news	En el turno de la actualidad. {data}
+news	Compartimos el siguiente titular. {data}
+news	Un pequeño boletín de información. {data}
+news	La noticia de esta intervención. {data}
+news	El espacio informativo presenta lo siguiente. {data}
+news	Un dato de actualidad con su fuente. {data}
+news	Pasamos a una breve noticia. {data}
+news	Esta información proviene del reporte disponible. {data}
+news	Concluimos la pausa musical con este titular. {data}
+news	La actualidad en nuestra programación. {data}
+news	En esta pausa, el siguiente titular. {data}
+news	Una noticia del boletín. {data}
+news	La información de este momento. {data}
+news	Un reporte antes de la música. {data}
+context	La ficha musical tiene datos, no rumores de pasillo. {data}
+context	Un apunte para presumir conocimientos sin inventarlos. {data}
+context	El catálogo hizo la tarea por nosotros. {data}
+context	La música tiene ficha técnica, aunque no use corbata. {data}
+context	Abrimos el expediente musical, sin dramatizar. {data}
+context	El catálogo pidió unos segundos de micrófono. {data}
+context	Una nota musical con información, no con teorías extrañas. {data}
+context	Conozcamos un detalle de esta música. {data}
+context	Detrás de una grabación hay información interesante. {data}
+context	Un dato de nuestro repertorio. {data}
+context	La ficha musical nos aporta este detalle. {data}
+context	Un momento para conocer mejor lo que escuchamos. {data}
+context	Entre melodías, un dato de contexto. {data}
+context	La historia de la música también merece espacio. {data}
+context	Compartimos un detalle discográfico. {data}
+context	Un dato para entender mejor la selección. {data}
+context	Vale la pena conocer esta información. {data}
+context	Veamos qué nos cuenta el catálogo. {data}
+context	Una nota sobre el repertorio. {data}
+context	Antes de seguir, un detalle musical. {data}
+context	Conozcamos algo más de esta pieza. {data}
+context	La selección tiene también su contexto. {data}
+context	Esta es una curiosidad musical. {data}
+context	Un poco de información detrás del sonido. {data}
+context	Nos detenemos un momento en la ficha musical. {data}
+context	Compartimos una breve referencia musical. {data}
+context	El repertorio nos deja este dato. {data}
+context	Un detalle que acompaña la escucha. {data}
+context	Una pincelada de conocimiento musical. {data}
+context	La información de esta selección. {data}
+context	Un dato relacionado con nuestra sesión. {data}
+context	Escuchar también es descubrir. {data}
+context	Conozcamos el contexto de lo que suena. {data}
+context	Una nota para enriquecer la escucha. {data}
+context	El turno de un dato musical. {data}
+context	Este detalle merece un momento. {data}
+context	Un pequeño espacio de cultura musical. {data}
+context	La música nos ofrece algo más que sonido. {data}
+context	Compartimos información del repertorio. {data}
+context	Una referencia musical para recordar. {data}
+context	Un instante para descubrir un dato. {data}
+context	Una curiosidad de la selección. {data}
+context	En nuestro recorrido, una nota de contexto. {data}
+context	Conozcamos la información disponible. {data}
+context	Una pausa para saber un poco más. {data}
+context	La selección musical tiene este dato. {data}
+context	Antes de otra melodía, una curiosidad. {data}
+context	Uy, mira este detalle musical. {data}
+context	Oye, qué interesante esta ficha. {data}
+context	Un detalle con mucho encanto. {data}
+fact	El tempo indica la velocidad del pulso musical.
+fact	El timbre permite distinguir instrumentos que tocan la misma nota.
+fact	La dinámica describe los cambios de intensidad de una interpretación.
+fact	Una versión instrumental puede conservar la melodía sin la voz principal.
 fact	No prometemos un documental, solo una actualización. La armonía estudia cómo se combinan las notas.
 fact	Una noticia breve: el micrófono sigue funcionando. El compás agrupa los pulsos en unidades.
 fact	La agenda nos concede unos segundos. El estribillo suele reaparecer durante una canción.
-fact	El comité del micrófono pidió una intervención. Un crescendo indica un aumento gradual de intensidad.
+fact	Un crescendo indica un aumento gradual de intensidad.
 fact	Antes de que el silencio solicite una explicación. El bajo suele aportar una base rítmica y armónica.
-fact	Un dato útil, sin diapositivas ni puntero láser. El silencio también forma parte del ritmo.
-fact	Un aviso breve, sin reunión de tres horas. La síncopa desplaza el acento hacia momentos menos esperados del pulso.
-fact	Atención al dato, que no habrá examen. La melodía es una sucesión de notas con sentido musical.
-fact	Pausa informativa con presupuesto de tiempo limitado. Un acorde reúne varias notas que suenan juntas.
-fact	El departamento imaginario de información vuelve al aire. La octava relaciona frecuencias en proporción de dos a uno.
+fact	El silencio también forma parte del ritmo.
+fact	La síncopa desplaza el acento hacia momentos menos esperados del pulso.
+fact	La melodía es una sucesión de notas con sentido musical.
+fact	Un acorde reúne varias notas que suenan juntas.
+fact	La octava relaciona frecuencias en proporción de dos a uno.
 fact	No prometemos un documental, solo una actualización. El vibrato es una variación periódica de la altura del sonido.
 fact	Una noticia breve: el micrófono sigue funcionando. El staccato indica notas separadas y breves.
 fact	La agenda nos concede unos segundos. El legato enlaza las notas de forma continua.
-fact	El comité del micrófono pidió una intervención. La percusión puede marcar el pulso o aportar colores sonoros.
+fact	La percusión puede marcar el pulso o aportar colores sonoros.
 fact	Antes de que el silencio solicite una explicación. Una escala ordena alturas según intervalos.
-fact	Un dato útil, sin diapositivas ni puntero láser. El unísono ocurre cuando varias voces interpretan la misma altura.
-fact	Un aviso breve, sin reunión de tres horas. La polifonía combina líneas melódicas independientes.
-fact	Atención al dato, que no habrá examen. Un ostinato es un patrón que se repite.
-fact	Pausa informativa con presupuesto de tiempo limitado. Una introducción prepara la entrada del cuerpo de una pieza.
-fact	El departamento imaginario de información vuelve al aire. Una coda suele cerrar una composición.
+fact	El unísono ocurre cuando varias voces interpretan la misma altura.
+fact	La polifonía combina líneas melódicas independientes.
+fact	Un ostinato es un patrón que se repite.
+fact	Una introducción prepara la entrada del cuerpo de una pieza.
+fact	Una coda suele cerrar una composición.
 fact	No prometemos un documental, solo una actualización. Una modulación cambia el centro tonal.
 fact	Una noticia breve: el micrófono sigue funcionando. El contrapunto relaciona líneas melódicas diferentes.
 fact	La agenda nos concede unos segundos. La reverberación prolonga la sensación espacial de un sonido.
-fact	El comité del micrófono pidió una intervención. El eco repite un sonido tras un intervalo perceptible.
+fact	El eco repite un sonido tras un intervalo perceptible.
 fact	Antes de que el silencio solicite una explicación. La ecualización modifica el balance entre rangos de frecuencia.
-fact	Un dato útil, sin diapositivas ni puntero láser. La compresión de audio puede reducir diferencias de nivel.
-fact	Un aviso breve, sin reunión de tres horas. El estéreo utiliza dos canales para crear una imagen espacial.
-fact	Atención al dato, que no habrá examen. Una grabación mono utiliza un solo canal.
-fact	Pausa informativa con presupuesto de tiempo limitado. El máster es la versión final preparada para distribución.
-fact	El departamento imaginario de información vuelve al aire. La mezcla equilibra los elementos de una grabación.
+fact	La compresión de audio puede reducir diferencias de nivel.
+fact	El estéreo utiliza dos canales para crear una imagen espacial.
+fact	Una grabación mono utiliza un solo canal.
+fact	El máster es la versión final preparada para distribución.
+fact	La mezcla equilibra los elementos de una grabación.
 fact	No prometemos un documental, solo una actualización. Una toma es un intento registrado de una interpretación.
 fact	Una noticia breve: el micrófono sigue funcionando. Un arreglo adapta la presentación instrumental o vocal de una pieza.
 fact	La agenda nos concede unos segundos. Un puente suele contrastar con las secciones principales.
-fact	El comité del micrófono pidió una intervención. Una improvisación se desarrolla durante la interpretación.
+fact	Una improvisación se desarrolla durante la interpretación.
 fact	Antes de que el silencio solicite una explicación. Un riff es una figura musical reconocible que suele repetirse.
-fact	Un dato útil, sin diapositivas ni puntero láser. El fraseo organiza las notas en ideas musicales.
-fact	Un aviso breve, sin reunión de tres horas. Un arpegio presenta las notas de un acorde sucesivamente.
-fact	Atención al dato, que no habrá examen. El metrónomo ayuda a mantener un pulso regular.
-fact	Pausa informativa con presupuesto de tiempo limitado. El falsete permite producir determinadas notas con otro registro vocal.
-fact	El departamento imaginario de información vuelve al aire. El pizzicato consiste en pulsar las cuerdas en vez de usar el arco.
+fact	El fraseo organiza las notas en ideas musicales.
+fact	Un arpegio presenta las notas de un acorde sucesivamente.
+fact	El metrónomo ayuda a mantener un pulso regular.
+fact	El falsete permite producir determinadas notas con otro registro vocal.
+fact	El pizzicato consiste en pulsar las cuerdas en vez de usar el arco.
 fact	No prometemos un documental, solo una actualización. La intensidad de un sonido no es lo mismo que su altura.
 fact	Una noticia breve: el micrófono sigue funcionando. Una frecuencia se mide en hercios.
 fact	La agenda nos concede unos segundos. La afinación relaciona las alturas con una referencia.
-fact	El comité del micrófono pidió una intervención. La duración de una nota indica cuánto tiempo se sostiene.
+fact	La duración de una nota indica cuánto tiempo se sostiene.
 fact	Antes de que el silencio solicite una explicación. Un intervalo mide la distancia entre dos alturas.
-fact	Un dato útil, sin diapositivas ni puntero láser. La acústica estudia cómo se produce y propaga el sonido.
+fact	La acústica estudia cómo se produce y propaga el sonido.

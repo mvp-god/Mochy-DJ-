@@ -13,13 +13,15 @@ internal class FmPhraseRotation(
         Bag(parts.getOrNull(1).orEmpty().split(",").mapNotNull(String::toIntOrNull).filter { it in 0 until size }.toSet(),
             parts.firstOrNull()?.toIntOrNull()?.takeIf { it in 0 until size } ?: -1)
     }
-    fun peek(key: String, size: Int): Int {
+    fun peek(key: String, size: Int, avoid: Set<Int> = emptySet()): Int {
         require(size in 1..256)
         val b = bag(key, size)
         b.pending?.takeIf { it in 0 until size }?.let { return it }
         var options = (0 until size).filter { it !in b.used }
         if (options.isEmpty()) options = (0 until size).toList()
         if (options.size > 1) options = options.filter { it != b.last }
+        val fresh = options.filterNot { it in avoid }
+        if (fresh.isNotEmpty()) options = fresh
         return options[draw(options.size)].also { b.pending = it }
     }
     fun consume(key: String, size: Int) {

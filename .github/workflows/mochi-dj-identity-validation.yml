@@ -1,5 +1,7 @@
-name: Mochi DJ 2.3.6 internal identity and regression tests
+name: Mochi DJ 2.4 internal FM regression tests
 on:
+  push:
+    branches: [mochi-dj-2.4-fm-intelligence-pro]
   workflow_dispatch:
 permissions:
   contents: read
@@ -8,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   arm64:
-    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.3.6-adaptive-music-intelligence'
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.4-fm-intelligence-pro'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -65,12 +67,13 @@ jobs:
               for k,v in groups.items():
                   assert len(set(v)) == len(v)
                   assert all(0<len(x)<=420 for x in v)
+                  assert not any('examen' in x.casefold() for x in v), (name,k)
                   if k in ("weather","news","context"): assert all(x.count("{data}")==1 for x in v)
                   if k == "hour": assert all(x.count("{clock}")==1 for x in v)
                   if k == "greeting": assert all(x.count("{greeting}")==1 for x in v)
               total += sum(expected.values())
           assert total == 3000
-          print("Verified 3000 FM expressions including 200 original")
+          print("Verified 3000 FM expressions including 200 original-profile entries")
           PY
       - name: Verify restored resource definitions and Spanish format arguments
         run: |
@@ -106,13 +109,13 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 650 and failures == 0, (total, failures)
+          assert total >= 659 and failures == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
@@ -121,7 +124,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochi-DJ-2.3.6-internal-test-reports
+          name: Mochi-DJ-2.4-internal-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/

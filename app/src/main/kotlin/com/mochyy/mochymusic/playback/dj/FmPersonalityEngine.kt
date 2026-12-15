@@ -40,18 +40,13 @@ internal class FmProfileBank private constructor(private val data: Map<FmInterve
 }
 
 internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
-    private var current: FmPersonality? = null
-    private var bank: FmProfileBank? = null
-    fun bank(profile: FmPersonality): FmProfileBank {
-        if (current != profile || bank == null) {
-            val original = if (profile == FmPersonality.ORIGINAL)
-                readAsset("radio_dj_phrases.txt").lineSequence().map(String::trim).filter(String::isNotBlank).toList() else emptyList()
-            bank = FmProfileBank.parse(profile, readAsset("fm_personality/" + profile.id + ".tsv"), original)
-            current = profile
-        }
-        return bank!!
+    private val banks = mutableMapOf<FmPersonality, FmProfileBank>()
+    fun bank(profile: FmPersonality): FmProfileBank = banks.getOrPut(profile) {
+        val original = if (profile == FmPersonality.ORIGINAL)
+            readAsset("radio_dj_phrases.txt").lineSequence().map(String::trim).filter(String::isNotBlank).toList() else emptyList()
+        FmProfileBank.parse(profile, readAsset("fm_personality/" + profile.id + ".tsv"), original)
     }
-    fun rotationKey(profile: FmPersonality, kind: FmIntervention) = "personality_" + profile.id + "_" + kind.id
+    fun rotationKey(profile: FmPersonality, kind: FmIntervention) = "personality_v2_" + profile.id + "_" + kind.id
 }
 
 internal object FmExpressiveVoice {

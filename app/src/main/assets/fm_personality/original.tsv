@@ -1,253 +1,253 @@
-greeting	{greeting}. ¡Qué buen momento para empezar! Seguimos con buena música.
-greeting	{greeting}. ¡Qué buen momento para empezar! Que siga el ritmo.
-greeting	{greeting}. ¡Qué buen momento para empezar! Vamos con la selección.
-greeting	{greeting}. ¡Qué buen momento para empezar! La música continúa.
-greeting	{greeting}. ¡Qué buen momento para empezar! A disfrutar.
-greeting	{greeting}. Ay, qué gusto volver al ritmo. Seguimos con buena música.
-greeting	{greeting}. Ay, qué gusto volver al ritmo. Que siga el ritmo.
-greeting	{greeting}. Ay, qué gusto volver al ritmo. Vamos con la selección.
-greeting	{greeting}. Ay, qué gusto volver al ritmo. La música continúa.
-greeting	{greeting}. Ay, qué gusto volver al ritmo. A disfrutar.
-greeting	{greeting}. Oye, seguimos con música. Seguimos con buena música.
-greeting	{greeting}. Oye, seguimos con música. Que siga el ritmo.
-greeting	{greeting}. Oye, seguimos con música. Vamos con la selección.
-greeting	{greeting}. Oye, seguimos con música. La música continúa.
-greeting	{greeting}. Oye, seguimos con música. A disfrutar.
-greeting	{greeting}. ¡Epa, nueva sesión! Seguimos con buena música.
-greeting	{greeting}. ¡Epa, nueva sesión! Que siga el ritmo.
-greeting	{greeting}. ¡Epa, nueva sesión! Vamos con la selección.
-greeting	{greeting}. ¡Epa, nueva sesión! La música continúa.
-greeting	{greeting}. ¡Epa, nueva sesión! A disfrutar.
-greeting	{greeting}. Qué encanto tiene este comienzo. Seguimos con buena música.
-greeting	{greeting}. Qué encanto tiene este comienzo. Que siga el ritmo.
-greeting	{greeting}. Qué encanto tiene este comienzo. Vamos con la selección.
-greeting	{greeting}. Qué encanto tiene este comienzo. La música continúa.
-greeting	{greeting}. Qué encanto tiene este comienzo. A disfrutar.
-greeting	{greeting}. Mmm, buena música para acompañar. Seguimos con buena música.
-greeting	{greeting}. Mmm, buena música para acompañar. Que siga el ritmo.
-greeting	{greeting}. Mmm, buena música para acompañar. Vamos con la selección.
-greeting	{greeting}. Mmm, buena música para acompañar. La música continúa.
-greeting	{greeting}. Mmm, buena música para acompañar. A disfrutar.
-greeting	{greeting}. A disfrutar de la selección. Seguimos con buena música.
-greeting	{greeting}. A disfrutar de la selección. Que siga el ritmo.
-greeting	{greeting}. A disfrutar de la selección. Vamos con la selección.
-greeting	{greeting}. A disfrutar de la selección. La música continúa.
-greeting	{greeting}. A disfrutar de la selección. A disfrutar.
-greeting	{greeting}. Uy, esto empieza con estilo. Seguimos con buena música.
-greeting	{greeting}. Uy, esto empieza con estilo. Que siga el ritmo.
-greeting	{greeting}. Uy, esto empieza con estilo. Vamos con la selección.
-greeting	{greeting}. Uy, esto empieza con estilo. La música continúa.
-greeting	{greeting}. Uy, esto empieza con estilo. A disfrutar.
-greeting	{greeting}. Que no falte la música. Seguimos con buena música.
-greeting	{greeting}. Que no falte la música. Que siga el ritmo.
-greeting	{greeting}. Que no falte la música. Vamos con la selección.
-greeting	{greeting}. Que no falte la música. La música continúa.
-greeting	{greeting}. Que no falte la música. A disfrutar.
-greeting	{greeting}. Arrancamos con sabor. Seguimos con buena música.
-greeting	{greeting}. Arrancamos con sabor. Que siga el ritmo.
-greeting	{greeting}. Arrancamos con sabor. Vamos con la selección.
-greeting	{greeting}. Arrancamos con sabor. La música continúa.
-greeting	{greeting}. Arrancamos con sabor. A disfrutar.
-hour	Uy, cómo avanza el reloj. {clock} Seguimos con buena música.
-hour	Uy, cómo avanza el reloj. {clock} Que siga el ritmo.
-hour	Uy, cómo avanza el reloj. {clock} Vamos con la selección.
-hour	Uy, cómo avanza el reloj. {clock} La música continúa.
-hour	Uy, cómo avanza el reloj. {clock} A disfrutar.
-hour	Oye, tenemos la hora. {clock} Seguimos con buena música.
-hour	Oye, tenemos la hora. {clock} Que siga el ritmo.
-hour	Oye, tenemos la hora. {clock} Vamos con la selección.
-hour	Oye, tenemos la hora. {clock} La música continúa.
-hour	Oye, tenemos la hora. {clock} A disfrutar.
-hour	Ay, el tiempo vuela con música. {clock} Seguimos con buena música.
-hour	Ay, el tiempo vuela con música. {clock} Que siga el ritmo.
-hour	Ay, el tiempo vuela con música. {clock} Vamos con la selección.
-hour	Ay, el tiempo vuela con música. {clock} La música continúa.
-hour	Ay, el tiempo vuela con música. {clock} A disfrutar.
-hour	Mmm, un vistazo al reloj. {clock} Seguimos con buena música.
-hour	Mmm, un vistazo al reloj. {clock} Que siga el ritmo.
-hour	Mmm, un vistazo al reloj. {clock} Vamos con la selección.
-hour	Mmm, un vistazo al reloj. {clock} La música continúa.
-hour	Mmm, un vistazo al reloj. {clock} A disfrutar.
-hour	¡Epa, información horaria! {clock} Seguimos con buena música.
-hour	¡Epa, información horaria! {clock} Que siga el ritmo.
-hour	¡Epa, información horaria! {clock} Vamos con la selección.
-hour	¡Epa, información horaria! {clock} La música continúa.
-hour	¡Epa, información horaria! {clock} A disfrutar.
-hour	Qué rápido pasa el tiempo. {clock} Seguimos con buena música.
-hour	Qué rápido pasa el tiempo. {clock} Que siga el ritmo.
-hour	Qué rápido pasa el tiempo. {clock} Vamos con la selección.
-hour	Qué rápido pasa el tiempo. {clock} La música continúa.
-hour	Qué rápido pasa el tiempo. {clock} A disfrutar.
-hour	El ritmo continúa. {clock} Seguimos con buena música.
-hour	El ritmo continúa. {clock} Que siga el ritmo.
-hour	El ritmo continúa. {clock} Vamos con la selección.
-hour	El ritmo continúa. {clock} La música continúa.
-hour	El ritmo continúa. {clock} A disfrutar.
-hour	Un momento para el reloj. {clock} Seguimos con buena música.
-hour	Un momento para el reloj. {clock} Que siga el ritmo.
-hour	Un momento para el reloj. {clock} Vamos con la selección.
-hour	Un momento para el reloj. {clock} La música continúa.
-hour	Un momento para el reloj. {clock} A disfrutar.
-hour	Seguimos al aire. {clock} Seguimos con buena música.
-hour	Seguimos al aire. {clock} Que siga el ritmo.
-hour	Seguimos al aire. {clock} Vamos con la selección.
-hour	Seguimos al aire. {clock} La música continúa.
-hour	Seguimos al aire. {clock} A disfrutar.
-hour	La música no pierde su encanto. {clock} Seguimos con buena música.
-hour	La música no pierde su encanto. {clock} Que siga el ritmo.
-hour	La música no pierde su encanto. {clock} Vamos con la selección.
-hour	La música no pierde su encanto. {clock} La música continúa.
-hour	La música no pierde su encanto. {clock} A disfrutar.
-weather	Uy, vamos a mirar el clima. {data} Seguimos con buena música.
-weather	Uy, vamos a mirar el clima. {data} Que siga el ritmo.
-weather	Uy, vamos a mirar el clima. {data} Vamos con la selección.
-weather	Uy, vamos a mirar el clima. {data} La música continúa.
-weather	Uy, vamos a mirar el clima. {data} A disfrutar.
-weather	A ver qué nos trae el tiempo. {data} Seguimos con buena música.
-weather	A ver qué nos trae el tiempo. {data} Que siga el ritmo.
-weather	A ver qué nos trae el tiempo. {data} Vamos con la selección.
-weather	A ver qué nos trae el tiempo. {data} La música continúa.
-weather	A ver qué nos trae el tiempo. {data} A disfrutar.
-weather	Oye, atención al termómetro. {data} Seguimos con buena música.
-weather	Oye, atención al termómetro. {data} Que siga el ritmo.
-weather	Oye, atención al termómetro. {data} Vamos con la selección.
-weather	Oye, atención al termómetro. {data} La música continúa.
-weather	Oye, atención al termómetro. {data} A disfrutar.
-weather	Un momento para el reporte del clima. {data} Seguimos con buena música.
-weather	Un momento para el reporte del clima. {data} Que siga el ritmo.
-weather	Un momento para el reporte del clima. {data} Vamos con la selección.
-weather	Un momento para el reporte del clima. {data} La música continúa.
-weather	Un momento para el reporte del clima. {data} A disfrutar.
-weather	Qué interesante cambia el tiempo. {data} Seguimos con buena música.
-weather	Qué interesante cambia el tiempo. {data} Que siga el ritmo.
-weather	Qué interesante cambia el tiempo. {data} Vamos con la selección.
-weather	Qué interesante cambia el tiempo. {data} La música continúa.
-weather	Qué interesante cambia el tiempo. {data} A disfrutar.
-weather	Vamos con las condiciones actuales. {data} Seguimos con buena música.
-weather	Vamos con las condiciones actuales. {data} Que siga el ritmo.
-weather	Vamos con las condiciones actuales. {data} Vamos con la selección.
-weather	Vamos con las condiciones actuales. {data} La música continúa.
-weather	Vamos con las condiciones actuales. {data} A disfrutar.
-weather	Epa, actualizamos el pronóstico. {data} Seguimos con buena música.
-weather	Epa, actualizamos el pronóstico. {data} Que siga el ritmo.
-weather	Epa, actualizamos el pronóstico. {data} Vamos con la selección.
-weather	Epa, actualizamos el pronóstico. {data} La música continúa.
-weather	Epa, actualizamos el pronóstico. {data} A disfrutar.
-weather	Un vistazo al cielo y al tiempo. {data} Seguimos con buena música.
-weather	Un vistazo al cielo y al tiempo. {data} Que siga el ritmo.
-weather	Un vistazo al cielo y al tiempo. {data} Vamos con la selección.
-weather	Un vistazo al cielo y al tiempo. {data} La música continúa.
-weather	Un vistazo al cielo y al tiempo. {data} A disfrutar.
-weather	Mmm, conozcamos el reporte. {data} Seguimos con buena música.
-weather	Mmm, conozcamos el reporte. {data} Que siga el ritmo.
-weather	Mmm, conozcamos el reporte. {data} Vamos con la selección.
-weather	Mmm, conozcamos el reporte. {data} La música continúa.
-weather	Mmm, conozcamos el reporte. {data} A disfrutar.
-weather	El tiempo también tiene su ritmo. {data} Seguimos con buena música.
-weather	El tiempo también tiene su ritmo. {data} Que siga el ritmo.
-weather	El tiempo también tiene su ritmo. {data} Vamos con la selección.
-weather	El tiempo también tiene su ritmo. {data} La música continúa.
-weather	El tiempo también tiene su ritmo. {data} A disfrutar.
-news	Oye, un vistazo a la actualidad. {data} Volvemos a la música.
-news	Oye, un vistazo a la actualidad. {data} Continuamos la programación.
-news	Oye, un vistazo a la actualidad. {data} Seguimos con la selección.
-news	Oye, un vistazo a la actualidad. {data} Gracias por escuchar.
-news	Oye, un vistazo a la actualidad. {data} Retomamos nuestro espacio musical.
-news	Vamos con una breve novedad. {data} Volvemos a la música.
-news	Vamos con una breve novedad. {data} Continuamos la programación.
-news	Vamos con una breve novedad. {data} Seguimos con la selección.
-news	Vamos con una breve novedad. {data} Gracias por escuchar.
-news	Vamos con una breve novedad. {data} Retomamos nuestro espacio musical.
-news	Un momento para informarnos. {data} Volvemos a la música.
-news	Un momento para informarnos. {data} Continuamos la programación.
-news	Un momento para informarnos. {data} Seguimos con la selección.
-news	Un momento para informarnos. {data} Gracias por escuchar.
-news	Un momento para informarnos. {data} Retomamos nuestro espacio musical.
-news	Ahora, un titular de actualidad. {data} Volvemos a la música.
-news	Ahora, un titular de actualidad. {data} Continuamos la programación.
-news	Ahora, un titular de actualidad. {data} Seguimos con la selección.
-news	Ahora, un titular de actualidad. {data} Gracias por escuchar.
-news	Ahora, un titular de actualidad. {data} Retomamos nuestro espacio musical.
-news	Compartimos este reporte. {data} Volvemos a la música.
-news	Compartimos este reporte. {data} Continuamos la programación.
-news	Compartimos este reporte. {data} Seguimos con la selección.
-news	Compartimos este reporte. {data} Gracias por escuchar.
-news	Compartimos este reporte. {data} Retomamos nuestro espacio musical.
-news	A ver, tenemos información. {data} Volvemos a la música.
-news	A ver, tenemos información. {data} Continuamos la programación.
-news	A ver, tenemos información. {data} Seguimos con la selección.
-news	A ver, tenemos información. {data} Gracias por escuchar.
-news	A ver, tenemos información. {data} Retomamos nuestro espacio musical.
-news	Un breve boletín al aire. {data} Volvemos a la música.
-news	Un breve boletín al aire. {data} Continuamos la programación.
-news	Un breve boletín al aire. {data} Seguimos con la selección.
-news	Un breve boletín al aire. {data} Gracias por escuchar.
-news	Un breve boletín al aire. {data} Retomamos nuestro espacio musical.
-news	Continuamos con una noticia. {data} Volvemos a la música.
-news	Continuamos con una noticia. {data} Continuamos la programación.
-news	Continuamos con una noticia. {data} Seguimos con la selección.
-news	Continuamos con una noticia. {data} Gracias por escuchar.
-news	Continuamos con una noticia. {data} Retomamos nuestro espacio musical.
-news	Un dato de la actualidad. {data} Volvemos a la música.
-news	Un dato de la actualidad. {data} Continuamos la programación.
-news	Un dato de la actualidad. {data} Seguimos con la selección.
-news	Un dato de la actualidad. {data} Gracias por escuchar.
-news	Un dato de la actualidad. {data} Retomamos nuestro espacio musical.
-news	Hagamos espacio para la información. {data} Volvemos a la música.
-news	Hagamos espacio para la información. {data} Continuamos la programación.
-news	Hagamos espacio para la información. {data} Seguimos con la selección.
-news	Hagamos espacio para la información. {data} Gracias por escuchar.
-news	Hagamos espacio para la información. {data} Retomamos nuestro espacio musical.
-context	Uy, mira este detalle musical. {data} Seguimos con buena música.
-context	Uy, mira este detalle musical. {data} Que siga el ritmo.
-context	Uy, mira este detalle musical. {data} Vamos con la selección.
-context	Uy, mira este detalle musical. {data} La música continúa.
-context	Uy, mira este detalle musical. {data} A disfrutar.
-context	Oye, qué interesante esta ficha. {data} Seguimos con buena música.
-context	Oye, qué interesante esta ficha. {data} Que siga el ritmo.
-context	Oye, qué interesante esta ficha. {data} Vamos con la selección.
-context	Oye, qué interesante esta ficha. {data} La música continúa.
-context	Oye, qué interesante esta ficha. {data} A disfrutar.
-context	Un detalle con mucho encanto. {data} Seguimos con buena música.
-context	Un detalle con mucho encanto. {data} Que siga el ritmo.
-context	Un detalle con mucho encanto. {data} Vamos con la selección.
-context	Un detalle con mucho encanto. {data} La música continúa.
-context	Un detalle con mucho encanto. {data} A disfrutar.
-context	Conozcamos un poco más de esta producción. {data} Seguimos con buena música.
-context	Conozcamos un poco más de esta producción. {data} Que siga el ritmo.
-context	Conozcamos un poco más de esta producción. {data} Vamos con la selección.
-context	Conozcamos un poco más de esta producción. {data} La música continúa.
-context	Conozcamos un poco más de esta producción. {data} A disfrutar.
-context	Mmm, un apunte de la canción. {data} Seguimos con buena música.
-context	Mmm, un apunte de la canción. {data} Que siga el ritmo.
-context	Mmm, un apunte de la canción. {data} Vamos con la selección.
-context	Mmm, un apunte de la canción. {data} La música continúa.
-context	Mmm, un apunte de la canción. {data} A disfrutar.
-context	Qué buena ocasión para conocer su contexto. {data} Seguimos con buena música.
-context	Qué buena ocasión para conocer su contexto. {data} Que siga el ritmo.
-context	Qué buena ocasión para conocer su contexto. {data} Vamos con la selección.
-context	Qué buena ocasión para conocer su contexto. {data} La música continúa.
-context	Qué buena ocasión para conocer su contexto. {data} A disfrutar.
-context	La música también tiene historia. {data} Seguimos con buena música.
-context	La música también tiene historia. {data} Que siga el ritmo.
-context	La música también tiene historia. {data} Vamos con la selección.
-context	La música también tiene historia. {data} La música continúa.
-context	La música también tiene historia. {data} A disfrutar.
-context	Un vistazo a los datos de esta selección. {data} Seguimos con buena música.
-context	Un vistazo a los datos de esta selección. {data} Que siga el ritmo.
-context	Un vistazo a los datos de esta selección. {data} Vamos con la selección.
-context	Un vistazo a los datos de esta selección. {data} La música continúa.
-context	Un vistazo a los datos de esta selección. {data} A disfrutar.
-context	Epa, vamos con información musical. {data} Seguimos con buena música.
-context	Epa, vamos con información musical. {data} Que siga el ritmo.
-context	Epa, vamos con información musical. {data} Vamos con la selección.
-context	Epa, vamos con información musical. {data} La música continúa.
-context	Epa, vamos con información musical. {data} A disfrutar.
-context	Hay más detrás de esta interpretación. {data} Seguimos con buena música.
-context	Hay más detrás de esta interpretación. {data} Que siga el ritmo.
-context	Hay más detrás de esta interpretación. {data} Vamos con la selección.
-context	Hay más detrás de esta interpretación. {data} La música continúa.
-context	Hay más detrás de esta interpretación. {data} A disfrutar.
+greeting	{greeting}. ¡Qué buen momento para empezar!
+greeting	{greeting}. Ay, qué gusto volver al ritmo.
+greeting	{greeting}. Oye, seguimos con música.
+greeting	{greeting}. ¡Epa, nueva sesión!
+greeting	{greeting}. Qué encanto tiene este comienzo.
+greeting	{greeting}. Mmm, buena música para acompañar.
+greeting	{greeting}. A disfrutar de la selección.
+greeting	{greeting}. Uy, esto empieza con estilo.
+greeting	{greeting}. Que no falte la música.
+greeting	{greeting}. Arrancamos con sabor.
+greeting	{greeting}. Abrimos nuestra selección.
+greeting	{greeting}. Arranca esta sesión musical.
+greeting	{greeting}. Hay música preparada para este momento.
+greeting	{greeting}. Iniciamos con una nueva canción.
+greeting	{greeting}. El micrófono da paso a las melodías.
+greeting	{greeting}. Comienza otra jornada musical.
+greeting	{greeting}. Disfrutemos de lo que viene.
+greeting	{greeting}. Ya está listo el repertorio.
+greeting	{greeting}. Abrimos el espacio de canciones.
+greeting	{greeting}. Hoy nos acompaña la música.
+greeting	{greeting}. Empezamos por una nueva interpretación.
+greeting	{greeting}. Gracias por sintonizar.
+greeting	{greeting}. Damos inicio a este recorrido sonoro.
+greeting	{greeting}. Hay mucho por escuchar.
+greeting	{greeting}. Nos ponemos en marcha con el primer tema.
+greeting	{greeting}. Vamos a compartir algunas canciones.
+greeting	{greeting}. Abre la sesión una nueva melodía.
+greeting	{greeting}. Bienvenidos a este espacio musical.
+greeting	{greeting}. Arrancamos sin más demora.
+greeting	{greeting}. Que la primera melodía marque el comienzo.
+greeting	{greeting}. Damos paso a las primeras notas.
+greeting	{greeting}. Tenemos una selección por delante.
+greeting	{greeting}. Dejamos que la música abra el camino.
+greeting	{greeting}. En el aire, nuestra selección de hoy.
+greeting	{greeting}. Un saludo antes de comenzar.
+greeting	{greeting}. El turno es de la música.
+greeting	{greeting}. Nos espera un recorrido por el repertorio.
+greeting	{greeting}. Vamos directo a las canciones.
+greeting	{greeting}. Iniciamos el espacio de música.
+greeting	{greeting}. Hoy hay repertorio para disfrutar.
+greeting	{greeting}. El día tiene su propio sonido.
+greeting	{greeting}. Aquí comienza un nuevo momento musical.
+greeting	{greeting}. Abrimos con el tema elegido.
+greeting	{greeting}. Empieza una nueva selección.
+greeting	{greeting}. Ya podemos escuchar la primera pieza.
+greeting	{greeting}. Una canción para comenzar.
+greeting	{greeting}. De entrada, un poco de música.
+greeting	{greeting}. Que comience el recorrido musical.
+greeting	{greeting}. Listo el comienzo de la sesión.
+greeting	{greeting}. Retomamos nuestro espacio de escucha.
+hour	Uy, cómo avanza el reloj. {clock}
+hour	Oye, tenemos la hora. {clock}
+hour	Ay, el tiempo vuela con música. {clock}
+hour	Mmm, un vistazo al reloj. {clock}
+hour	¡Epa, información horaria! {clock}
+hour	Qué rápido pasa el tiempo. {clock}
+hour	El ritmo continúa. {clock}
+hour	Un momento para el reloj. {clock}
+hour	Seguimos al aire. {clock}
+hour	La música no pierde su encanto. {clock}
+hour	Un dato del momento. {clock}
+hour	Actualizamos la hora. {clock}
+hour	Breve referencia horaria. {clock}
+hour	El reloj nos indica lo siguiente. {clock}
+hour	Hacemos una pausa para la hora. {clock}
+hour	Antes de seguir, la hora actual. {clock}
+hour	Un vistazo al reloj. {clock}
+hour	Marcamos la hora en nuestra programación. {clock}
+hour	Información horaria al momento. {clock}
+hour	Ponemos el reloj al día. {clock}
+hour	Entre canciones, compartimos la hora. {clock}
+hour	Una actualización de la hora. {clock}
+hour	Consultamos el reloj. {clock}
+hour	Aquí tienes la hora actual. {clock}
+hour	Un pequeño recordatorio horario. {clock}
+hour	Tenemos la hora de este momento. {clock}
+hour	La hora que marca el dispositivo. {clock}
+hour	El reloj sigue su curso. {clock}
+hour	Antes de continuar, una referencia de tiempo. {clock}
+hour	Un instante para actualizar la hora. {clock}
+hour	Desde la cabina, la hora. {clock}
+hour	No perdamos de vista el reloj. {clock}
+hour	Un aviso breve de tiempo. {clock}
+hour	Hacemos una actualización horaria. {clock}
+hour	La música sigue y el reloj también. {clock}
+hour	Una nota para situarnos en el tiempo. {clock}
+hour	Tomamos un momento para la hora. {clock}
+hour	Vamos con el dato horario. {clock}
+hour	Punto de referencia en la sesión. {clock}
+hour	El reloj señala la hora actual. {clock}
+hour	Entre melodías, el dato del reloj. {clock}
+hour	Informamos la hora local. {clock}
+hour	Una breve señal horaria. {clock}
+hour	La hora, antes de otra canción. {clock}
+hour	Revisamos la hora. {clock}
+hour	Una referencia para continuar. {clock}
+hour	La programación tiene también su reloj. {clock}
+hour	Un momento para situarnos. {clock}
+hour	Pasamos al aviso de la hora. {clock}
+hour	El reloj de la sesión marca lo siguiente. {clock}
+weather	Uy, vamos a mirar el clima. {data}
+weather	A ver qué nos trae el tiempo. {data}
+weather	Oye, atención al termómetro. {data}
+weather	Un momento para el reporte del clima. {data}
+weather	Qué interesante cambia el tiempo. {data}
+weather	Vamos con las condiciones actuales. {data}
+weather	Epa, actualizamos el pronóstico. {data}
+weather	Un vistazo al cielo y al tiempo. {data}
+weather	Mmm, conozcamos el reporte. {data}
+weather	El tiempo también tiene su ritmo. {data}
+weather	Así está el tiempo. {data}
+weather	Un vistazo a las condiciones actuales. {data}
+weather	Compartimos el reporte del tiempo. {data}
+weather	Una breve actualización meteorológica. {data}
+weather	Estas son las condiciones reportadas. {data}
+weather	Consulta de las condiciones exteriores. {data}
+weather	Vamos con la información meteorológica. {data}
+weather	El reporte local indica lo siguiente. {data}
+weather	Una nota sobre el ambiente exterior. {data}
+weather	Conozcamos el estado del tiempo. {data}
+weather	Entre canciones, el reporte meteorológico. {data}
+weather	La actualización del clima es esta. {data}
+weather	Un dato para tener en cuenta al salir. {data}
+weather	Pasamos a las condiciones del tiempo. {data}
+weather	La información disponible sobre el tiempo. {data}
+weather	Un momento para el reporte local. {data}
+weather	Así figura el tiempo en el reporte. {data}
+weather	Tenemos una actualización de condiciones. {data}
+weather	Breve información del ambiente. {data}
+weather	Una referencia meteorológica del momento. {data}
+weather	Revisamos el estado del tiempo. {data}
+weather	Con los datos disponibles, este es el reporte. {data}
+weather	El parte meteorológico señala lo siguiente. {data}
+weather	Información sobre las condiciones actuales. {data}
+weather	Una pausa para consultar el clima. {data}
+weather	Desde nuestra programación, el reporte del tiempo. {data}
+weather	Este es el dato meteorológico disponible. {data}
+weather	Un pequeño espacio para el clima. {data}
+weather	El tiempo, en pocas palabras. {data}
+weather	Tomamos nota del reporte exterior. {data}
+weather	Tenemos datos del estado del tiempo. {data}
+weather	Las condiciones de hoy, según el reporte. {data}
+weather	Consultamos la información meteorológica disponible. {data}
+weather	El ambiente exterior, según los datos. {data}
+weather	Una breve nota del tiempo local. {data}
+weather	Le damos paso al reporte del clima. {data}
+weather	Aquí va el parte del tiempo. {data}
+weather	Conozcamos las condiciones registradas. {data}
+weather	Un momento de información meteorológica. {data}
+weather	Compartimos las condiciones disponibles. {data}
+news	Un titular de actualidad. {data}
+news	Compartimos esta información. {data}
+news	Pasamos al boletín informativo. {data}
+news	Una noticia antes de continuar. {data}
+news	La información disponible es la siguiente. {data}
+news	Hacemos espacio para la actualidad. {data}
+news	En nuestro espacio informativo. {data}
+news	Un breve reporte de noticias. {data}
+news	Conozcamos este titular. {data}
+news	Una actualización informativa. {data}
+news	Le damos paso a la noticia. {data}
+news	La actualidad también tiene su espacio. {data}
+news	Un momento para la información. {data}
+news	Este es uno de los titulares disponibles. {data}
+news	Compartimos una nota informativa. {data}
+news	Entre canciones, una noticia. {data}
+news	Pasamos a la información de actualidad. {data}
+news	Un vistazo al panorama informativo. {data}
+news	Presentamos este reporte. {data}
+news	Esta es la nota del boletín. {data}
+news	Abrimos un breve espacio de noticias. {data}
+news	La siguiente información forma parte de nuestro boletín. {data}
+news	Una pausa informativa. {data}
+news	El titular que compartimos es este. {data}
+news	Con la fuente correspondiente, la noticia. {data}
+news	Tenemos el siguiente reporte informativo. {data}
+news	Vamos con la noticia disponible. {data}
+news	Información entre melodías. {data}
+news	Un breve momento de actualidad. {data}
+news	Presentamos un titular y su fuente. {data}
+news	Esta es la información seleccionada. {data}
+news	Un espacio para conocer las noticias. {data}
+news	Actualidad en pocas palabras. {data}
+news	El boletín incluye esta información. {data}
+news	Damos paso al reporte. {data}
+news	Nuestra nota informativa es la siguiente. {data}
+news	En el turno de la actualidad. {data}
+news	Compartimos el siguiente titular. {data}
+news	Un pequeño boletín de información. {data}
+news	La noticia de esta intervención. {data}
+news	El espacio informativo presenta lo siguiente. {data}
+news	Un dato de actualidad con su fuente. {data}
+news	Pasamos a una breve noticia. {data}
+news	Esta información proviene del reporte disponible. {data}
+news	Concluimos la pausa musical con este titular. {data}
+news	La actualidad en nuestra programación. {data}
+news	En esta pausa, el siguiente titular. {data}
+news	Una noticia del boletín. {data}
+news	La información de este momento. {data}
+news	Un reporte antes de la música. {data}
+context	Uy, mira este detalle musical. {data}
+context	Oye, qué interesante esta ficha. {data}
+context	Un detalle con mucho encanto. {data}
+context	Conozcamos un poco más de esta producción. {data}
+context	Mmm, un apunte de la canción. {data}
+context	Qué buena ocasión para conocer su contexto. {data}
+context	La música también tiene historia. {data}
+context	Un vistazo a los datos de esta selección. {data}
+context	Epa, vamos con información musical. {data}
+context	Hay más detrás de esta interpretación. {data}
+context	Conozcamos un detalle de esta música. {data}
+context	Detrás de una grabación hay información interesante. {data}
+context	Un dato de nuestro repertorio. {data}
+context	La ficha musical nos aporta este detalle. {data}
+context	Un momento para conocer mejor lo que escuchamos. {data}
+context	Entre melodías, un dato de contexto. {data}
+context	La historia de la música también merece espacio. {data}
+context	Compartimos un detalle discográfico. {data}
+context	Un dato para entender mejor la selección. {data}
+context	Vale la pena conocer esta información. {data}
+context	Veamos qué nos cuenta el catálogo. {data}
+context	Una nota sobre el repertorio. {data}
+context	Antes de seguir, un detalle musical. {data}
+context	Conozcamos algo más de esta pieza. {data}
+context	La selección tiene también su contexto. {data}
+context	Esta es una curiosidad musical. {data}
+context	Un poco de información detrás del sonido. {data}
+context	Nos detenemos un momento en la ficha musical. {data}
+context	Compartimos una breve referencia musical. {data}
+context	El repertorio nos deja este dato. {data}
+context	Un detalle que acompaña la escucha. {data}
+context	Una pincelada de conocimiento musical. {data}
+context	La información de esta selección. {data}
+context	Un dato relacionado con nuestra sesión. {data}
+context	Escuchar también es descubrir. {data}
+context	Conozcamos el contexto de lo que suena. {data}
+context	Una nota para enriquecer la escucha. {data}
+context	El turno de un dato musical. {data}
+context	Este detalle merece un momento. {data}
+context	Un pequeño espacio de cultura musical. {data}
+context	La música nos ofrece algo más que sonido. {data}
+context	Compartimos información del repertorio. {data}
+context	Una referencia musical para recordar. {data}
+context	Un instante para descubrir un dato. {data}
+context	Una curiosidad de la selección. {data}
+context	En nuestro recorrido, una nota de contexto. {data}
+context	Conozcamos la información disponible. {data}
+context	Una pausa para saber un poco más. {data}
+context	La selección musical tiene este dato. {data}
+context	Antes de otra melodía, una curiosidad. {data}
 fact	Uy, uy, uy... El tempo indica la velocidad del pulso musical.
 fact	¡Epa, qué estilo! El timbre permite distinguir instrumentos que tocan la misma nota.
 fact	Ay, qué buen ritmo. La dinámica describe los cambios de intensidad de una interpretación.

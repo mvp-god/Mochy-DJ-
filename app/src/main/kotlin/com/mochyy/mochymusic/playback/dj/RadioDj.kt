@@ -24,6 +24,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var lastDiagnostics = ""
     private val rotation = FmPhraseRotation({ prefs.getString("fmRotation_" + it, null) }, { key, value -> prefs.edit().putString("fmRotation_" + key, value).apply() })
     private val intelligence = FmIntelligence(rotation)
+    private val diversity = FmPhraseDiversity(prefs.getString("fmRecentTemplatesV2", null)) {
+        prefs.edit().putString("fmRecentTemplatesV2",it).apply()
+    }
+    private val delivery = FmDeliveryDirector()
     private val intro = SmartIntroLoader(database, scope)
     private var activeIntroEnd: Long? = null
     private val bulletins = FmBulletinCoordinator(app, prefs, scope)
@@ -216,20 +220,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         // Start-of-session welcome and clock may pause safely; other periodic content ducks the music.
         val pausePriority = songDue || greetingDue || hourDue
-        val profile = FmPersonality.from(prefs.getString("fmPersonality", "original"))
+        val profile = delivery.select(plan, metadata?.let { contextLoader.snapshot(it).genre?.value },
+            Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         val bank = personalities.bank(profile)
-        val phrases = bank.entries(FmIntervention.SONG)
         val phrasesEnabled = prefs.getBoolean("phrasesEnabled", true)
-        val selectedKinds = mutableListOf<FmIntervention>()
+        val selectedPhrases = mutableListOf<Pair<FmIntervention, String>>()
         fun choose(kind: FmIntervention): String {
-            selectedKinds += kind
-            return bank.entries(kind)[rotation.peek(personalities.rotationKey(profile, kind), kind.count)].replace("Mochy DJ", "Mochi DJ")
+            val phrases = bank.entries(kind)
+            val phrase = phrases[rotation.peek(personalities.rotationKey(profile,kind),kind.count,diversity.blocked(phrases))]
+            selectedPhrases += kind to phrase
+            return phrase.replace("Mochy DJ", "Mochi DJ")
         }
-        val legacy = if (songDue && phrasesEnabled && profile == FmPersonality.ORIGINAL) {
-            val used = prefs.getString("used", "").orEmpty().split(",").mapNotNull(String::toIntOrNull).toSet()
-            PhraseCycle(phrases).next(used, prefs.getInt("last", -1))
-        } else null
-        val songPhrase = if (songDue && phrasesEnabled) legacy?.let { phrases[it.first].replace("Mochy DJ", "Mochi DJ") } ?: choose(FmIntervention.SONG) else null
+        val songPhrase = if (songDue && phrasesEnabled) choose(FmIntervention.SONG) else null
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val prefix = songPhrase?.trimEnd(':', '.', '…')?.plus(".")
         val detail = title + if (artist.isBlank()) "." else ", de " + artist + "."
@@ -268,8 +270,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 ensureActive()
                 fun sameTrack() = generation == currentGeneration && transportEpoch == intentEpoch &&
                     currentKey == key && player.currentMediaItem?.mediaId == id &&
-                    SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id) &&
-                    FmPersonality.from(prefs.getString("fmPersonality", "original")) == profile
+                    SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id)
                 if (preparingTransition) {
                     val ready = withTimeoutOrNull(25_000L) {
                         while (sameTrack() && player.playWhenReady && lastBlocked == "Esperando transición") delay(100L)
@@ -361,9 +362,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
-                                legacy?.let { prefs.edit().putString("used", it.second.joinToString(",")).putInt("last", it.first).apply() }
                             }
-                            selectedKinds.forEach { rotation.consume(personalities.rotationKey(profile,it),it.count) }
+                            delivery.consumed(profile)
+                            selectedPhrases.forEach { (kind,phrase) ->
+                                rotation.consume(personalities.rotationKey(profile,kind),kind.count)
+                                diversity.consume(phrase)
+                            }
+                            prefs.edit().putString("fmActivePersonality",profile.label).apply()
                             if (factDue) facts.consumed()
                             if (greetingDue) intelligence.consumeGreeting()
                             if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact) }

@@ -198,256 +198,256 @@ song	Es momento de una nueva presentación musical. Es momento de escuchar:
 song	Es momento de una nueva presentación musical. Continuamos con:
 song	Es momento de una nueva presentación musical. En este momento:
 song	Es momento de una nueva presentación musical. Vamos con:
-greeting	{greeting}. Retomamos la programación.
-greeting	{greeting}. Seguimos con nuestra selección.
-greeting	{greeting}. La música continúa.
-greeting	{greeting}. Gracias por acompañarnos.
-greeting	{greeting}. Continuamos nuestro recorrido.
-greeting	{greeting}, comienza nuestra sesión. Retomamos la programación.
-greeting	{greeting}, comienza nuestra sesión. Seguimos con nuestra selección.
-greeting	{greeting}, comienza nuestra sesión. La música continúa.
-greeting	{greeting}, comienza nuestra sesión. Gracias por acompañarnos.
-greeting	{greeting}, comienza nuestra sesión. Continuamos nuestro recorrido.
-greeting	{greeting}, seguimos al aire. Retomamos la programación.
-greeting	{greeting}, seguimos al aire. Seguimos con nuestra selección.
-greeting	{greeting}, seguimos al aire. La música continúa.
-greeting	{greeting}, seguimos al aire. Gracias por acompañarnos.
-greeting	{greeting}, seguimos al aire. Continuamos nuestro recorrido.
-greeting	{greeting}, damos inicio a la selección. Retomamos la programación.
-greeting	{greeting}, damos inicio a la selección. Seguimos con nuestra selección.
-greeting	{greeting}, damos inicio a la selección. La música continúa.
-greeting	{greeting}, damos inicio a la selección. Gracias por acompañarnos.
-greeting	{greeting}, damos inicio a la selección. Continuamos nuestro recorrido.
-greeting	{greeting}, una nueva sesión musical. Retomamos la programación.
-greeting	{greeting}, una nueva sesión musical. Seguimos con nuestra selección.
-greeting	{greeting}, una nueva sesión musical. La música continúa.
-greeting	{greeting}, una nueva sesión musical. Gracias por acompañarnos.
-greeting	{greeting}, una nueva sesión musical. Continuamos nuestro recorrido.
-greeting	{greeting}, gracias por estar en sintonía. Retomamos la programación.
-greeting	{greeting}, gracias por estar en sintonía. Seguimos con nuestra selección.
-greeting	{greeting}, gracias por estar en sintonía. La música continúa.
-greeting	{greeting}, gracias por estar en sintonía. Gracias por acompañarnos.
-greeting	{greeting}, gracias por estar en sintonía. Continuamos nuestro recorrido.
-greeting	{greeting}, volvemos a la música. Retomamos la programación.
-greeting	{greeting}, volvemos a la música. Seguimos con nuestra selección.
-greeting	{greeting}, volvemos a la música. La música continúa.
-greeting	{greeting}, volvemos a la música. Gracias por acompañarnos.
-greeting	{greeting}, volvemos a la música. Continuamos nuestro recorrido.
-greeting	{greeting}, arranca nuestra programación. Retomamos la programación.
-greeting	{greeting}, arranca nuestra programación. Seguimos con nuestra selección.
-greeting	{greeting}, arranca nuestra programación. La música continúa.
-greeting	{greeting}, arranca nuestra programación. Gracias por acompañarnos.
-greeting	{greeting}, arranca nuestra programación. Continuamos nuestro recorrido.
-greeting	{greeting}, es momento de escuchar. Retomamos la programación.
-greeting	{greeting}, es momento de escuchar. Seguimos con nuestra selección.
-greeting	{greeting}, es momento de escuchar. La música continúa.
-greeting	{greeting}, es momento de escuchar. Gracias por acompañarnos.
-greeting	{greeting}, es momento de escuchar. Continuamos nuestro recorrido.
-greeting	{greeting}, comienza el recorrido sonoro. Retomamos la programación.
-greeting	{greeting}, comienza el recorrido sonoro. Seguimos con nuestra selección.
-greeting	{greeting}, comienza el recorrido sonoro. La música continúa.
-greeting	{greeting}, comienza el recorrido sonoro. Gracias por acompañarnos.
-greeting	{greeting}, comienza el recorrido sonoro. Continuamos nuestro recorrido.
-hour	{clock} Retomamos la programación.
-hour	{clock} Seguimos con nuestra selección.
-hour	{clock} La música continúa.
-hour	{clock} Gracias por acompañarnos.
-hour	{clock} Continuamos nuestro recorrido.
-hour	Hora de actualizar el reloj. {clock} Retomamos la programación.
-hour	Hora de actualizar el reloj. {clock} Seguimos con nuestra selección.
-hour	Hora de actualizar el reloj. {clock} La música continúa.
-hour	Hora de actualizar el reloj. {clock} Gracias por acompañarnos.
-hour	Hora de actualizar el reloj. {clock} Continuamos nuestro recorrido.
-hour	Una breve referencia horaria. {clock} Retomamos la programación.
-hour	Una breve referencia horaria. {clock} Seguimos con nuestra selección.
-hour	Una breve referencia horaria. {clock} La música continúa.
-hour	Una breve referencia horaria. {clock} Gracias por acompañarnos.
-hour	Una breve referencia horaria. {clock} Continuamos nuestro recorrido.
-hour	El reloj marca este momento. {clock} Retomamos la programación.
-hour	El reloj marca este momento. {clock} Seguimos con nuestra selección.
-hour	El reloj marca este momento. {clock} La música continúa.
-hour	El reloj marca este momento. {clock} Gracias por acompañarnos.
-hour	El reloj marca este momento. {clock} Continuamos nuestro recorrido.
-hour	Actualizamos la hora. {clock} Retomamos la programación.
-hour	Actualizamos la hora. {clock} Seguimos con nuestra selección.
-hour	Actualizamos la hora. {clock} La música continúa.
-hour	Actualizamos la hora. {clock} Gracias por acompañarnos.
-hour	Actualizamos la hora. {clock} Continuamos nuestro recorrido.
-hour	Un vistazo al reloj. {clock} Retomamos la programación.
-hour	Un vistazo al reloj. {clock} Seguimos con nuestra selección.
-hour	Un vistazo al reloj. {clock} La música continúa.
-hour	Un vistazo al reloj. {clock} Gracias por acompañarnos.
-hour	Un vistazo al reloj. {clock} Continuamos nuestro recorrido.
-hour	Información horaria. {clock} Retomamos la programación.
-hour	Información horaria. {clock} Seguimos con nuestra selección.
-hour	Información horaria. {clock} La música continúa.
-hour	Información horaria. {clock} Gracias por acompañarnos.
-hour	Información horaria. {clock} Continuamos nuestro recorrido.
-hour	Es momento de conocer la hora. {clock} Retomamos la programación.
-hour	Es momento de conocer la hora. {clock} Seguimos con nuestra selección.
-hour	Es momento de conocer la hora. {clock} La música continúa.
-hour	Es momento de conocer la hora. {clock} Gracias por acompañarnos.
-hour	Es momento de conocer la hora. {clock} Continuamos nuestro recorrido.
-hour	Nuestro reloj al aire. {clock} Retomamos la programación.
-hour	Nuestro reloj al aire. {clock} Seguimos con nuestra selección.
-hour	Nuestro reloj al aire. {clock} La música continúa.
-hour	Nuestro reloj al aire. {clock} Gracias por acompañarnos.
-hour	Nuestro reloj al aire. {clock} Continuamos nuestro recorrido.
-hour	En la programación, la hora. {clock} Retomamos la programación.
-hour	En la programación, la hora. {clock} Seguimos con nuestra selección.
-hour	En la programación, la hora. {clock} La música continúa.
-hour	En la programación, la hora. {clock} Gracias por acompañarnos.
-hour	En la programación, la hora. {clock} Continuamos nuestro recorrido.
-weather	Vamos con el tiempo. {data} Retomamos la programación.
-weather	Vamos con el tiempo. {data} Seguimos con nuestra selección.
-weather	Vamos con el tiempo. {data} La música continúa.
-weather	Vamos con el tiempo. {data} Gracias por acompañarnos.
-weather	Vamos con el tiempo. {data} Continuamos nuestro recorrido.
-weather	Actualización meteorológica. {data} Retomamos la programación.
-weather	Actualización meteorológica. {data} Seguimos con nuestra selección.
-weather	Actualización meteorológica. {data} La música continúa.
-weather	Actualización meteorológica. {data} Gracias por acompañarnos.
-weather	Actualización meteorológica. {data} Continuamos nuestro recorrido.
-weather	Conozcamos el estado del tiempo. {data} Retomamos la programación.
-weather	Conozcamos el estado del tiempo. {data} Seguimos con nuestra selección.
-weather	Conozcamos el estado del tiempo. {data} La música continúa.
-weather	Conozcamos el estado del tiempo. {data} Gracias por acompañarnos.
-weather	Conozcamos el estado del tiempo. {data} Continuamos nuestro recorrido.
-weather	El reporte del clima. {data} Retomamos la programación.
-weather	El reporte del clima. {data} Seguimos con nuestra selección.
-weather	El reporte del clima. {data} La música continúa.
-weather	El reporte del clima. {data} Gracias por acompañarnos.
-weather	El reporte del clima. {data} Continuamos nuestro recorrido.
-weather	Un vistazo al pronóstico. {data} Retomamos la programación.
-weather	Un vistazo al pronóstico. {data} Seguimos con nuestra selección.
-weather	Un vistazo al pronóstico. {data} La música continúa.
-weather	Un vistazo al pronóstico. {data} Gracias por acompañarnos.
-weather	Un vistazo al pronóstico. {data} Continuamos nuestro recorrido.
-weather	Información meteorológica local. {data} Retomamos la programación.
-weather	Información meteorológica local. {data} Seguimos con nuestra selección.
-weather	Información meteorológica local. {data} La música continúa.
-weather	Información meteorológica local. {data} Gracias por acompañarnos.
-weather	Información meteorológica local. {data} Continuamos nuestro recorrido.
-weather	Una breve referencia del clima. {data} Retomamos la programación.
-weather	Una breve referencia del clima. {data} Seguimos con nuestra selección.
-weather	Una breve referencia del clima. {data} La música continúa.
-weather	Una breve referencia del clima. {data} Gracias por acompañarnos.
-weather	Una breve referencia del clima. {data} Continuamos nuestro recorrido.
-weather	Así está el tiempo. {data} Retomamos la programación.
-weather	Así está el tiempo. {data} Seguimos con nuestra selección.
-weather	Así está el tiempo. {data} La música continúa.
-weather	Así está el tiempo. {data} Gracias por acompañarnos.
-weather	Así está el tiempo. {data} Continuamos nuestro recorrido.
-weather	Compartimos el reporte meteorológico. {data} Retomamos la programación.
-weather	Compartimos el reporte meteorológico. {data} Seguimos con nuestra selección.
-weather	Compartimos el reporte meteorológico. {data} La música continúa.
-weather	Compartimos el reporte meteorológico. {data} Gracias por acompañarnos.
-weather	Compartimos el reporte meteorológico. {data} Continuamos nuestro recorrido.
-weather	Condiciones actuales del tiempo. {data} Retomamos la programación.
-weather	Condiciones actuales del tiempo. {data} Seguimos con nuestra selección.
-weather	Condiciones actuales del tiempo. {data} La música continúa.
-weather	Condiciones actuales del tiempo. {data} Gracias por acompañarnos.
-weather	Condiciones actuales del tiempo. {data} Continuamos nuestro recorrido.
-news	Pasamos a la actualidad. {data} Volvemos a la música.
-news	Pasamos a la actualidad. {data} Continuamos la programación.
-news	Pasamos a la actualidad. {data} Seguimos con la selección.
-news	Pasamos a la actualidad. {data} Gracias por escuchar.
-news	Pasamos a la actualidad. {data} Retomamos nuestro espacio musical.
-news	Un breve boletín. {data} Volvemos a la música.
-news	Un breve boletín. {data} Continuamos la programación.
-news	Un breve boletín. {data} Seguimos con la selección.
-news	Un breve boletín. {data} Gracias por escuchar.
-news	Un breve boletín. {data} Retomamos nuestro espacio musical.
-news	Información de actualidad. {data} Volvemos a la música.
-news	Información de actualidad. {data} Continuamos la programación.
-news	Información de actualidad. {data} Seguimos con la selección.
-news	Información de actualidad. {data} Gracias por escuchar.
-news	Información de actualidad. {data} Retomamos nuestro espacio musical.
-news	Compartimos un titular. {data} Volvemos a la música.
-news	Compartimos un titular. {data} Continuamos la programación.
-news	Compartimos un titular. {data} Seguimos con la selección.
-news	Compartimos un titular. {data} Gracias por escuchar.
-news	Compartimos un titular. {data} Retomamos nuestro espacio musical.
-news	Un momento informativo. {data} Volvemos a la música.
-news	Un momento informativo. {data} Continuamos la programación.
-news	Un momento informativo. {data} Seguimos con la selección.
-news	Un momento informativo. {data} Gracias por escuchar.
-news	Un momento informativo. {data} Retomamos nuestro espacio musical.
-news	Actualización de noticias. {data} Volvemos a la música.
-news	Actualización de noticias. {data} Continuamos la programación.
-news	Actualización de noticias. {data} Seguimos con la selección.
-news	Actualización de noticias. {data} Gracias por escuchar.
-news	Actualización de noticias. {data} Retomamos nuestro espacio musical.
-news	Noticias en nuestra programación. {data} Volvemos a la música.
-news	Noticias en nuestra programación. {data} Continuamos la programación.
-news	Noticias en nuestra programación. {data} Seguimos con la selección.
-news	Noticias en nuestra programación. {data} Gracias por escuchar.
-news	Noticias en nuestra programación. {data} Retomamos nuestro espacio musical.
-news	En el espacio de actualidad. {data} Volvemos a la música.
-news	En el espacio de actualidad. {data} Continuamos la programación.
-news	En el espacio de actualidad. {data} Seguimos con la selección.
-news	En el espacio de actualidad. {data} Gracias por escuchar.
-news	En el espacio de actualidad. {data} Retomamos nuestro espacio musical.
-news	Un reporte breve. {data} Volvemos a la música.
-news	Un reporte breve. {data} Continuamos la programación.
-news	Un reporte breve. {data} Seguimos con la selección.
-news	Un reporte breve. {data} Gracias por escuchar.
-news	Un reporte breve. {data} Retomamos nuestro espacio musical.
-news	Una noticia con su fuente. {data} Volvemos a la música.
-news	Una noticia con su fuente. {data} Continuamos la programación.
-news	Una noticia con su fuente. {data} Seguimos con la selección.
-news	Una noticia con su fuente. {data} Gracias por escuchar.
-news	Una noticia con su fuente. {data} Retomamos nuestro espacio musical.
-context	Conozcamos esta producción. {data} Retomamos la programación.
-context	Conozcamos esta producción. {data} Seguimos con nuestra selección.
-context	Conozcamos esta producción. {data} La música continúa.
-context	Conozcamos esta producción. {data} Gracias por acompañarnos.
-context	Conozcamos esta producción. {data} Continuamos nuestro recorrido.
-context	Un detalle de la selección. {data} Retomamos la programación.
-context	Un detalle de la selección. {data} Seguimos con nuestra selección.
-context	Un detalle de la selección. {data} La música continúa.
-context	Un detalle de la selección. {data} Gracias por acompañarnos.
-context	Un detalle de la selección. {data} Continuamos nuestro recorrido.
-context	Información de la ficha musical. {data} Retomamos la programación.
-context	Información de la ficha musical. {data} Seguimos con nuestra selección.
-context	Información de la ficha musical. {data} La música continúa.
-context	Información de la ficha musical. {data} Gracias por acompañarnos.
-context	Información de la ficha musical. {data} Continuamos nuestro recorrido.
-context	Un apunte sobre la canción. {data} Retomamos la programación.
-context	Un apunte sobre la canción. {data} Seguimos con nuestra selección.
-context	Un apunte sobre la canción. {data} La música continúa.
-context	Un apunte sobre la canción. {data} Gracias por acompañarnos.
-context	Un apunte sobre la canción. {data} Continuamos nuestro recorrido.
-context	Compartimos un dato del catálogo. {data} Retomamos la programación.
-context	Compartimos un dato del catálogo. {data} Seguimos con nuestra selección.
-context	Compartimos un dato del catálogo. {data} La música continúa.
-context	Compartimos un dato del catálogo. {data} Gracias por acompañarnos.
-context	Compartimos un dato del catálogo. {data} Continuamos nuestro recorrido.
-context	Un momento de contexto musical. {data} Retomamos la programación.
-context	Un momento de contexto musical. {data} Seguimos con nuestra selección.
-context	Un momento de contexto musical. {data} La música continúa.
-context	Un momento de contexto musical. {data} Gracias por acompañarnos.
-context	Un momento de contexto musical. {data} Continuamos nuestro recorrido.
-context	Detrás de esta selección. {data} Retomamos la programación.
-context	Detrás de esta selección. {data} Seguimos con nuestra selección.
-context	Detrás de esta selección. {data} La música continúa.
-context	Detrás de esta selección. {data} Gracias por acompañarnos.
-context	Detrás de esta selección. {data} Continuamos nuestro recorrido.
-context	Un detalle de nuestra programación. {data} Retomamos la programación.
-context	Un detalle de nuestra programación. {data} Seguimos con nuestra selección.
-context	Un detalle de nuestra programación. {data} La música continúa.
-context	Un detalle de nuestra programación. {data} Gracias por acompañarnos.
-context	Un detalle de nuestra programación. {data} Continuamos nuestro recorrido.
-context	Información sobre la música. {data} Retomamos la programación.
-context	Información sobre la música. {data} Seguimos con nuestra selección.
-context	Información sobre la música. {data} La música continúa.
-context	Información sobre la música. {data} Gracias por acompañarnos.
-context	Información sobre la música. {data} Continuamos nuestro recorrido.
-context	Un breve contexto de la pieza. {data} Retomamos la programación.
-context	Un breve contexto de la pieza. {data} Seguimos con nuestra selección.
-context	Un breve contexto de la pieza. {data} La música continúa.
-context	Un breve contexto de la pieza. {data} Gracias por acompañarnos.
-context	Un breve contexto de la pieza. {data} Continuamos nuestro recorrido.
+greeting	{greeting}.
+greeting	{greeting}, comienza nuestra sesión.
+greeting	{greeting}, seguimos al aire.
+greeting	{greeting}, damos inicio a la selección.
+greeting	{greeting}, una nueva sesión musical.
+greeting	{greeting}, gracias por estar en sintonía.
+greeting	{greeting}, volvemos a la música.
+greeting	{greeting}, arranca nuestra programación.
+greeting	{greeting}, es momento de escuchar.
+greeting	{greeting}, comienza el recorrido sonoro.
+greeting	{greeting}. Abrimos nuestra selección.
+greeting	{greeting}. Arranca esta sesión musical.
+greeting	{greeting}. Hay música preparada para este momento.
+greeting	{greeting}. Iniciamos con una nueva canción.
+greeting	{greeting}. El micrófono da paso a las melodías.
+greeting	{greeting}. Comienza otra jornada musical.
+greeting	{greeting}. Disfrutemos de lo que viene.
+greeting	{greeting}. Ya está listo el repertorio.
+greeting	{greeting}. Abrimos el espacio de canciones.
+greeting	{greeting}. Hoy nos acompaña la música.
+greeting	{greeting}. Empezamos por una nueva interpretación.
+greeting	{greeting}. Gracias por sintonizar.
+greeting	{greeting}. Damos inicio a este recorrido sonoro.
+greeting	{greeting}. Hay mucho por escuchar.
+greeting	{greeting}. Nos ponemos en marcha con el primer tema.
+greeting	{greeting}. Vamos a compartir algunas canciones.
+greeting	{greeting}. Abre la sesión una nueva melodía.
+greeting	{greeting}. Bienvenidos a este espacio musical.
+greeting	{greeting}. Arrancamos sin más demora.
+greeting	{greeting}. Que la primera melodía marque el comienzo.
+greeting	{greeting}. Damos paso a las primeras notas.
+greeting	{greeting}. Tenemos una selección por delante.
+greeting	{greeting}. Dejamos que la música abra el camino.
+greeting	{greeting}. En el aire, nuestra selección de hoy.
+greeting	{greeting}. Un saludo antes de comenzar.
+greeting	{greeting}. El turno es de la música.
+greeting	{greeting}. Nos espera un recorrido por el repertorio.
+greeting	{greeting}. Vamos directo a las canciones.
+greeting	{greeting}. Iniciamos el espacio de música.
+greeting	{greeting}. Hoy hay repertorio para disfrutar.
+greeting	{greeting}. El día tiene su propio sonido.
+greeting	{greeting}. Aquí comienza un nuevo momento musical.
+greeting	{greeting}. Abrimos con el tema elegido.
+greeting	{greeting}. Empieza una nueva selección.
+greeting	{greeting}. Ya podemos escuchar la primera pieza.
+greeting	{greeting}. Una canción para comenzar.
+greeting	{greeting}. De entrada, un poco de música.
+greeting	{greeting}. Que comience el recorrido musical.
+greeting	{greeting}. Listo el comienzo de la sesión.
+greeting	{greeting}. Retomamos nuestro espacio de escucha.
+hour	{clock}
+hour	Hora de actualizar el reloj. {clock}
+hour	Una breve referencia horaria. {clock}
+hour	El reloj marca este momento. {clock}
+hour	Actualizamos la hora. {clock}
+hour	Un vistazo al reloj. {clock}
+hour	Información horaria. {clock}
+hour	Es momento de conocer la hora. {clock}
+hour	Nuestro reloj al aire. {clock}
+hour	En la programación, la hora. {clock}
+hour	Un dato del momento. {clock}
+hour	Breve referencia horaria. {clock}
+hour	El reloj nos indica lo siguiente. {clock}
+hour	Hacemos una pausa para la hora. {clock}
+hour	Antes de seguir, la hora actual. {clock}
+hour	Marcamos la hora en nuestra programación. {clock}
+hour	Información horaria al momento. {clock}
+hour	Ponemos el reloj al día. {clock}
+hour	Entre canciones, compartimos la hora. {clock}
+hour	Una actualización de la hora. {clock}
+hour	Consultamos el reloj. {clock}
+hour	Aquí tienes la hora actual. {clock}
+hour	Un pequeño recordatorio horario. {clock}
+hour	Tenemos la hora de este momento. {clock}
+hour	La hora que marca el dispositivo. {clock}
+hour	El reloj sigue su curso. {clock}
+hour	Antes de continuar, una referencia de tiempo. {clock}
+hour	Un instante para actualizar la hora. {clock}
+hour	Desde la cabina, la hora. {clock}
+hour	No perdamos de vista el reloj. {clock}
+hour	Un aviso breve de tiempo. {clock}
+hour	Hacemos una actualización horaria. {clock}
+hour	La música sigue y el reloj también. {clock}
+hour	Una nota para situarnos en el tiempo. {clock}
+hour	Tomamos un momento para la hora. {clock}
+hour	Vamos con el dato horario. {clock}
+hour	Punto de referencia en la sesión. {clock}
+hour	El reloj señala la hora actual. {clock}
+hour	Entre melodías, el dato del reloj. {clock}
+hour	Informamos la hora local. {clock}
+hour	Una breve señal horaria. {clock}
+hour	La hora, antes de otra canción. {clock}
+hour	Revisamos la hora. {clock}
+hour	Una referencia para continuar. {clock}
+hour	La programación tiene también su reloj. {clock}
+hour	Un momento para situarnos. {clock}
+hour	Pasamos al aviso de la hora. {clock}
+hour	El reloj de la sesión marca lo siguiente. {clock}
+hour	Uy, cómo avanza el reloj. {clock}
+hour	Oye, tenemos la hora. {clock}
+weather	Vamos con el tiempo. {data}
+weather	Actualización meteorológica. {data}
+weather	Conozcamos el estado del tiempo. {data}
+weather	El reporte del clima. {data}
+weather	Un vistazo al pronóstico. {data}
+weather	Información meteorológica local. {data}
+weather	Una breve referencia del clima. {data}
+weather	Así está el tiempo. {data}
+weather	Compartimos el reporte meteorológico. {data}
+weather	Condiciones actuales del tiempo. {data}
+weather	Un vistazo a las condiciones actuales. {data}
+weather	Compartimos el reporte del tiempo. {data}
+weather	Una breve actualización meteorológica. {data}
+weather	Estas son las condiciones reportadas. {data}
+weather	Consulta de las condiciones exteriores. {data}
+weather	Vamos con la información meteorológica. {data}
+weather	El reporte local indica lo siguiente. {data}
+weather	Una nota sobre el ambiente exterior. {data}
+weather	Entre canciones, el reporte meteorológico. {data}
+weather	La actualización del clima es esta. {data}
+weather	Un dato para tener en cuenta al salir. {data}
+weather	Pasamos a las condiciones del tiempo. {data}
+weather	La información disponible sobre el tiempo. {data}
+weather	Un momento para el reporte local. {data}
+weather	Así figura el tiempo en el reporte. {data}
+weather	Tenemos una actualización de condiciones. {data}
+weather	Breve información del ambiente. {data}
+weather	Una referencia meteorológica del momento. {data}
+weather	Revisamos el estado del tiempo. {data}
+weather	Con los datos disponibles, este es el reporte. {data}
+weather	El parte meteorológico señala lo siguiente. {data}
+weather	Información sobre las condiciones actuales. {data}
+weather	Una pausa para consultar el clima. {data}
+weather	Desde nuestra programación, el reporte del tiempo. {data}
+weather	Este es el dato meteorológico disponible. {data}
+weather	Un pequeño espacio para el clima. {data}
+weather	El tiempo, en pocas palabras. {data}
+weather	Tomamos nota del reporte exterior. {data}
+weather	Tenemos datos del estado del tiempo. {data}
+weather	Las condiciones de hoy, según el reporte. {data}
+weather	Consultamos la información meteorológica disponible. {data}
+weather	El ambiente exterior, según los datos. {data}
+weather	Una breve nota del tiempo local. {data}
+weather	Le damos paso al reporte del clima. {data}
+weather	Aquí va el parte del tiempo. {data}
+weather	Conozcamos las condiciones registradas. {data}
+weather	Un momento de información meteorológica. {data}
+weather	Compartimos las condiciones disponibles. {data}
+weather	Uy, vamos a mirar el clima. {data}
+weather	A ver qué nos trae el tiempo. {data}
+news	Un titular de actualidad. {data}
+news	Compartimos esta información. {data}
+news	Pasamos al boletín informativo. {data}
+news	Una noticia antes de continuar. {data}
+news	La información disponible es la siguiente. {data}
+news	Hacemos espacio para la actualidad. {data}
+news	En nuestro espacio informativo. {data}
+news	Un breve reporte de noticias. {data}
+news	Conozcamos este titular. {data}
+news	Una actualización informativa. {data}
+news	Le damos paso a la noticia. {data}
+news	La actualidad también tiene su espacio. {data}
+news	Un momento para la información. {data}
+news	Este es uno de los titulares disponibles. {data}
+news	Compartimos una nota informativa. {data}
+news	Entre canciones, una noticia. {data}
+news	Pasamos a la información de actualidad. {data}
+news	Un vistazo al panorama informativo. {data}
+news	Presentamos este reporte. {data}
+news	Esta es la nota del boletín. {data}
+news	Abrimos un breve espacio de noticias. {data}
+news	La siguiente información forma parte de nuestro boletín. {data}
+news	Una pausa informativa. {data}
+news	El titular que compartimos es este. {data}
+news	Con la fuente correspondiente, la noticia. {data}
+news	Tenemos el siguiente reporte informativo. {data}
+news	Vamos con la noticia disponible. {data}
+news	Información entre melodías. {data}
+news	Un breve momento de actualidad. {data}
+news	Presentamos un titular y su fuente. {data}
+news	Esta es la información seleccionada. {data}
+news	Un espacio para conocer las noticias. {data}
+news	Actualidad en pocas palabras. {data}
+news	El boletín incluye esta información. {data}
+news	Damos paso al reporte. {data}
+news	Nuestra nota informativa es la siguiente. {data}
+news	En el turno de la actualidad. {data}
+news	Compartimos el siguiente titular. {data}
+news	Un pequeño boletín de información. {data}
+news	La noticia de esta intervención. {data}
+news	El espacio informativo presenta lo siguiente. {data}
+news	Un dato de actualidad con su fuente. {data}
+news	Pasamos a una breve noticia. {data}
+news	Esta información proviene del reporte disponible. {data}
+news	Concluimos la pausa musical con este titular. {data}
+news	La actualidad en nuestra programación. {data}
+news	En esta pausa, el siguiente titular. {data}
+news	Una noticia del boletín. {data}
+news	La información de este momento. {data}
+news	Un reporte antes de la música. {data}
+context	Conozcamos esta producción. {data}
+context	Un detalle de la selección. {data}
+context	Información de la ficha musical. {data}
+context	Un apunte sobre la canción. {data}
+context	Compartimos un dato del catálogo. {data}
+context	Un momento de contexto musical. {data}
+context	Detrás de esta selección. {data}
+context	Un detalle de nuestra programación. {data}
+context	Información sobre la música. {data}
+context	Un breve contexto de la pieza. {data}
+context	Conozcamos un detalle de esta música. {data}
+context	Detrás de una grabación hay información interesante. {data}
+context	Un dato de nuestro repertorio. {data}
+context	La ficha musical nos aporta este detalle. {data}
+context	Un momento para conocer mejor lo que escuchamos. {data}
+context	Entre melodías, un dato de contexto. {data}
+context	La historia de la música también merece espacio. {data}
+context	Compartimos un detalle discográfico. {data}
+context	Un dato para entender mejor la selección. {data}
+context	Vale la pena conocer esta información. {data}
+context	Veamos qué nos cuenta el catálogo. {data}
+context	Una nota sobre el repertorio. {data}
+context	Antes de seguir, un detalle musical. {data}
+context	Conozcamos algo más de esta pieza. {data}
+context	La selección tiene también su contexto. {data}
+context	Esta es una curiosidad musical. {data}
+context	Un poco de información detrás del sonido. {data}
+context	Nos detenemos un momento en la ficha musical. {data}
+context	Compartimos una breve referencia musical. {data}
+context	El repertorio nos deja este dato. {data}
+context	Un detalle que acompaña la escucha. {data}
+context	Una pincelada de conocimiento musical. {data}
+context	La información de esta selección. {data}
+context	Un dato relacionado con nuestra sesión. {data}
+context	Escuchar también es descubrir. {data}
+context	Conozcamos el contexto de lo que suena. {data}
+context	Una nota para enriquecer la escucha. {data}
+context	El turno de un dato musical. {data}
+context	Este detalle merece un momento. {data}
+context	Un pequeño espacio de cultura musical. {data}
+context	La música nos ofrece algo más que sonido. {data}
+context	Compartimos información del repertorio. {data}
+context	Una referencia musical para recordar. {data}
+context	Un instante para descubrir un dato. {data}
+context	Una curiosidad de la selección. {data}
+context	En nuestro recorrido, una nota de contexto. {data}
+context	Conozcamos la información disponible. {data}
+context	Una pausa para saber un poco más. {data}
+context	La selección musical tiene este dato. {data}
+context	Antes de otra melodía, una curiosidad. {data}
 fact	Actualizamos nuestra información. El tempo indica la velocidad del pulso musical.
 fact	Compartimos el siguiente dato. El timbre permite distinguir instrumentos que tocan la misma nota.
 fact	En nuestro espacio informativo. La dinámica describe los cambios de intensidad de una interpretación.

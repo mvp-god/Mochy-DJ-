@@ -56,7 +56,6 @@ internal fun MochyDjSettings() {
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
     var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", false)) }
     var introMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive"))) }
-    var personality by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.FmPersonality.from(prefs.getString("fmPersonality", "original"))) }
     var expressive by remember { mutableStateOf(prefs.getBoolean("fmExpressiveFish", true)) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
     var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
@@ -174,14 +173,8 @@ internal fun MochyDjSettings() {
             Text("Datos musicales generales, sin conexión ni modelo generativo.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
-        Text("200 presentaciones por personalidad y 50 variantes por cada otro servicio. Rotaciones independientes y persistentes.", style = MaterialTheme.typography.bodySmall)
-        Text("Personalidad FM", style = MaterialTheme.typography.titleMedium)
-        com.mochyy.mochymusic.playback.dj.FmPersonality.values().forEach { style ->
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                RadioButton(selected = personality == style, onClick = { personality = style; prefs.edit().putString("fmPersonality", style.id).apply() })
-                Text(style.label + " · 500 expresiones")
-            }
-        }
+        Text("Personalidad FM automática", style = MaterialTheme.typography.titleMedium)
+        Text("El locutor elige entre seis estilos y 3000 expresiones según la intervención, el horario y los metadatos disponibles. Evita fragmentos recientes y mantiene la misma voz.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Interpretación emocional Fish (experimental)", expressive) { expressive = it; prefs.edit().putBoolean("fmExpressiveFish", it).apply() }
         Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Intro inteligente y transiciones (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
