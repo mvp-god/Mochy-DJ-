@@ -14,8 +14,12 @@ import kotlinx.coroutines.flow.first
 internal class FmContextLoader(
     private val app: Context,
     private val database: MusicDatabase,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    historyAllowed: () -> Boolean = { true }
 ) {
+    private val artistKnowledge = FmArtistKnowledge(app,database,historyAllowed)
+    fun artistFact(song: MediaMetadata) = artistKnowledge.select(song)
+    fun consumeArtistFact(fact: FmContextFact) = artistKnowledge.consume(fact)
     private data class Key(val id: String, val title: String, val artists: List<String>, val album: String?)
     private data class Entry(val snapshot: FmContextSnapshot, val at: Long, val complete: Boolean)
     private val cache = LinkedHashMap<Key, Entry>()
@@ -32,14 +36,18 @@ internal class FmContextLoader(
     fun snapshot(song: MediaMetadata): FmContextSnapshot =
         if (OfflineMode.isOn) local(song) else cached(song) ?: local(song)
 
-    fun refresh(current: MediaMetadata, next: MediaMetadata?) {
-        if (OfflineMode.isOn) { clear(); return }
+    fun refresh(current: MediaMetadata, next: MediaMetadata?, artistEnabled: Boolean = true) {
+        if (!artistEnabled) artistKnowledge.stop()
+        val mayFetch = !OfflineMode.isOn &&
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).metadataReserve
+        val artistDue = artistEnabled && artistKnowledge.needsRefresh(current)
         val now = SystemClock.elapsedRealtime()
         if (!FmEfficiencyPolicy.contextCheckDue(now, lastCheckAt,
                 lastCurrentId == current.id && lastNextId == next?.id)) return
         val songs = listOfNotNull(current, next).distinctBy(::key)
         val keys = songs.map(::key)
-        val alreadyCurrent = keys == wanted && (job?.isActive == true || songs.all { cached(it) != null })
+        val alreadyCurrent = keys == wanted && (job?.isActive == true ||
+            (!artistDue && (!mayFetch || songs.all { cached(it) != null })))
         if (!alreadyCurrent) stop()
         lastCheckAt = now
         lastCurrentId = current.id
@@ -49,7 +57,8 @@ internal class FmContextLoader(
         job = scope.launch {
             for (song in songs) {
                 ensureActive()
-                if (OfflineMode.isOn) break
+                if (!mayFetch || OfflineMode.isOn ||
+                    !com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).metadataReserve) break
                 if (cached(song) != null) continue
                 var partial: SongAbout? = null
                 try {
@@ -67,6 +76,7 @@ internal class FmContextLoader(
                 cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
             }
+            if (artistEnabled && artistDue) artistKnowledge.refresh(current)
         }
     }
 
@@ -74,7 +84,7 @@ internal class FmContextLoader(
         job?.cancel(); job = null; wanted = emptyList()
         lastCheckAt = -1000L; lastCurrentId = null; lastNextId = null
     }
-    fun clear() { stop(); cache.clear() }
+    fun clear() { stop(); cache.clear(); artistKnowledge.stop() }
 
     private fun local(song: MediaMetadata) = FmContextSnapshot(
         trackId = song.id,

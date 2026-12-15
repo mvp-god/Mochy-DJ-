@@ -1136,7 +1136,7 @@ class MusicService :
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
-        }) {
+        }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true
             reconcileFmVolume()

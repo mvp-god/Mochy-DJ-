@@ -12,7 +12,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -34,7 +34,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private val bulletins = FmBulletinCoordinator(app, prefs, scope)
     private val contextSchedule = HourSchedule(600_000L)
     private val contextEngine = FmContextEngine()
-    private val contextLoader = FmContextLoader(app, database, scope)
+    private val contextLoader = FmContextLoader(app, database, scope, historyAllowed)
     private var currentKey: String? = null
     private var active: Job? = null
     private var target: ExoPlayer? = null
@@ -113,7 +113,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val contextEnabled = enabled && prefs.getBoolean("fmContext", false)
         val contextPending = contextSchedule.tick(now, System.currentTimeMillis(), sessionPlaying,
             contextEnabled, prefs.getInt("fmContextInterval", 15), false)
-        if (!contextEnabled || OfflineMode.isOn) contextLoader.clear()
+        if (!contextEnabled) contextLoader.clear()
         if (!contextEnabled) contextEngine.reset()
         bulletins.tick(now, System.currentTimeMillis(), sessionPlaying, enabled)
         if (now - lastDiagnosticsAt >= 1000L) {
@@ -152,11 +152,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val mode = if (introEnabled) FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive")) else "overlay"
         if (introEnabled && id != null) intro.load(key, id) else intro.clear()
         val metadata = item.metadata?.takeIf { it.id == id }
-        if (contextEnabled && !OfflineMode.isOn && metadata != null) {
+        if (contextEnabled && metadata != null) {
             val nextIndex = player.nextMediaItemIndex
             val nextMetadata = if (nextIndex in 0 until player.mediaItemCount && nextIndex != player.currentMediaItemIndex)
                 player.getMediaItemAt(nextIndex).metadata else null
-            contextLoader.refresh(metadata, nextMetadata)
+            contextLoader.refresh(metadata, nextMetadata, prefs.getBoolean("fmContextArtist",true))
         }
         if (active?.isCompleted == false) {
             if (blocked != null && !preparingTransition) { generation++; pausedDeck = null; cancel(); return }
@@ -183,7 +183,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val greetingPending = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
         val contextCandidate = if (contextPending && metadata != null) {
             val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
-            contextEngine.select(contextLoader.snapshot(metadata), enabledKinds)
+            contextLoader.artistFact(metadata)?.takeIf { FmContextKind.ARTIST in enabledKinds } ?:
+                contextEngine.select(contextLoader.snapshot(metadata), enabledKinds)
         } else null
         val externalCandidates = bulletins.candidates(now, System.currentTimeMillis())
         val readyKinds = mutableSetOf<FmIntervention>()
@@ -235,7 +236,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         val genre = metadata?.let { contextLoader.snapshot(it).genre?.value }
         val artistIdentity = metadata?.artists?.singleOrNull()?.id
-        val contextualPrefix = if (songDue && phrasesEnabled) continuity.prefix(id.orEmpty(),artistIdentity,genre) else null
+        val contextualPrefix = if (songDue && phrasesEnabled && historyAllowed()) continuity.prefix(id.orEmpty(),artistIdentity,genre) else null
         val songPhrase = if (songDue && phrasesEnabled) contextualPrefix ?: choose(FmIntervention.SONG) else null
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val prefix = songPhrase?.trimEnd(':', '.', '…')?.plus(".")
@@ -372,7 +373,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
-                                continuity.consumed(id.orEmpty(),artistIdentity,genre)
+                                if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
                             }
                             delivery.consumed(profile)
                             selectedPhrases.forEach { (kind,phrase) ->
@@ -382,7 +383,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmActivePersonality",profile.label).apply()
                             if (factDue) facts.consumed()
                             if (greetingDue) intelligence.consumeGreeting()
-                            if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact) }
+                            if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact); contextLoader.consumeArtistFact(contextFact) }
                             if (external != null) bulletins.consume(external)
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
