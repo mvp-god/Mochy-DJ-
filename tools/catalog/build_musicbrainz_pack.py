@@ -44,6 +44,20 @@ def verify(path, digestfile):
         raise ValueError("upstream checksum mismatch")
     return got
 
+class SequentialMember(io.RawIOBase):
+    """Adapt a non-seekable streaming tar member to the text decoder."""
+    def __init__(self, member):
+        super().__init__()
+        self.member = member
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        chunk = self.member.read(len(buffer))
+        buffer[:len(chunk)] = chunk
+        return len(chunk)
+
 def convert(reader, target, limit, require_real=True):
     rows = csv.reader(reader)
     first = next(rows)
@@ -109,7 +123,26 @@ def selftest():
         n,c,_ = convert(inp,out,10,False)
         assert n == 1 and c == [("mia","eddie santiago")]
         assert gzip.open(out,"rt",encoding="utf-8").read().splitlines()[1].startswith("Mía\tEddie Santiago")
-        print("Synthetic catalog conversion checks passed")
+        # Exercise the same non-seekable TAR path used in production, including
+        # multiline quoted fields and UTF-8. StringIO alone missed this bug.
+        payload = io.StringIO(newline="")
+        writer = csv.writer(payload)
+        writer.writerow(COLUMNS)
+        writer.writerow(["1","2","{}","Eddie Santiago","", "Album,\nsegunda línea","00000000-0000-0000-0000-000000000001","Mía","","1"])
+        raw = payload.getvalue().encode("utf-8")
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive,mode="w") as tar:
+            info = tarfile.TarInfo("canonical_musicbrainz_data.csv")
+            info.size = len(raw)
+            tar.addfile(info,io.BytesIO(raw))
+        archive.seek(0)
+        with tarfile.open(fileobj=archive,mode="r|") as tar:
+            for member in tar:
+                with tar.extractfile(member) as data, io.TextIOWrapper(io.BufferedReader(SequentialMember(data)),encoding="utf-8",newline="") as reader:
+                    n,c,_ = convert(reader,out,10,False)
+                    assert n == 1 and c == [("mia","eddie santiago")]
+        assert "Album, segunda línea" in gzip.open(out,"rt",encoding="utf-8").read()
+        print("Synthetic catalog conversion and non-seekable TAR checks passed")
 
 def main():
     p=argparse.ArgumentParser()
@@ -136,8 +169,12 @@ def main():
                     if found:
                         raise ValueError("duplicate canonical CSV")
                     found=True
-                    with tar.extractfile(member) as data, io.TextIOWrapper(data,encoding="utf-8",newline="") as reader:
+                    with tar.extractfile(member) as data, io.TextIOWrapper(io.BufferedReader(SequentialMember(data)),encoding="utf-8",newline="") as reader:
                         n,coverage,artists=convert(reader,output,args.limit)
+        # tarfile stops at the end marker; drain any remaining padding before
+        # waiting so the decompressor cannot block on a full stdout pipe.
+        while proc.stdout.read(1024 * 1024):
+            pass
         if proc.wait() != 0 or not found:
             raise ValueError("failed to read canonical CSV")
     finally:
