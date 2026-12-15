@@ -109,13 +109,13 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 659 and failures == 0, (total, failures)
+          assert total >= 667 and failures == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "FmBrainRecoveryTest": 8, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")

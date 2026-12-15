@@ -28,6 +28,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         prefs.edit().putString("fmRecentTemplatesV2",it).apply()
     }
     private val delivery = FmDeliveryDirector()
+    private val continuity = FmContinuity()
     private val intro = SmartIntroLoader(database, scope)
     private var activeIntroEnd: Long? = null
     private val bulletins = FmBulletinCoordinator(app, prefs, scope)
@@ -100,6 +101,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val sessionPlaying = playing || (enabled && key != null && isTransition && player?.playWhenReady == true)
         if (scheduler.newSession(now, sessionPlaying)) {
             intelligence.resetGreeting()
+            continuity.reset()
             gate.reset()
             gate.observe(key)
         }
@@ -125,7 +127,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             intro.clear()
             intelligence.resetGreeting()
             scheduler.reset()
-            if (currentKey != null) { generation++; currentKey = null; gate.reset() }
+            if (currentKey != null) { generation++; currentKey = null; gate.reset(); continuity.reset() }
             cancel()
             updateStatus("Locutor desactivado")
             return
@@ -231,7 +233,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             selectedPhrases += kind to phrase
             return phrase.replace("Mochy DJ", "Mochi DJ")
         }
-        val songPhrase = if (songDue && phrasesEnabled) choose(FmIntervention.SONG) else null
+        val genre = metadata?.let { contextLoader.snapshot(it).genre?.value }
+        val artistIdentity = metadata?.artists?.singleOrNull()?.id
+        val contextualPrefix = if (songDue && phrasesEnabled) continuity.prefix(id.orEmpty(),artistIdentity,genre) else null
+        val songPhrase = if (songDue && phrasesEnabled) contextualPrefix ?: choose(FmIntervention.SONG) else null
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val prefix = songPhrase?.trimEnd(':', '.', '…')?.plus(".")
         val detail = title + if (artist.isBlank()) "." else ", de " + artist + "."
@@ -248,6 +253,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val hourMinute = System.currentTimeMillis() / 60_000L
         val currentGeneration = generation
         val intentEpoch = transportEpoch
+        val speechPlan = FmSpeechPlan(key,currentGeneration,intentEpoch,now,plan.toList())
         val speechDevice = outputDevice()
         speechRouteId = speechDevice?.id
         target = player
@@ -284,7 +290,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         DjVoice.attack(app).toLong() + DjVoice.release(app).toLong()) } == true
                 fun valid() = sameTrack() && lastBlocked == null && prefs.getBoolean("enabled", false) &&
                     (player.isPlaying || (pausedDeck === player && !player.playWhenReady && pauseAllowed(player)))
-                if (!valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
+                if (!speechPlan.valid(currentKey,generation,transportEpoch,SystemClock.elapsedRealtime()) ||
+                    !valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
                 val fits = fitsIntro()
                 val pause = introEnabled && FmAdaptivePolicy.shouldPause(mode, pausePriority, fits, pauseAllowed(player), duration)
                 if (introEnabled && mode == "intro" && !fits) { updateStatus("Intro inteligente · locución no cabe"); return@launch }
@@ -317,10 +324,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                 }
                 DjVoice.playAll(app, clips, preferredDevice = speechDevice, masterGain = masterGain, beforeStart = {
-                        if (!valid()) throw CancellationException("Track changed")
+                        if (!valid() || (!started && !speechPlan.valid(currentKey,generation,transportEpoch,SystemClock.elapsedRealtime())))
+                            throw CancellationException("Track changed or speech plan expired")
                         // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
                         validatePendingSpeech()
-                        if (!speechFitsWindow(speechBudget, DjVoice.attack(app).toLong())) {
+                        val canUseOwnedPause = !started && introEnabled && pausePriority &&
+                            FmAdaptivePolicy.shouldPause(mode,true,fitsIntro(),pauseAllowed(player),duration)
+                        if (!canUseOwnedPause && !speechFitsWindow(speechBudget, DjVoice.attack(app).toLong())) {
                             updateStatus("FM · locución aplazada por transición")
                             throw CancellationException("Insufficient speech window")
                         }
@@ -362,6 +372,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 gate.started(SystemClock.elapsedRealtime())
+                                continuity.consumed(id.orEmpty(),artistIdentity,genre)
                             }
                             delivery.consumed(profile)
                             selectedPhrases.forEach { (kind,phrase) ->
@@ -379,8 +390,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 // Mark the clock announcement consumed only when the whole clip finished.
                 if (hourDue) hours.consumed()
                 speechInProgress = false
-                resumeOwned()
-                ramp(1f, DjVoice.release(app))
+                // Resume owned pauses at the current user gain, never a stale zero gain.
+                if (pausedDeck === player) { volume(1f); resumeOwned() }
+                else ramp(1f, DjVoice.release(app))
                 updateStatus(if (external != null) "Boletín anunciado · ${external.source}" else if (contextFact != null) "Contexto musical anunciado · ${contextFact.source}" else if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
                 prefs.edit().putString("lastStatus", "Última locución reproducida").apply()
             } catch (e: TimeoutCancellationException) {

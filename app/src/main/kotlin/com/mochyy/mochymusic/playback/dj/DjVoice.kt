@@ -129,9 +129,10 @@ internal object DjVoice {
 
     private val fishMutex = Mutex()
     private var retryAt = 0L
+    private var retryModel = ""
     private fun cache(context: Context) = FishVoiceCache(File(context.cacheDir, "dj-fish"))
     private fun model(pref: android.content.SharedPreferences) =
-        pref.getString("fish_model", "s3-pro-free").orEmpty().ifBlank { "s3-pro-free" }
+        FmVoiceModelPolicy.cloudModel(pref.getString("fish_model", "s3-pro-free"))
 
     suspend fun cacheStats(context: Context): Pair<Int, Long> = withContext(Dispatchers.IO) {
         fishMutex.withLock { cache(context).prune(); cache(context).stats() }
@@ -154,7 +155,8 @@ internal object DjVoice {
                     val pref = prefs(context)
                     val id = pref.getString("fish_voice", "").orEmpty().trim()
                     require(id.isNotBlank()) { "Falta el ID de voz" }
-                    val model = model(pref)
+                    val model = model(pref) ?: throw IllegalStateException("Modelo Fish no compatible; se usa voz local")
+                    if (retryModel != model) { retryModel = model; retryAt = 0L }
                     val store = cache(context)
                     val expressive = pref.getBoolean("fmExpressiveFish", true)
                     fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
@@ -169,7 +171,8 @@ internal object DjVoice {
                     val parts = FishCachePolicy.parts(message, prefix, detail)
                     // Prefer one full request when neither fragment is cached; no speculative requests.
                     val candidates = parts.map { spoken(it) }
-                    val reuse = if (candidates.size > 1) candidates.any { store.contains(FishCachePolicy.key(model, id, it)) } else false
+                    // Prefer one intact utterance for prosody. Reuse split clips only if every part is cached.
+                    val reuse = FmVoiceModelPolicy.reuseFragments(candidates.size,candidates.all { store.contains(FishCachePolicy.key(model,id,it)) })
                     for (part in if (reuse) candidates else listOf(fishMessage)) {
                         currentCoroutineContext().ensureActive()
                         val hash = FishCachePolicy.key(model, id, part)

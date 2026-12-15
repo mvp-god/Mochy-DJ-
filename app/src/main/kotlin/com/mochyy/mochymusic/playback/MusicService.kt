@@ -433,6 +433,7 @@ class MusicService :
     private var scope = CoroutineScope(Dispatchers.Main) + Job()
     @Volatile private var radioDj: com.mochyy.mochymusic.playback.dj.RadioDj? = null
     private var fmVolumePending = false
+    private val fmVolumeRecovery = com.mochyy.mochymusic.playback.dj.FmVolumeRecovery()
     private var radioDjJob: Job? = null
     private val fmPlaybackEntry = com.mochyy.mochymusic.playback.dj.FmPlaybackEntry()
     private var studioScanJob: Job? = null
@@ -1136,6 +1137,7 @@ class MusicService :
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
         }) {
+            fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true
             reconcileFmVolume()
         }
@@ -1155,14 +1157,14 @@ class MusicService :
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
-                        if (fmVolumePending || (radioDj?.musicMultiplier ?: 1f) < 1f) reconcileFmVolume()
+                        if (fmVolumePending || fmVolumeRecovery.shouldCheck() || (radioDj?.musicMultiplier ?: 1f) < 1f) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
                 }
                 // Keep FM responsive during playback and speech; relax polling when idle.
                 val playIntent = playerInitialized.value && player.playWhenReady
-                kotlinx.coroutines.delay(radioDj?.tickIntervalMs(playIntent, fmVolumePending) ?: 1000L)
+                kotlinx.coroutines.delay(radioDj?.tickIntervalMs(playIntent, fmVolumePending || fmVolumeRecovery.shouldCheck()) ?: 1000L)
             }
         }
         scope.launch {
@@ -2050,7 +2052,17 @@ class MusicService :
         if (!playerInitialized.value || !::playerVolume.isInitialized) return
         val fm = radioDj?.musicMultiplier ?: 1f
         val mixing = crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked
-        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm)) return
+        if (castConnectionHandler?.isCasting?.value == true || audioPass.status.value !is AudioPass.Status.Off ||
+            audioOutputs.mixer.value?.bitPerfect == true) {
+            fmVolumeRecovery.clear()
+            fmVolumePending = false
+            return
+        }
+        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm) ||
+            (fmVolumeRecovery.shouldCheck() && mixing && fm == 1f)) {
+            fmVolumeRecovery.blocked()
+            return
+        }
         val expected = targetVolume()
         if (player.volume != expected) player.volume = expected
         // Crossmix envelopes are PCM-side, unlike a plain volume-ramped crossfade.
@@ -2058,7 +2070,8 @@ class MusicService :
         if (fm == 1f && crossmixDirectorInit && crossmixDirector.isTransitioning) {
             fadingPlayer?.let { if (it.volume != expected) it.volume = expected }
         }
-        fmVolumePending = false
+        fmVolumeRecovery.verified(android.os.SystemClock.elapsedRealtime(), fm)
+        fmVolumePending = fmVolumeRecovery.shouldCheck()
     }
 
     // Unducked app gain, including the same volume curve used by the music sink.
