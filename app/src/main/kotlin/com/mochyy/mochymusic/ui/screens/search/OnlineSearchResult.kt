@@ -272,8 +272,9 @@ fun OnlineSearchResult(
     val landscape = com.mochyy.mochymusic.ui.utils.isLandscapeLayout()
     val statusTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
 
-    val top = remember(summary, viewModel.query) {
-        summary?.let { pickTopResult(it.summaries.flatMap { section -> section.items }, viewModel.query) }
+    val exactSongs = viewModel.exactSongMatches
+    val top = remember(summary, exactSongs, viewModel.query) {
+        summary?.let { pickTopResult((exactSongs + it.summaries.flatMap { section -> section.items }).distinctBy { item -> item.id }, viewModel.query) }
     }
 
     Box(
@@ -541,15 +542,27 @@ fun OnlineSearchResult(
                         }
 
                         var renderedSection = false
+                        val exactRows = exactSongs.filter { it.id != top?.id }
+                        if (exactRows.isNotEmpty()) {
+                            renderedSection = true
+                            item(key = "verified_exact_header") {
+                                SearchSectionHeader(title = stringResource(R.string.search_exact_matches), ruleAbove = true)
+                            }
+                            items(exactRows.chunked(columns), key = { chunk -> "verified_exact_" + chunk.first().id }) { rowItems ->
+                                ResultRowChunk(items = rowItems, columns = columns, mediaMetadataId = mediaMetadata?.id,
+                                    onItemClick = onItemClick, onItemLongClick = onItemLongClick)
+                            }
+                        }
+                        val exactIds = exactSongs.mapTo(HashSet()) { it.id }
                         page.summaries.forEachIndexed { index, section ->
-                            val rows = section.items.filter { it.id != top?.id }
+                            val rows = section.items.filter { it.id != top?.id && it.id !in exactIds }
                             if (rows.isNotEmpty()) {
                                 // a row's own rule already closes the previous section
                                 val ruleAbove = !renderedSection
                                 renderedSection = true
                                 item(key = "summary_header_${index}_${section.title}") {
                                     SearchSectionHeader(
-                                        title = if (index == 0) stringResource(R.string.search_exact_matches) else section.title,
+                                        title = section.title.ifBlank { stringResource(R.string.search_category_all) },
                                         ruleAbove = ruleAbove,
                                     )
                                 }
@@ -743,56 +756,31 @@ fun OnlineSearchResult(
     }
 }
 
-// youtube's own first pick, unless another result matches the typed words clearly better; taking the first song anywhere showed songs nobody searched for
+// Prefer real catalog recordings with matching credits, never a title-only uploader over them.
 private fun pickTopResult(items: List<CatalogItem>, query: String): CatalogItem? {
-    if (items.isEmpty()) return null
-    val words = searchWords(query)
-    if (words.isEmpty()) return items.first()
-    val typed = words.joinToString(" ")
-
-    items.filterIsInstance<ArtistItem>()
-        .firstOrNull { searchWords(it.title).joinToString(" ") == typed }
-        ?.let { return it }
-
-    // the highest score wins, and on a tie the one youtube put first
-    var best: CatalogItem? = null
-    var bestScore = 0
-    items.forEach { item ->
-        val score = matchScore(item, words, typed)
-        if (score > bestScore) {
-            best = item
-            bestScore = score
+    val quality = com.mochyy.mochymusic.viewmodels.SearchQuality
+    val catalog = com.mochyy.mochymusic.viewmodels.CatalogSearchQuality
+    val words = quality.words(query)
+    if (words.isEmpty()) return items.firstOrNull()
+    items.filterIsInstance<ArtistItem>().firstOrNull { quality.words(it.title) == words }?.let { return it }
+    catalog.rank(query, items.filterIsInstance<SongItem>()).firstOrNull { catalog.strong(query, it) }?.let { return it }
+    // Preserve other native result types, but do not present a wholly unrelated result as the top hit.
+    return items.maxByOrNull { item ->
+        when (item) {
+            is SongItem -> catalog.score(query, item)
+            is AlbumItem -> quality.score(query, item.title, item.artists.orEmpty().map { it.name }, false, false)
+            is PlaylistItem -> quality.score(query, item.title, listOfNotNull(item.author?.name), false, false)
+            else -> quality.score(query, item.title, emptyList(), false, false)
+        }
+    }?.takeIf { item ->
+        when (item) {
+            is SongItem -> catalog.matches(query, item) && !quality.alternate(item.title, query)
+            is AlbumItem -> quality.matchesAll(query, item.title, item.artists.orEmpty().map { it.name })
+            is PlaylistItem -> quality.matchesAll(query, item.title, listOfNotNull(item.author?.name))
+            else -> quality.matchesAll(query, item.title)
         }
     }
-    return best ?: items.first()
 }
-
-// how well an item's title and credits cover the typed words: all of them beats some, the exact title beats both, and a music video gives way to the song
-private fun matchScore(item: CatalogItem, words: List<String>, typed: String): Int {
-    val title = searchWords(item.title)
-    val credits = when (item) {
-        is SongItem -> item.artists.flatMap { searchWords(it.name) }
-        is AlbumItem -> item.artists.orEmpty().flatMap { searchWords(it.name) }
-        is PlaylistItem -> item.author?.name?.let(::searchWords).orEmpty()
-        else -> emptyList()
-    }
-    val known = (title + credits).toHashSet()
-    val found = words.count { it in known }
-    if (found == 0) return 0
-    var score = found * 100 / words.size
-    if (title.joinToString(" ") == typed) score += 100 else if (found == words.size) score += 40
-    if (item is SongItem && item.isVideoSong) score -= 5
-    return score.coerceAtLeast(1)
-}
-
-// lowercase words without accents, so "Beyoncé" and "beyonce" match
-private fun searchWords(text: String): List<String> =
-    AccentMarks.replace(java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD), "")
-        .split(WordBreaks)
-        .filter { it.isNotEmpty() }
-
-private val AccentMarks = Regex("\\p{M}+")
-private val WordBreaks = Regex("[^\\p{L}\\p{N}]+")
 
 @Composable
 private fun TopResultCard(
