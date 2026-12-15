@@ -47,7 +47,7 @@ internal object LocalMetadataCatalog {
                     db.execSQL("CREATE TABLE tracks(title TEXT NOT NULL, artist TEXT NOT NULL, title_key TEXT NOT NULL, artist_key TEXT NOT NULL, UNIQUE(title_key,artist_key))")
                     db.compileStatement("INSERT OR IGNORE INTO tracks(title,artist,title_key,artist_key) VALUES(?,?,?,?)").use { insert ->
                         val stream = context.contentResolver.openInputStream(uri) ?: error("Cannot open catalog")
-                        stream.bufferedReader(Charsets.UTF_8, 65536).use { reader ->
+                        BufferedReader(stream.reader(Charsets.UTF_8), 65536).use { reader ->
                             require(line(reader)?.removePrefix("\uFEFF") == "title\tartist") { "Invalid catalog header" }
                             while (true) {
                                 coroutineContext.ensureActive()
