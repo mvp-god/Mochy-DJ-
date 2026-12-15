@@ -48,7 +48,8 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                                 private val historyAllowed: () -> Boolean) {
     private val prefs = app.getSharedPreferences("mochi_fm_artist_knowledge",Context.MODE_PRIVATE)
     private data class Stored(val canonical: String, val artistName: String, val updated: Long,
-                              val facts: List<Pair<String,String>>, val wiki: String? = null)
+                              val facts: List<Pair<String,String>>, val wiki: String? = null,
+                              val wikidata: String? = null, val wikiChecked: Long = 0L)
     private data class Ready(val localId: String, val plays: Int, val distinct: Int, val data: Stored?)
     private var ready: Ready? = null
     private var lastKey: String? = null
@@ -74,17 +75,20 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
             val f=a.optJSONObject(i) ?: return@mapNotNull null
             val kind=f.optString("kind")
             val text=MusicKnowledge.clean(f.optString("text"),300) ?: return@mapNotNull null
-            if (kind !in setOf("birth-place","birth-date","formation-place","formation-year")) null else kind to text
+            if (kind !in setOf("birth-place","birth-date","formation-place","formation-year") &&
+                !FmArtistMilestones.validKind(kind)) null else kind to text
         }
         Stored(j.getString("canonical"),j.getString("name"),j.getLong("updated"),rows,
-            j.optString("wiki").takeIf { it.startsWith("https://") })
-    }.getOrNull()?.takeIf { uuid.matches(it.canonical) && it.facts.isNotEmpty() }
+            j.optString("wiki").takeIf { it.startsWith("https://es.wikipedia.org/wiki/") },
+            j.optString("wikidata").takeIf(FmArtistMilestones::validId),j.optLong("wikiChecked",0L))
+    }.getOrNull()?.takeIf { uuid.matches(it.canonical) && (it.facts.isNotEmpty() || it.wikidata!=null) }
 
     private fun write(id: String, data: Stored) {
         val a=JSONArray()
         data.facts.take(12).forEach { (kind,text) -> a.put(JSONObject().put("kind",kind).put("text",text)) }
         val j=JSONObject().put("canonical",data.canonical).put("name",data.artistName).put("updated",data.updated)
             .put("facts",a).put("wiki",data.wiki.orEmpty())
+            .put("wikidata",data.wikidata.orEmpty()).put("wikiChecked",data.wikiChecked)
         val edit=prefs.edit().putString(key(id),j.toString())
         val saved=prefs.all.filterKeys { it.startsWith("artist_") && it != key(id) }
         if(saved.size>=128) saved.keys.sortedBy { k ->
@@ -127,18 +131,43 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                             return@withTimeoutOrNull null
                         val facts=FmArtistPolicy.fact(artist.name,j.optString("type"),
                             j.optJSONObject("begin-area")?.optString("name"),j.optJSONObject("life-span")?.optString("begin"))
-                        if(facts.isEmpty()) return@withTimeoutOrNull null
                         val relations=j.optJSONArray("relations") ?: JSONArray()
                         val wiki=(0 until relations.length()).mapNotNull { i ->
                             val relation=relations.optJSONObject(i)
                             relation?.optJSONObject("url")?.optString("resource")
                                 ?.takeIf { it.startsWith("https://es.wikipedia.org/wiki/") }
                         }.firstOrNull()
-                        Stored(mbid,artist.name,System.currentTimeMillis(),facts,wiki)
+                        val wdId=(0 until relations.length()).mapNotNull { i ->
+                            val relation=relations.optJSONObject(i)?.takeIf { it.optString("type")=="wikidata" && !it.optBoolean("ended",false) }
+                            FmArtistMilestones.linkedId(relation?.optJSONObject("url")?.optString("resource"))
+                        }.distinct().singleOrNull()
+                        if(facts.isEmpty() && wdId==null) return@withTimeoutOrNull null
+                        Stored(mbid,artist.name,System.currentTimeMillis(),facts,wiki,wdId)
                     }
                     ensureActive()
                     if(fresh!=null && historyAllowed()) { write(id,fresh); data=fresh }
                 } catch(e: CancellationException) { throw e } catch(_: Exception) { /* fall back to cached facts */ }
+            }
+            val base=data
+            val qid=base?.wikidata
+            if(base!=null && qid!=null && !OfflineMode.isOn && historyAllowed() &&
+                PlaybackWorkBudget.current(app).metadataReserve &&
+                (base.wikiChecked==0L || SystemClock.elapsedRealtime()>=retryAt) &&
+                System.currentTimeMillis()-base.wikiChecked >= 24*60*60*1000L) {
+                // Preserve MusicBrainz facts even if Wikimedia is unavailable.
+                val now=System.currentTimeMillis()
+                val checked=try {
+                    val extra=withTimeoutOrNull(18_000L) {
+                        FmArtistMilestones.load(base.artistName,qid,base.canonical) { path ->
+                            get(path,"https://www.wikidata.org")
+                        }
+                    }
+                    if(extra!=null && extra.isNotEmpty())
+                        base.copy(facts=(base.facts.filterNot { it.first.startsWith("wd:") }+extra).distinctBy { it.first }.take(12),wikiChecked=now)
+                    else base.copy(wikiChecked=now)
+                } catch(e: CancellationException) { throw e } catch(_: Exception) { base.copy(wikiChecked=now) }
+                ensureActive()
+                if(historyAllowed()) { write(id,checked); data=checked }
             }
             Ready(id,plays,tracks.size,data?.takeIf { System.currentTimeMillis()-it.updated in 0L..(12*month) })
         }
@@ -154,7 +183,8 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
             val factKey="artistbio:"+d.canonical+":"+kind
             val at=prefs.getLong("spoken_"+factKey,0)
             if(factKey !in spoken && (at==0L || System.currentTimeMillis()-at>=month)) {
-                return FmContextFact(FmContextKind.ARTIST,factKey,text,"MusicBrainz")
+                return FmContextFact(FmContextKind.ARTIST,factKey,text,
+                    if(kind.startsWith("wd:")) "Wikidata · "+d.wikidata.orEmpty() else "MusicBrainz")
             }
         }
         return null
@@ -188,18 +218,23 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
         }
         return ids
     }
-    private suspend fun get(path: String): JSONObject {
+    private suspend fun get(path: String, host: String = "https://musicbrainz.org"): JSONObject {
+        require(host in setOf("https://musicbrainz.org","https://www.wikidata.org"))
         check(!OfflineMode.isOn && historyAllowed() && PlaybackWorkBudget.current(app).metadataReserve)
         delay((1100L-(SystemClock.elapsedRealtime()-lastRequest)).coerceAtLeast(0))
         currentCoroutineContext().ensureActive()
         lastRequest=SystemClock.elapsedRealtime()
-        val conn=URL("https://musicbrainz.org"+path).openConnection() as HttpURLConnection
+        val conn=URL(host+path).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects=false
             conn.connectTimeout=4000; conn.readTimeout=5000
             conn.setRequestProperty("User-Agent","MochiDJ/2.4 (https://github.com/mvp-god/Mochy-DJ-/issues)")
             conn.setRequestProperty("Accept","application/json")
-            check(conn.responseCode==200)
+            val status=conn.responseCode
+            if(status==429 || status==503) {
+                retryAt=SystemClock.elapsedRealtime()+FishCachePolicy.retryMs(status,conn.getHeaderField("Retry-After"),System.currentTimeMillis())
+            }
+            check(status==200)
             val deadline=SystemClock.elapsedRealtime()+8000L
             val bytes=java.io.ByteArrayOutputStream()
             conn.inputStream.use { stream ->

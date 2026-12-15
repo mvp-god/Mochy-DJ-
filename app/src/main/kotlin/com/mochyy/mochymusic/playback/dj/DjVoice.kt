@@ -128,6 +128,7 @@ internal object DjVoice {
     }
 
     private val fishMutex = Mutex()
+    private val staged = FmCachedStage()
     private var retryAt = 0L
     private var retryModel = ""
     private fun cache(context: Context) = FishVoiceCache(File(context.cacheDir, "dj-fish"))
@@ -138,9 +139,22 @@ internal object DjVoice {
         fishMutex.withLock { cache(context).prune(); cache(context).stats() }
     }
     suspend fun clearFishCache(context: Context) = withContext(Dispatchers.IO) {
-        fishMutex.withLock { cache(context).clear() }
+        fishMutex.withLock { staged.clear(); cache(context).clear() }
     }
     private class FishHttp(val status: Int, val retryAfter: String?) : Exception("Fish HTTP $status")
+
+    /** Cache-only preparation of an upcoming candidate; no request, no credit usage. */
+    suspend fun stageCached(context: Context, message: String, personality: FmPersonality) = withContext(Dispatchers.IO) {
+        fishMutex.withLock {
+            val pref=prefs(context)
+            val m=model(pref) ?: return@withLock
+            val id=pref.getString("fish_voice","").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withLock
+            val spoken=FmExpressiveVoice.fishText(m,personality,message,pref.getBoolean("fmExpressiveFish",true),false)
+            val key=FishCachePolicy.key(m,id,spoken)
+            staged.clear()
+            cache(context).readForStage(key)?.let { staged.put(key,it,SystemClock.elapsedRealtime()) }
+        }
+    }
 
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
      * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
@@ -162,10 +176,15 @@ internal object DjVoice {
                     fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
                     val fishMessage = spoken(message)
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
-                    val fullHit = store.hit(fullKey, context.cacheDir)
+                    val stagedBytes=staged.take(fullKey,SystemClock.elapsedRealtime())
+                    val stagedFile=stagedBytes?.let { bytes ->
+                        val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
+                        try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
+                    }
+                    val fullHit = stagedFile ?: store.hit(fullKey, context.cacheDir)
                     if (fullHit != null) {
                         clips += fullHit
-                        return@withLock "Fish · caché"
+                        return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
                     var requested = false
                     val parts = FishCachePolicy.parts(message, prefix, detail)

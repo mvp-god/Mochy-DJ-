@@ -141,7 +141,7 @@ internal fun MochyDjSettings() {
         DjSwitch("Contexto musical inteligente", contextual) { contextual = it; prefs.edit().putBoolean("fmContext", it).apply() }
         Text("Datos musicales estructurados en español, fechas y géneros localizados. No inventa curiosidades ni lee descripciones completas.", style = MaterialTheme.typography.bodySmall)
         if (contextual) {
-            Text("Consulta los proveedores de información ya instalados para la canción actual y la siguiente. Usa datos estructurados, no letras ni descripciones completas. Fish recibe el texto si eliges voz en la nube.", style = MaterialTheme.typography.bodySmall)
+            Text("Consulta los proveedores instalados y, tras varias escuchas válidas, MusicBrainz y Wikidata para datos del artista. Conserva hechos y memoria de anuncios localmente. Las consultas usan títulos e identidad musical, no tu cuenta ni el historial completo. Fish recibe el anuncio si eliges voz en la nube.", style = MaterialTheme.typography.bodySmall)
             Text("Intervalo de contexto: $contextInterval min de reproducción")
             for (minutes in com.mochyy.mochymusic.playback.dj.HourSchedule.intervals) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -207,7 +207,7 @@ internal fun MochyDjSettings() {
             }) { Text("Guardar configuración") }
             TextButton(onClick = { DjVoice.setKey(context, "fish", null); secret = ""; message = "Clave eliminada" }) { Text("Eliminar clave") }
             Text("Caché automática Fish · hasta 32 MiB / 512 clips", style = MaterialTheme.typography.titleMedium)
-            Text("Primero reutiliza audio de la misma voz y modelo. Si falta audio, consulta Fish; ante un fallo o falta de conexión, usa Android TTS para toda la locución. Android puede liberar esta caché.", style = MaterialTheme.typography.bodySmall)
+            Text("Primero reutiliza audio de la misma voz y modelo, incluso una locución próxima ya guardada. No genera voz en la nube por adelantado. Si falla Fish o el modelo no es compatible, usa Android TTS para toda la locución. Android puede liberar esta caché.", style = MaterialTheme.typography.bodySmall)
             Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
             cacheInfo?.let { (count, bytes) ->
                 Text("$count clips · " + String.format(java.util.Locale.US, "%.2f MiB", bytes / 1048576.0), style = MaterialTheme.typography.bodySmall)

@@ -60,6 +60,11 @@ internal class FishVoiceCache(private val dir: File) {
     private companion object { val CacheName = Regex("[0-9a-f]{64}\\.mp3") }
     private fun entries() = dir.listFiles().orEmpty().filter { it.isFile && CacheName.matches(it.name) }
     fun contains(key: String): Boolean = FishCachePolicy.valid(File(dir, "$key.mp3"))
+    fun readForStage(key: String): ByteArray? {
+        val file=File(dir,"$key.mp3")
+        if(!FishCachePolicy.valid(file) || file.length()>FmCachedStage.MaxBytes) return null
+        return file.readBytes().takeIf { it.size in 4..FmCachedStage.MaxBytes }
+    }
     fun hit(key: String, targetDir: File): File? {
         val file = File(dir, "$key.mp3")
         if (!FishCachePolicy.valid(file)) { file.delete(); return null }

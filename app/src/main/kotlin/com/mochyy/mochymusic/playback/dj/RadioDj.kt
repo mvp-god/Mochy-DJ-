@@ -43,6 +43,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private val contextLoader = FmContextLoader(app, database, scope, historyAllowed)
     private var currentKey: String? = null
     private var active: Job? = null
+    private var stageJob: Job? = null
+    private var stagedCandidate: String? = null
     private var target: ExoPlayer? = null
     private var speechRouteId: Int? = null
     private var generation = 0L
@@ -58,6 +60,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var transportEpoch = 0L
     fun cancelForTransport() {
         transportEpoch++
+        stageJob?.cancel(); stageJob=null; stagedCandidate=null
         if (pausedDeck != null || preparingTransition || active?.isActive == true) {
             pausedDeck = null
             generation++
@@ -139,6 +142,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             return
         }
         if (currentKey != key || (target != null && target !== player)) {
+            stageJob?.cancel(); stageJob=null; stagedCandidate=null
             generation++
             currentKey = key
             transitionKey = key.takeIf { isTransition && player?.playWhenReady == true }
@@ -216,6 +220,36 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         val plan = scheduler.select(now, readyKinds, allowTransitionPreparation)
         if (plan.isEmpty()) {
+            if(readyKinds.isEmpty() && !allowTransitionPreparation && stageJob?.isActive!=true &&
+                DjVoice.provider(app)=="fish" && prefs.getBoolean("announceSongs",true) &&
+                FmCachedStage.mayStage(gate.wasAnnounced(),prefs.getInt("interval",0)==0,
+                    if(player.duration>0) player.duration-player.currentPosition else -1L,
+                    com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).metadataReserve)) {
+                val nextIndex=player.nextMediaItemIndex
+                if(nextIndex in 0 until player.mediaItemCount && nextIndex!=player.currentMediaItemIndex) {
+                    val next=player.getMediaItemAt(nextIndex)
+                    val candidate=key+"|"+next.mediaId
+                    val nextTitle=next.mediaMetadata.title?.toString()?.trim().orEmpty()
+                    if(stagedCandidate!=candidate && nextTitle.isNotBlank()) {
+                        stagedCandidate=candidate
+                        val nextMeta=next.metadata
+                        val nextGenre=nextMeta?.let { contextLoader.snapshot(it).genre?.value }
+                        val style=delivery.select(listOf(FmIntervention.SONG),nextGenre,Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+                        val phrases=personalities.bank(style).entries(FmIntervention.SONG)
+                        val phrase=if(prefs.getBoolean("phrasesEnabled",true)) {
+                            val contextual=if(historyAllowed()) continuity.prefix(next.mediaId,nextMeta?.artists?.singleOrNull()?.id,nextGenre) else null
+                            contextual ?: phrases[rotation.peek(personalities.rotationKey(style,FmIntervention.SONG),phrases.size,diversity.blocked(phrases))]
+                        } else null
+                        val nextArtist=next.mediaMetadata.artist?.toString().orEmpty()
+                        val text=(phrase?.trimEnd(':','.','…')?.replace("Mochy DJ","Mochi DJ")?.plus(": ") ?: "Suena ")+
+                            nextTitle+if(nextArtist.isBlank()) "." else ", de $nextArtist."
+                        stageJob=scope.launch {
+                            try { DjVoice.stageCached(app,text,style) }
+                            catch(e: CancellationException) { throw e } catch(_: Exception) { }
+                        }
+                    }
+                }
+            }
             updateStatus(if (readyKinds.isNotEmpty()) "FM · intervención pendiente" else "Esperando siguiente evento")
             return
         }
@@ -266,6 +300,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         target = player
         activeIntroEnd = null
         preparingTransition = allowTransitionPreparation
+        stageJob?.cancel(); stageJob=null
         scheduler.attempted(plan, now)
         updateStatus(if (external != null) "Preparando boletín · ${external.source}" else if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         active = scope.launch {
