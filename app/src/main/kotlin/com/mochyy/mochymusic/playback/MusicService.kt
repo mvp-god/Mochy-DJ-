@@ -3209,15 +3209,19 @@ class MusicService :
         radioByChoice = true
         queueTitle = getString(R.string.radio_queue_title, title)
         showBanner(getString(R.string.radio_started, title))
-        if (CatalogBackend.queueMoodsEnabled.value && radioQueue.lastQueueChips.isNotEmpty()) {
-            // Fetch categories for this actual current seed on next UI refresh,
-            // not from a previous mix's response.
-            queueMoodSeedId = null
-            queueMoodRelatedEndpoint = null
-            queueMoodProvider = null
-            queueMoodNativeRequested = false
+        if (CatalogBackend.queueMoodsEnabled.value) {
+            // This request was explicitly seeded by currentMediaId, verified above.
+            // Reuse its category response instead of repeating the same radio request.
+            queueMoodRequest++
+            queueMoodJob?.cancel()
+            queueMoodLoading.value = false
+            queueMoodSeedId = currentMediaId
+            queueMoodRelatedEndpoint = radioQueue.lastRelatedEndpoint
+            queueMoodProvider = CatalogBackend.activeModuleId
+            queueMoodNativeRequested = radioQueue.lastQueueChips.isNotEmpty()
             localQueueMood.value = null
-            queueMoodChips.value = emptyList()
+            queueMoodChips.value = radioQueue.lastQueueChips.filter { it.endpoint != null }
+                .distinctBy { it.title }.map { it.copy(isSelected = false) }
         }
         if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
     }

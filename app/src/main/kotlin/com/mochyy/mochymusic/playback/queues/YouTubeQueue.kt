@@ -32,6 +32,10 @@ class YouTubeQueue(
     var lastQueueChips: List<com.mochyy.mochymusic.module.catalog.QueueChip> = emptyList()
         private set
 
+    @Volatile
+    internal var lastRelatedEndpoint: com.mochyy.mochymusic.module.catalog.BrowseEndpoint? = null
+        private set
+
     override val isSongRadio: Boolean get() = isSongRadioEndpoint(endpoint)
     internal val isRecommendationMix: Boolean get() = nativeMoodProvider != null || isMix()
 
@@ -72,6 +76,7 @@ class YouTubeQueue(
                     val mix = isMix()
                     endpoint = nextResult.endpoint
                     continuation = nextResult.continuation
+                    lastRelatedEndpoint = nextResult.relatedEndpoint
                     if (nextResult.chips.isNotEmpty()) {
                         lastQueueChips = nextResult.chips
                     }
