@@ -12,7 +12,7 @@ jobs:
   arm64:
     if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.4-fm-intelligence-pro'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -109,7 +109,18 @@ jobs:
           curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$base/mochi-catalog.tsv.gz" -o "$RUNNER_TEMP/mochi-catalog/mochi-catalog.tsv.gz"
           python3 tools/catalog/verify_published_pack.py "$RUNNER_TEMP/mochi-catalog" | tee "$RUNNER_TEMP/catalog-validation.txt"
       - name: Compile Kotlin and run ARM64 unit tests
-        run: ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-configuration-cache --console=plain --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          free -m
+          df -h .
+          ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace
+      - name: Release memory after regression compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --stop
+          free -m
       - name: Verify regression test results
         run: |
           python3 - <<'PY'
@@ -146,14 +157,36 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::Missing required signing secret $name"; exit 1; fi
           done
           mkdir -p app/keystore
-          trap 'rm -f app/keystore/release.keystore' EXIT
+          monitor_pid=""
+          cleanup() {
+            if [ -n "$monitor_pid" ]; then
+              kill "$monitor_pid" 2>/dev/null || true
+              wait "$monitor_pid" 2>/dev/null || true
+            fi
+            rm -f app/keystore/release.keystore
+          }
+          trap cleanup EXIT
+          # Log resource counters only: never dump process arguments or environments.
+          (
+            while true; do
+              date -u
+              free -m
+              df -h .
+              ps -eo pid,comm,rss --sort=-rss | head -n 12 || true
+              for counter in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events; do
+                if [ -r "$counter" ]; then printf '%s: ' "$counter"; cat "$counter"; fi
+              done
+              sleep 30
+            done
+          ) >> "$RUNNER_TEMP/mochi-ci-resources.txt" 2>&1 &
+          monitor_pid=$!
           printf "%s" "$KEYSTORE_BASE64" | base64 --decode > app/keystore/release.keystore
           unset KEYSTORE_BASE64
           test -s app/keystore/release.keystore
           keytool -exportcert -storetype PKCS12 -keystore app/keystore/release.keystore -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > "$RUNNER_TEMP/mochy-dj-cert.der"
           sha256sum "$RUNNER_TEMP/mochy-dj-cert.der" | cut -d " " -f1 > "$RUNNER_TEMP/mochy-dj-cert.sha256"
           test "$(wc -c < "$RUNNER_TEMP/mochy-dj-cert.der")" -gt 100
-          ./gradlew :app:assembleArm64FossRelease --no-daemon --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/mochi-release.log"
+          ./gradlew :app:assembleArm64FossRelease --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx8g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/mochi-release.log"
           if grep -E '\[ExtraTranslation\]|without required default value' "$RUNNER_TEMP/mochi-release.log"; then
             echo "::error::Release still reports missing default translation resources"
             exit 1
@@ -199,6 +232,19 @@ jobs:
           PY
           sha256sum output/*.apk > output/SHA256SUMS.txt
           cp "$RUNNER_TEMP/catalog-validation.txt" output/CATALOG-VALIDATION.txt
+      - name: Report build resource counters
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/mochi-ci-resources.txt" ]; then
+            tail -n 80 "$RUNNER_TEMP/mochi-ci-resources.txt"
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Mochi-DJ-2.4-CI-resource-diagnostics
+          path: ${{ runner.temp }}/mochi-ci-resources.txt
+          if-no-files-found: ignore
       - name: Remove signing key
         if: always()
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
