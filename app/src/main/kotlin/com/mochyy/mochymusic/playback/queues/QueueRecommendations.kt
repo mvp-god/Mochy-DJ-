@@ -58,6 +58,7 @@ object QueueRecommendations {
         // when the configured catalog had no usable next page.
         if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&
             com.mochyy.mochymusic.catalog.LocalMetadataCatalog.learningEnabled(context) &&
+            PlaybackWorkBudget.current(context).metadataReserve &&
             !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
             val learned = keep(LearnedRadioReserve.next(database, seed))
             if (learned.isNotEmpty()) return learned
@@ -66,7 +67,8 @@ object QueueRecommendations {
         }
         // Only opt-in and only after the configured queue stack had no result.
         if (SlotItems.Catalog in sources && CatalogBackend.isAvailable.value &&
-            AdaptiveRadio.enabled(context) && !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+            AdaptiveRadio.enabled(context) && PlaybackWorkBudget.current(context).metadataReserve &&
+            !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
             return keep(AdaptiveRadio.fallback(seed))
         }
         return emptyList()

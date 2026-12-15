@@ -8,6 +8,7 @@ import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.module.catalog.NextResult
 import com.mochyy.mochymusic.extensions.toMediaItem
+import com.mochyy.mochymusic.extensions.metadata
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.utils.AiMusicFilter
 import com.mochyy.mochymusic.utils.NotRecommended
@@ -21,6 +22,8 @@ class YouTubeQueue(
     initialContinuation: String? = null,
     internal val nativeMoodProvider: String? = null,
     internal val nativeMoodTitle: String? = null,
+    internal val nativeMoodSeedId: String? = null,
+    private val moodEvidence: NativeMoodContext.Evidence? = null,
 ) : Queue {
     private var continuation: String? = initialContinuation
     private var failedPageLoads = 0
@@ -177,7 +180,12 @@ class YouTubeQueue(
                     continuation = if (nativeMoodProvider != null && nextResult.continuation == currentContinuation) null else nextResult.continuation
                     failedPageLoads = 0
                     val items = nextResult.items.map { it.toMediaItem() }
-                    return@withContext if (isMix() || nativeMoodProvider != null) items.filterNot(droppedFromMix()) else items
+                    val filtered = if (isMix() || nativeMoodProvider != null) items.filterNot(droppedFromMix()) else items
+                    return@withContext moodEvidence?.let { evidence ->
+                        NativeMoodContext.order(filtered,evidence) {
+                            NativeMoodContext.Track(it.mediaId,it.metadata?.artists.orEmpty().map { a -> a.name })
+                        }
+                    } ?: filtered
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) {
                     lastException = e

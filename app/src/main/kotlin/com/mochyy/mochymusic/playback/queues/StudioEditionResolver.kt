@@ -64,7 +64,8 @@ internal class StudioEditionResolver {
 
     /** No search for already verified audio. Preserve order; at most six searches, three concurrent,
      * and a single time budget. Strict never falls back to a rejected or unidentified video. */
-    suspend fun prepare(rows: List<MediaItem>, provider: String?, mode: StudioEditionMode): List<MediaItem> {
+    suspend fun prepare(rows: List<MediaItem>, provider: String?, mode: StudioEditionMode,
+                        budget: PlaybackWorkBudget.Budget = PlaybackWorkBudget.policy(0,false)): List<MediaItem> {
         if (mode == StudioEditionMode.NATIVE || rows.isEmpty()) return rows
         val replacements = mutableMapOf<String, MediaItem>()
         val candidates = rows.mapNotNull { it.metadata }.distinctBy { it.id }.filter {
@@ -81,7 +82,7 @@ internal class StudioEditionResolver {
                 cached == null
             }
             withTimeoutOrNull(7000L) {
-                for (group in missing.take(6).chunked(3)) {
+                for (group in missing.take(budget.studioSearches).chunked(budget.parallelSearches)) {
                     val resolved = coroutineScope {
                         group.map { seed -> async { seed.id to resolve(provider, seed) } }.awaitAll()
                     }
