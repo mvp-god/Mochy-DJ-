@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Restore default definitions for existing localized resources; retain original translations. -->
+    <string name="apple_copy_links_desc">Busca y copia enlaces music.apple.com al compartir o copiar una canción.</string>
+    <string name="apple_copy_links_title">Copiar siempre enlaces de Apple Music</string>
+    <string name="apple_pack_highlights">Reproducción Widevine AAC 256/HE-AAC, recomendaciones de Escuchar ahora, búsqueda de Apple Music, listas, álbumes guardados, copia de enlaces de Apple Music e historial completo.</string>
+    <string name="home_spotify_for_you">Spotify</string>
+    <string name="integration_apple_music_desc">Listas de reproducción, álbumes, historial, enlaces y reproducción</string>
+    <string name="integration_apple_music_name">Apple Music</string>
+    <string name="integration_navidrome_desc">Biblioteca y reproducción sin pérdida mediante un servidor OpenSubsonic propio</string>
+    <string name="integration_pack_not_installed">Paquete de módulo independiente · Toca para instalar</string>
+    <string name="integration_spotify_desc">Listas de reproducción, álbumes, historial, enlaces y Canvas</string>
+    <string name="integration_spotify_name">Spotify</string>
+    <string name="module_store_terms">Datos de tu cuenta de Discord a los que se accede\nAl iniciar sesión, la tienda solicita a Discord tu ID de usuario, nombre y avatar, si perteneces a Mochy\'s Bar y qué roles tienes allí. Eso es todo. No vemos tus mensajes, conversaciones privadas, amigos, correo ni contraseña.\n\nQué se almacena\nEl servidor de la tienda conserva tu sesión de Discord para comprobar cada pocos minutos si sigues en el servidor. Tu teléfono solo almacena un código de sesión aleatorio. Al cerrar sesión en la tienda con el botón inferior, se descarta ese código.\n\nParticipación en Mochy\'s Bar\nLa tienda es exclusiva para miembros de Mochy\'s Bar. Si sales del servidor o te eliminan, pierdes acceso a la tienda. Los módulos ya añadidos seguirán funcionando.\n\nMódulos de la comunidad\nLos módulos los crea la comunidad, no Mochy. Añade solo módulos de confianza; Mochy no se responsabiliza de lo que haga un módulo.\n\nMódulos de pago\nLos creadores venden módulos de pago mediante Discord. Podrás descargar uno cuando Discord confirme tu acceso.\n\nSolo compilaciones oficiales\nLa tienda funciona únicamente en las compilaciones oficiales de Mochy. Los forks y las copias modificadas no pueden usarla.\n\nCambios\nEstos términos pueden cambiar. Si sucede, te pediremos que los leas de nuevo antes de la próxima visita.</string>
+    <string name="modules_effects">Módulos de efectos de audio</string>
+    <string name="modules_packs_empty">Toca para importar un paquete de fuentes .mochypck desde tu dispositivo</string>
+    <string name="modules_packs_section">Paquetes de módulos (.mochypck)</string>
+    <string name="navidrome_pack_highlights">Reproducción FLAC/original sin pérdida y BitPerfect, inicio y búsqueda de Navidrome, listas, canciones favoritas, álbumes, géneros del servidor y sincronización bidireccional.</string>
+    <string name="spotify_client_mode_desc">Añade recomendaciones personalizadas de Spotify a Inicio, utiliza Spotify como fuente de búsqueda predeterminada y copia sus enlaces.</string>
+    <string name="spotify_client_mode_section">Modo cliente de Spotify</string>
+    <string name="spotify_client_mode_title">Usar modo cliente de Spotify</string>
+    <string name="spotify_copy_links_desc">Busca y copia enlaces open.spotify.com/track al compartir o copiar una canción.</string>
+    <string name="spotify_copy_links_title">Copiar siempre enlaces de Spotify</string>
+    <string name="spotify_integration_canvas_section">Canvas de la canción actual</string>
+    <string name="spotify_pack_highlights">Reproducción Widevine AAC 256/128, búsqueda de Spotify, recomendaciones personalizadas, estadísticas, radio inteligente, copia de enlaces de Spotify, historial completo y Canvas.</string>
+    <string name="svc_home_search_section">Inicio y búsqueda</string>
+    <string name="svc_integration_empty_for_you">Todavía no hay recomendaciones personalizadas. Reproduce algunas canciones o desliza hacia abajo para actualizar.</string>
+    <string name="svc_integration_like_track">Guardar en %1$s</string>
+    <string name="svc_integration_play_now">Reproducir</string>
+    <string name="svc_integration_range_long">Todo el tiempo</string>
+    <string name="svc_integration_range_medium">6 meses</string>
+    <string name="svc_integration_range_short">4 semanas</string>
+    <string name="svc_integration_search_action">Buscar</string>
+    <string name="svc_integration_search_hint">Buscar canciones, artistas y álbumes en %1$s…</string>
+    <string name="svc_integration_tab_for_you">Para ti</string>
+    <string name="svc_integration_tab_history">Historial</string>
+    <string name="svc_integration_tab_search">Buscar</string>
+    <string name="svc_integration_top_artists">Artistas más escuchados</string>
+    <string name="svc_integration_top_stats_title">Tu música más escuchada</string>
+    <string name="svc_integration_top_tracks">Canciones más escuchadas</string>
+    <string name="svc_sync_auto_desc">Sincroniza el historial completo, los favoritos y las listas en segundo plano con un uso reducido de batería y RAM.</string>
+    <string name="svc_sync_auto_title">Sincronización automática en segundo plano</string>
+    <string name="svc_sync_history_desc">Conserva el historial de escucha en las estadísticas y Recap de Mochy para mantener los registros de reproducción.</string>
+    <string name="svc_sync_likes_desc">Importa las canciones favoritas y refleja en tu cuenta los favoritos de Mochy.</string>
+    <string name="svc_sync_playlists_desc">Mantiene actualizadas las listas importadas y refleja en tu cuenta los cambios de nombre y las canciones añadidas.</string>
+    <string name="svc_sync_section_title">Sincronización e historial completo</string>
+    <string name="svc_use_for_home_search_desc">Sustituye el inicio, las recomendaciones, la búsqueda y los enlaces musicales de Mochy por %1$s.</string>
+    <string name="svc_use_for_home_search_title">Usar %1$s para Inicio y búsqueda</string>
+</resources>
