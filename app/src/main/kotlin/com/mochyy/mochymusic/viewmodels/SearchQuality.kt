@@ -39,9 +39,10 @@ internal object SearchQuality {
 
     // Match a whole artist credit, never a token inside an unrelated artist name.
     private fun titleCore(title: String): List<String> {
-        val tokens = words(StudioEditionPolicy.cleanTitle(title))
-        val suffix = tokens.indexOfFirst { it in listOf("feat", "featuring", "ft", "con", "with") }
-        return if (suffix > 0) tokens.take(suffix) else tokens
+        val cleaned = StudioEditionPolicy.cleanTitle(title)
+        // Only strip explicit featured-artist annotations, not ordinary words in song titles.
+        val feature = Regex("(?i)\\s*[\\[(](?:feat\\.?|featuring|ft\\.?|con|with)\\s+[^\\])]+[\\])]\\s*$")
+        return words(feature.replace(cleaned, ""))
     }
 
     private fun titleNearMatch(typed: List<String>, expected: List<String>): Boolean {
@@ -63,6 +64,21 @@ internal object SearchQuality {
                 (typed.takeLast(credit.size) == credit && titleNearMatch(typed.dropLast(credit.size), core))
             )
         }
+    }
+
+    fun recoveryQuery(query: String, title: String, artists: List<String>): String? {
+        if (!exactPair(query, title, artists) || alternate(title, query)) return null
+        val typed = words(query)
+        val core = titleCore(title)
+        val credit = artists.map(::words).firstOrNull { candidate ->
+            candidate.isNotEmpty() && typed.size > candidate.size &&
+                ((typed.take(candidate.size) == candidate && titleNearMatch(typed.drop(candidate.size), core)) ||
+                    (typed.takeLast(candidate.size) == candidate && titleNearMatch(typed.dropLast(candidate.size), core)))
+        } ?: return null
+        // One canonical native retry, never a cascade of external providers.
+        val first = credit + core
+        val second = core + credit
+        return (if (first == typed) second else first).takeIf { it != typed }?.joinToString(" ")
     }
 
     fun credible(query: String, title: String, artists: List<String>): Boolean {
@@ -115,6 +131,10 @@ internal object CatalogSearchQuality {
         SearchQuality.credible(query, song.title, song.artists.map { it.name })
     fun exactPair(query: String, song: SongItem): Boolean =
         SearchQuality.exactPair(query, song.title, song.artists.map { it.name })
+    fun recoveryQuery(query: String, songs: List<SongItem>): String? =
+        rank(query, songs).firstNotNullOfOrNull {
+            SearchQuality.recoveryQuery(query, it.title, it.artists.map { a -> a.name })
+        }
     fun matches(query: String, song: SongItem, partial: Boolean = false): Boolean =
         SearchQuality.matchesAll(query, song.title, song.artists.map { it.name }, partial)
     fun rank(query: String, songs: List<SongItem>): List<SongItem> =

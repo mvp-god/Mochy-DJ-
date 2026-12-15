@@ -64,6 +64,11 @@ class SearchQualityTest {
         assertFalse(SearchQuality.credible("one dance drake", "One Dance", listOf("Cletus Eazy Drake and the Fire Trap")))
         assertFalse(SearchQuality.strong("one dance drake", "Only One Dance", listOf("Lil Drake Savage"), true))
     }
+    @Test fun canonicalRetryOnlyUsesWholeCredit() {
+        assertEquals("drake one dance", SearchQuality.recoveryQuery("one dance drake", "One Dance (con Kyla)", listOf("Drake")))
+        assertNull(SearchQuality.recoveryQuery("one dance drake", "Only One Dance", listOf("Lil Drake Savage")))
+        assertTrue(SearchQuality.exactPair("come with me artist", "Come With Me", listOf("Artist")))
+    }
     @Test fun typoWithWholeArtistCreditIsRecoverable() {
         assertTrue(SearchQuality.strong("linkin park un the end", "In the End", listOf("Linkin Park"), true))
         assertFalse(SearchQuality.strong("linkin park un the end", "Waiting for the End", listOf("Linkin Park"), true))
