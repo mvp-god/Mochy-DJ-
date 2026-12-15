@@ -42,4 +42,23 @@ class FmMilestoneStageTest {
         s.put("a",ByteArray(FmCachedStage.MaxBytes+1),100)
         assertNull(s.take("a",101))
     }
+
+    @Test fun awardStoryUsesDocumentedYearAndWork() {
+        assertEquals("En 2005, Artista recibió Premio por la obra Disco, según Wikidata.",
+            FmArtistMilestones.awardText("Artista","Premio",2005,"Disco"))
+    }
+    @Test fun awardWithoutQualifiersRemainsFactual() {
+        assertEquals("Entre los reconocimientos de Artista, Wikidata registra Premio.",
+            FmArtistMilestones.awardText("Artista","Premio",null,null))
+    }
+    @Test fun ambiguousAwardEpisodesAreNotCombined() {
+        val a=FmArtistMilestones.AwardDetail(2005,"Q12")
+        val b=FmArtistMilestones.AwardDetail(2006,"Q13")
+        assertEquals(a,FmArtistMilestones.unambiguousAward(listOf(a,a)))
+        assertEquals(FmArtistMilestones.AwardDetail(null,null),FmArtistMilestones.unambiguousAward(listOf(a,b)))
+    }
+    @Test fun sourceTextCannotInjectExpressiveTags() {
+        assertNull(FmArtistMilestones.awardText("Artista","[whisper] Premio",2005,"Disco"))
+        assertNull(FmArtistMilestones.text("Artista","wd:work:Q12","[shout] Disco"))
+    }
 }

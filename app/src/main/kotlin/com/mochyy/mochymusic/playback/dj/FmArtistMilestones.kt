@@ -19,12 +19,44 @@ internal object FmArtistMilestones {
     fun text(name: String, kind: String, label: String): String? {
         val n=MusicKnowledge.clean(name,100) ?: return null
         val l=MusicKnowledge.clean(label,120) ?: return null
-        if(!validKind(kind)) return null
+        if(!validKind(kind) || listOf(n,l).any { it.contains('[') || it.contains(']') }) return null
         return when {
             kind=="wd:career-start" -> "Según Wikidata, el inicio de la actividad profesional de $n se sitúa en $l."
             kind.startsWith("wd:award:") -> "Entre los reconocimientos de $n, Wikidata registra $l."
             else -> "Entre las obras destacadas de $n, Wikidata incluye $l."
         }
+    }
+
+    data class AwardDetail(val year: Int?, val work: String?)
+    // Never join conflicting award episodes.
+    fun unambiguousAward(details: List<AwardDetail>): AwardDetail =
+        details.distinct().singleOrNull() ?: AwardDetail(null,null)
+
+    fun awardText(name: String, award: String, year: Int?, work: String?): String? {
+        val n=MusicKnowledge.clean(name,100) ?: return null
+        val a=MusicKnowledge.clean(award,120) ?: return null
+        val w=MusicKnowledge.clean(work,120)
+        val y=year?.takeIf { it in 1000..java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+        if(listOfNotNull(n,a,w).any { it.contains('[') || it.contains(']') }) return null
+        val time=y?.let { "En $it, " } ?: ""
+        val workText=w?.let { " por la obra $it" }.orEmpty()
+        return if(y!=null || w!=null) "${time}$n recibió $a$workText, según Wikidata."
+        else "Entre los reconocimientos de $n, Wikidata registra $a."
+    }
+
+    private fun qualifierValues(statement: JSONObject, property: String): List<Any> =
+        rows(statement.optJSONObject("qualifiers")?.optJSONArray(property)).mapNotNull { q ->
+            q.takeIf { it.optString("snaktype")=="value" }?.optJSONObject("datavalue")?.opt("value")
+        }
+    private fun awardDetail(statement: JSONObject, currentYear: Int): AwardDetail {
+        val years=qualifierValues(statement,"P585").mapNotNull { v ->
+            (v as? JSONObject)?.let { year(it.optString("time"),it.optInt("precision"),currentYear) }
+        }.toSet()
+        val works=qualifierValues(statement,"P1686").mapNotNull { v ->
+            (v as? JSONObject)?.optString("id")?.takeIf(::validId)
+        }.toSet()
+        if(years.size>1 || works.size>1) return AwardDetail(null,null)
+        return AwardDetail(years.singleOrNull(),works.singleOrNull())
     }
 
     private fun rows(a: JSONArray?): List<JSONObject> =
@@ -61,15 +93,29 @@ internal object FmArtistMilestones {
             }.distinct().take(4)
         }
         if(subjects.isEmpty()) return facts
-        val ids=subjects.map { it.second }.distinct().joinToString("%7C")
+        val awardStatements=rows(claims.optJSONArray("P166")).filter(::usable)
+        val currentYear=java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val awardDetails=subjects.filter { it.first=="award" }.associate { (_,target) ->
+            target to unambiguousAward(awardStatements.filter { s ->
+                (value(s) as? JSONObject)?.optString("id")==target
+            }.map { awardDetail(it,currentYear) })
+        }
+        val ids=(subjects.map { it.second }+awardDetails.values.mapNotNull { it.work })
+            .distinct().take(12).joinToString("%7C")
         val labels=get("/w/api.php?action=wbgetentities&ids=$ids&props=labels&languages=es%7Cen&format=json")
             .optJSONObject("entities") ?: return facts
+        fun label(target: String): String? {
+            val l=labels.optJSONObject(target)?.optJSONObject("labels") ?: return null
+            return l.optJSONObject("es")?.optString("value")?.takeIf { it.isNotBlank() }
+                ?: l.optJSONObject("en")?.optString("value")
+        }
         for((kind,target) in subjects) {
-            val l=labels.optJSONObject(target)?.optJSONObject("labels") ?: continue
-            val label=l.optJSONObject("es")?.optString("value")?.takeIf { it.isNotBlank() }
-                ?: l.optJSONObject("en")?.optString("value") ?: continue
+            val nameLabel=label(target) ?: continue
             val key="wd:$kind:$target"
-            text(name,key,label)?.let { facts.add(key to it) }
+            val detail=awardDetails[target]
+            val spoken=if(kind=="award") awardText(name,nameLabel,detail?.year,detail?.work?.let(::label))
+                else text(name,key,nameLabel)
+            spoken?.let { facts.add(key to it) }
         }
         return facts.distinctBy { it.first }.take(9)
     }

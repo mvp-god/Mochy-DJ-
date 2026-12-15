@@ -1,7 +1,7 @@
-name: Mochi DJ 2.3.6 Adaptive Music Intelligence validation Release ARM64
+name: Mochi DJ 2.4 FM Intelligence Pro validation Release ARM64
 on:
   push:
-    branches: [mochi-dj-2.3.6-adaptive-music-intelligence]
+    branches: [mochi-dj-2.4-fm-intelligence-pro]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   arm64:
-    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.3.6-adaptive-music-intelligence'
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.4-fm-intelligence-pro'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -55,6 +55,7 @@ jobs:
           base = Path("app/src/main/assets")
           original = [x.strip() for x in (base/"radio_dj_phrases.txt").read_text().splitlines() if x.strip()]
           assert len(original) == len(set(original)) == 200
+          assert not any('examen' in x.casefold() for x in original)
           total = len(original)
           for name in ("original","professional","charismatic","humor","energy","relax"):
               groups = {}
@@ -67,6 +68,7 @@ jobs:
               for k,v in groups.items():
                   assert len(set(v)) == len(v)
                   assert all(0<len(x)<=420 for x in v)
+                  assert not any('examen' in x.casefold() for x in v), (name,k)
                   if k in ("weather","news","context"): assert all(x.count("{data}")==1 for x in v)
                   if k == "hour": assert all(x.count("{clock}")==1 for x in v)
                   if k == "greeting": assert all(x.count("{greeting}")==1 for x in v)
@@ -117,18 +119,17 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 650 and failures == 0, (total, failures)
+          assert total >= 688 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 5, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "FmBrainRecoveryTest": 8, "FmArtistKnowledgeTest": 7, "FmContextMemoryTest": 4, "FmMilestoneStageTest": 10, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 8, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
-          skipped = sum(int(r.attrib.get("skipped","0")) for r in roots)
-          print(f"{total} tests registered; {skipped} skipped; zero failures; required DJ and radio tests passed")
+          print(f"{total} tests registered; zero skipped; zero failures; required DJ and radio tests passed")
           PY
       - name: Build ARM64 Release with project certificate
         shell: bash
@@ -165,11 +166,11 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64.apk"
+          cp "$apk" "output/Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$signer" verify --verbose --print-certs "output/Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64.apk" | tee output/SIGNING-REPORT.txt
           expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
           actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' output/SIGNING-REPORT.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
           grep -Fxq 'Number of signers: 1' output/SIGNING-REPORT.txt
@@ -182,16 +183,16 @@ jobs:
             exit 1
           fi
           echo "Verified APK uses project certificate SHA-256: $actual"
-          "$aapt" dump badging "output/Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64.apk" > output/APK-INFO.txt
+          "$aapt" dump badging "output/Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64.apk" > output/APK-INFO.txt
           grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
-          grep -Fq "versionCode='20306'" output/APK-INFO.txt
-          grep -Fq "versionName='2.3.6'" output/APK-INFO.txt
+          grep -Fq "versionCode='20400'" output/APK-INFO.txt
+          grep -Fq "versionName='2.4'" output/APK-INFO.txt
           grep -Fq "application-label:'Mochi DJ'" output/APK-INFO.txt
           if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
-          unzip -t "output/Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64.apk"
+          unzip -t "output/Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               print("Verified ARM64-only native libraries:", abis)
@@ -203,13 +204,13 @@ jobs:
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: Mochi-DJ-2.3.6-Adaptive-Music-Intelligence-ARM64
+          name: Mochi-DJ-2.4-FM-Intelligence-Pro-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: Mochi-DJ-2.3.6-test-reports
+          name: Mochi-DJ-2.4-release-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/
