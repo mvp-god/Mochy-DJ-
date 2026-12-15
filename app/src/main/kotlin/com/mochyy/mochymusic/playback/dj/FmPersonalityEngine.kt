@@ -46,7 +46,11 @@ internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
             readAsset("radio_dj_phrases.txt").lineSequence().map(String::trim).filter(String::isNotBlank).toList() else emptyList()
         FmProfileBank.parse(profile, readAsset("fm_personality/" + profile.id + ".tsv"), original)
     }
-    fun rotationKey(profile: FmPersonality, kind: FmIntervention) = "personality_v2_" + profile.id + "_" + kind.id
+    // The 50 general knowledge facts have identical fact order in all six banks.
+    // Changing delivery style must not make those same facts eligible again.
+    fun rotationKey(profile: FmPersonality, kind: FmIntervention) =
+        if (kind == FmIntervention.FACT) "personality_v2_common_facts"
+        else "personality_v2_" + profile.id + "_" + kind.id
 }
 
 internal object FmExpressiveVoice {

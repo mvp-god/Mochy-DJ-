@@ -33,7 +33,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var activeIntroEnd: Long? = null
     private val bulletins = FmBulletinCoordinator(app, prefs, scope)
     private val contextSchedule = HourSchedule(600_000L)
-    private val contextEngine = FmContextEngine()
+    private val contextMemory = FmContextMemory(prefs.getString("fmContextFactsV2",null)) {
+        prefs.edit().putString("fmContextFactsV2",it).apply()
+    }
+    private val contextEngine = FmContextEngine(
+        alreadySpoken = { historyAllowed() && contextMemory.contains(it) },
+        rememberSpoken = { if (historyAllowed()) contextMemory.consume(it) }
+    )
     private val contextLoader = FmContextLoader(app, database, scope, historyAllowed)
     private var currentKey: String? = null
     private var active: Job? = null

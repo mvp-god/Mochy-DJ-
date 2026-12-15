@@ -200,11 +200,13 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
             conn.setRequestProperty("User-Agent","MochiDJ/2.4 (https://github.com/mvp-god/Mochy-DJ-/issues)")
             conn.setRequestProperty("Accept","application/json")
             check(conn.responseCode==200)
+            val deadline=SystemClock.elapsedRealtime()+8000L
             val bytes=java.io.ByteArrayOutputStream()
             conn.inputStream.use { stream ->
                 val buffer=ByteArray(8192)
                 while(true) {
                     currentCoroutineContext().ensureActive()
+                    check(SystemClock.elapsedRealtime()<=deadline)
                     val n=stream.read(buffer)
                     if(n<0) break
                     check(bytes.size()+n<=512*1024)

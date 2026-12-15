@@ -76,7 +76,11 @@ internal class FmContextLoader(
                 cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
             }
-            if (artistEnabled && artistDue) artistKnowledge.refresh(current)
+            if (artistEnabled && artistDue) {
+                try { artistKnowledge.refresh(current) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* unavailable history or metadata must never stop FM */ }
+            }
         }
     }
 

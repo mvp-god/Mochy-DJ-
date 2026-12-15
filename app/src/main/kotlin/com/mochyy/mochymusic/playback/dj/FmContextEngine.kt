@@ -27,7 +27,10 @@ internal data class FmContextSnapshot(
 internal data class FmContextFact(val kind: FmContextKind, val key: String, val text: String, val source: String)
 
 /** Factual templates only. No free-text provider content or inferred biographical claims. */
-internal class FmContextEngine {
+internal class FmContextEngine(
+    private val alreadySpoken: (String) -> Boolean = { false },
+    private val rememberSpoken: (String) -> Unit = {}
+) {
     private val used = LinkedHashSet<String>()
     private var cursor = 0
 
@@ -36,7 +39,7 @@ internal class FmContextEngine {
         val artist = clean(snapshot.artist)
         val candidates = mutableListOf<FmContextFact>()
         fun add(kind: FmContextKind, key: String, text: String, source: String) {
-            if (kind in enabled && key !in used) candidates += FmContextFact(kind, key, text, clean(source) ?: "Metadatos")
+            if (kind in enabled && key !in used && !alreadySpoken(key)) candidates += FmContextFact(kind, key, text, clean(source) ?: "Metadatos")
         }
         fun norm(value: String) = value.lowercase(Locale.ROOT).trim()
         val track = snapshot.trackId
@@ -85,6 +88,7 @@ internal class FmContextEngine {
 
     fun consume(fact: FmContextFact) {
         used += fact.key
+        rememberSpoken(fact.key)
         if (used.size > 128) used.remove(used.first())
         cursor = (fact.kind.ordinal + 1) % FmContextKind.values().size
     }
