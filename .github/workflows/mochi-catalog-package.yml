@@ -1,0 +1,71 @@
+name: Mochi DJ CC0 catalog package
+on:
+  push:
+    branches: [mochi-dj-2.3.6-adaptive-music-intelligence]
+    paths:
+      - 'tools/catalog/build_musicbrainz_pack.py'
+      - '.github/workflows/mochi-catalog-package.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mochi-cc0-catalog-20261203
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.3.6-adaptive-music-intelligence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate converter
+        run: python3 tools/catalog/build_musicbrainz_pack.py --self-test
+      - name: Download pinned official CC0 dataset and checksum
+        run: |
+          set -euo pipefail
+          url="https://data.metabrainz.org/pub/musicbrainz/canonical_data/musicbrainz-canonical-dump-20261203-080003/musicbrainz-canonical-dump-20261203-080003.tar.zst"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 2400 "$url" -o "$RUNNER_TEMP/musicbrainz.tar.zst"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 "$url.sha256" -o "$RUNNER_TEMP/musicbrainz.sha256"
+          command -v zstd
+      - name: Verify source and generate indexed-import metadata subset
+        run: |
+          python3 tools/catalog/build_musicbrainz_pack.py --archive "$RUNNER_TEMP/musicbrainz.tar.zst" --checksum "$RUNNER_TEMP/musicbrainz.sha256" --output catalog-output
+          gzip -t catalog-output/mochi-catalog.tsv.gz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Mochi-CC0-MusicBrainz-20261203
+          path: catalog-output/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Mochi-CC0-MusicBrainz-20261203
+          path: catalog-output
+      - name: Verify output again and publish catalog only (not an APK release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          root=pathlib.Path("catalog-output")
+          m=json.loads((root/"manifest.json").read_text())
+          f=root/"mochi-catalog.tsv.gz"
+          assert m["schema"]==2 and m["rows"]>=750000 and m["license"]=="CC0-1.0"
+          assert f.stat().st_size==m["bytes"]
+          with f.open("rb") as r:
+              assert hashlib.file_digest(r,"sha256").hexdigest()==m["sha256"]
+          PY
+          if gh release view catalog-20261203 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Catalog tag already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create catalog-20261203 catalog-output/manifest.json catalog-output/mochi-catalog.tsv.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Mochi music metadata catalog — 2026-12-03" --notes "CC0 MusicBrainz canonical metadata subset. Metadata only, no APK or audio. Not a complete catalog. Source, checksums and coverage in manifest.json."

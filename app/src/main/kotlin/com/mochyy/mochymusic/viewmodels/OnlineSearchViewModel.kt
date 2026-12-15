@@ -250,6 +250,23 @@ constructor(
                             exactSongMatches + summarySongs)
                     } else rows
                     viewStateMap[key] = ItemsPage(ordered, result.continuation)
+                    if (activeFilter == SearchFilter.FILTER_ALBUM && rows.isEmpty()) {
+                        val hint = withTimeoutOrNull(150L) {
+                            withContext(Dispatchers.IO) { LocalMetadataCatalog.albumHint(context, query) }
+                        }
+                        if (hint != null && SearchQuality.words(hint) != SearchQuality.words(query)) {
+                            val recoveredAlbums = withTimeoutOrNull(2200L) {
+                                CatalogBackend.search(hint, activeFilter).getOrNull()?.items.orEmpty()
+                                    .filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs)
+                                    .filterYoutubeShorts(hideYoutubeShorts)
+                            }.orEmpty().filterIsInstance<com.mochyy.mochymusic.module.catalog.AlbumItem>()
+                                .filter { SearchQuality.words(it.title) == SearchQuality.words(query) }
+                            if (recoveredAlbums.isNotEmpty() && filter.value == activeFilter && activeServiceId == null &&
+                                viewStateMap[key]?.continuation == result.continuation) {
+                                viewStateMap[key] = ItemsPage(recoveredAlbums, result.continuation)
+                            }
+                        }
+                    }
                     if (activeFilter == com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG &&
                         ordered.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
                             .none { CatalogSearchQuality.strong(query, it) }) {

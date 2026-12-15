@@ -429,7 +429,25 @@ private fun LocalMetadataCatalogCard() {
         label = stringResource(R.string.mochi_catalog_import),
         detail = if (busy.value) stringResource(R.string.mochi_catalog_importing) else detail.value,
         enabled = !busy.value,
-        onClick = { picker.launch(arrayOf("text/*", "application/octet-stream")) },
+        onClick = { picker.launch(arrayOf("text/*", "application/octet-stream", "application/gzip", "application/x-gzip")) },
+    )
+    Spacer(Modifier.height(8.dp))
+    StorageActionButton(
+        label = stringResource(R.string.mochi_catalog_download),
+        detail = if (busy.value) stringResource(R.string.mochi_catalog_downloading) else null,
+        enabled = !busy.value,
+        onClick = {
+            busy.value = true
+            detail.value = null
+            scope.launch {
+                try {
+                    val count = com.mochyy.mochymusic.catalog.CatalogPackageDownload.install(context)
+                    detail.value = installedText + ": " + count
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { detail.value = failedText }
+                finally { busy.value = false; bytes.value = store.bytes(context) }
+            }
+        },
     )
     Spacer(Modifier.height(8.dp))
     val menu = LocalMenuState.current

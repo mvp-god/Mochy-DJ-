@@ -22,6 +22,7 @@ internal object LocalMetadataCatalog {
     private const val MAX_BYTES = 5L * 1024 * 1024 * 1024
     private const val RESERVE_BYTES = 256L * 1024 * 1024
     private val writes = Mutex()
+    private val MBID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private fun file(context: Context) = File(context.filesDir, "mochi-metadata-v1.sqlite")
     fun bytes(context: Context): Long = file(context).length()
 
@@ -32,7 +33,7 @@ internal object LocalMetadataCatalog {
             val c = reader.read()
             if (c == -1) return if (out.isEmpty()) null else out.toString()
             if (c == 10) return out.toString().trimEnd('\r')
-            require(out.length < 2048) { "Invalid catalog row" }
+            require(out.length < 2200) { "Invalid catalog row" }
             out.append(c.toChar())
         }
     }
@@ -56,11 +57,13 @@ internal object LocalMetadataCatalog {
             try {
                 SQLiteDatabase.openOrCreateDatabase(stage, null).use { db ->
                     db.disableWriteAheadLogging()
-                    db.execSQL("CREATE TABLE tracks(title TEXT NOT NULL, artist TEXT NOT NULL, title_key TEXT NOT NULL, artist_key TEXT NOT NULL, UNIQUE(title_key,artist_key))")
-                    db.compileStatement("INSERT OR IGNORE INTO tracks(title,artist,title_key,artist_key) VALUES(?,?,?,?)").use { insert ->
+                    db.execSQL("CREATE TABLE tracks(title TEXT NOT NULL, artist TEXT NOT NULL, title_key TEXT NOT NULL, artist_key TEXT NOT NULL, album TEXT NOT NULL, album_key TEXT NOT NULL, mbid TEXT NOT NULL, UNIQUE(title_key,artist_key,album_key,mbid))")
+                    db.compileStatement("INSERT OR IGNORE INTO tracks(title,artist,title_key,artist_key,album,album_key,mbid) VALUES(?,?,?,?,?,?,?)").use { insert ->
                         val stream = context.contentResolver.openInputStream(uri) ?: error("Cannot open catalog")
                         BufferedReader(decoded(stream).reader(Charsets.UTF_8), 65536).use { reader ->
-                            require(line(reader)?.removePrefix("\uFEFF") == "title\tartist") { "Invalid catalog header" }
+                            val header = line(reader)?.removePrefix("\uFEFF")
+                            val rich = header == "title\tartist\talbum\tmbid"
+                            require(rich || header == "title\tartist") { "Invalid catalog header" }
                             while (true) {
                                 coroutineContext.ensureActive()
                                 db.beginTransaction()
@@ -72,7 +75,12 @@ internal object LocalMetadataCatalog {
                                             if (row == null) finished = true
                                             else if (row.isNotBlank()) {
                                                 val fields = row.split('\t')
-                                                require(fields.size == 2 && fields.all { it.isNotBlank() && it.length <= 500 })
+                                                require(fields.size == (if (rich) 4 else 2) &&
+                                                    fields.take(2).all { it.isNotBlank() && it.length <= 500 } &&
+                                                    fields.all { it.length <= 500 })
+                                                val album = if (rich) fields[2] else ""
+                                                val mbid = if (rich) fields[3] else ""
+                                                require(mbid.isEmpty() || mbid.matches(MBID)) { "Invalid recording MBID" }
                                                 val title = SearchQuality.words(fields[0]).joinToString(" ")
                                                 val artist = SearchQuality.words(fields[1]).joinToString(" ")
                                                 if (title.isNotBlank() && artist.isNotBlank()) {
@@ -81,6 +89,9 @@ internal object LocalMetadataCatalog {
                                                     insert.bindString(2, fields[1])
                                                     insert.bindString(3, title)
                                                     insert.bindString(4, artist)
+                                                    insert.bindString(5, album)
+                                                    insert.bindString(6, SearchQuality.words(album).joinToString(" "))
+                                                    insert.bindString(7, mbid)
                                                     if (insert.executeInsert() != -1L) rows++
                                                 }
                                             }
@@ -94,6 +105,8 @@ internal object LocalMetadataCatalog {
                         }
                     }
                     require(rows > 0) { "Empty catalog" }
+                    db.execSQL("CREATE INDEX tracks_album ON tracks(album_key)")
+                    require(stage.length() <= MAX_BYTES && context.filesDir.usableSpace > RESERVE_BYTES)
                 }
                 coroutineContext.ensureActive()
                 // Same filesystem atomic rename: keep the old index if parsing or cancellation fails.
@@ -111,6 +124,23 @@ internal object LocalMetadataCatalog {
             val target = file(context)
             check(!target.exists() || target.delete())
         }
+    }
+
+    // For a missing native album result, expand an exact album title only when
+    // the catalog has one unambiguous artist credit. No fake playback IDs.
+    fun albumHint(context: Context, query: String): String? {
+        val key = SearchQuality.words(query).joinToString(" ")
+        val target = file(context)
+        if (key.length < 3 || !target.isFile) return null
+        return try {
+            SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery("SELECT album,artist FROM tracks WHERE album_key = ? GROUP BY artist_key LIMIT 2", arrayOf(key)).use { rows ->
+                    if (!rows.moveToFirst()) return null
+                    val hint = rows.getString(0) + " " + rows.getString(1)
+                    if (rows.moveToNext()) null else hint
+                }
+            }
+        } catch (_: Exception) { null } // Includes old v1 indexes without album columns.
     }
 
     fun hint(context: Context, query: String): String? {
