@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
 import com.mochyy.mochymusic.db.MusicDatabase
+import com.mochyy.mochymusic.catalog.LocalMetadataCatalog
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.SearchFilter
 import com.mochyy.mochymusic.module.catalog.SearchSummary
@@ -162,7 +163,7 @@ constructor(
         val history = prefixes.flatMap { database.localCatalogHints(it) }.distinctBy { it.id }
         history.firstNotNullOfOrNull { song ->
             SearchQuality.canonicalHint(query, song.title, song.artists.map { it.name })
-        }
+        } ?: LocalMetadataCatalog.hint(context, query)
     }
 
     private suspend fun recover(candidates: List<SongItem>, hideExplicit: Boolean, hideVideo: Boolean, hideShorts: Boolean): List<SongItem> {

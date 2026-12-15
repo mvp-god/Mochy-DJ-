@@ -23,3 +23,9 @@ The original Mochy Roadmap.md remains unchanged. Base: signed 2.3.3 (1cfd20e).
 
 ## Preserve master roadmap
 2.4 FM Intelligence Pro; 2.5 Universal Integration; 2.6 Adaptive Experience; 2.7 Native Audio Fidelity; 2.7.1 Hi-Fi Local Library; 2.8 Pure Audio Reference; 2.9 Release Candidate; 3.0 Ultimate Edition. Improvements evolve across stages; no replacement of native recommendation engine.
+
+## 2.3.5 implementation checkpoint
+- Recover native search recall; prioritize exact matches, accept incomplete artist credits and limited spelling variations.
+- Reuse existing Room library/history for query hints. Optional user-imported UTF-8 TSV metadata catalog in Settings > Storage (title and artist columns), separate indexed SQLite database, 5 GiB cap and free-space guard. No audio or provider IDs. Use only data the user has rights to import.
+- Upstream PR #626 bounded parallel local import adapted; other official changes deferred pending compatibility tests.
+- Remaining: publish and verify a licensed MusicBrainz CC0 catalog snapshot, authenticated manifest/checksum, resumable download and automatic updates; adaptive recommendation graph remains 2.3.6. This build does not ship a prefilled catalog.

@@ -100,6 +100,8 @@ fun StorageScreen(navController: NavController, viewModel: StorageViewModel = hi
 
         Spacer(Modifier.height(26.dp))
         TransferSection()
+        Spacer(Modifier.height(26.dp))
+        LocalMetadataCatalogCard()
     }
 }
 
@@ -385,4 +387,69 @@ private fun PlaceButtons(viewModel: StorageViewModel, downloadCount: Int) {
             onClick = { menuState.showExportDownloadsSheet(viewModel) },
         )
     }
+}
+
+@Composable
+private fun LocalMetadataCatalogCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val busy = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val detail = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val bytes = remember { androidx.compose.runtime.mutableStateOf(0L) }
+    val store = com.mochyy.mochymusic.catalog.LocalMetadataCatalog
+    LaunchedEffect(Unit) {
+        bytes.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.bytes(context) }
+    }
+    val installedText = stringResource(R.string.mochi_catalog_installed)
+    val failedText = stringResource(R.string.mochi_catalog_failed)
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && !busy.value) {
+            busy.value = true
+            detail.value = null
+            scope.launch {
+                try {
+                    val count = store.install(context, uri)
+                    detail.value = installedText + ": " + count
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { detail.value = failedText }
+                finally {
+                    busy.value = false
+                    bytes.value = store.bytes(context)
+                }
+            }
+        }
+    }
+    SectionText(stringResource(R.string.mochi_catalog_title))
+    Spacer(Modifier.height(8.dp))
+    Text(stringResource(R.string.mochi_catalog_description), style = storageText(13f))
+    Spacer(Modifier.height(8.dp))
+    StorageActionButton(
+        label = stringResource(R.string.mochi_catalog_import),
+        detail = if (busy.value) stringResource(R.string.mochi_catalog_importing) else detail.value,
+        enabled = !busy.value,
+        onClick = { picker.launch(arrayOf("text/*", "application/octet-stream")) },
+    )
+    Spacer(Modifier.height(8.dp))
+    val menu = LocalMenuState.current
+    val clearTitle = stringResource(R.string.mochi_catalog_clear)
+    val clearMessage = stringResource(R.string.mochi_catalog_clear_message)
+    StorageActionButton(
+        label = clearTitle,
+        detail = formatSize(bytes.value),
+        danger = true,
+        enabled = !busy.value && bytes.value > 0L,
+        onClick = {
+            menu.showConfirm(clearTitle, clearMessage, clearTitle) {
+                scope.launch {
+                    busy.value = true
+                    try { store.clear(context); bytes.value = 0L; detail.value = null }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { detail.value = failedText }
+                    finally { busy.value = false }
+                }
+            }
+        },
+    )
 }

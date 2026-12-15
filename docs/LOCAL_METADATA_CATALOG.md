@@ -1,0 +1,7 @@
+# Local metadata catalog (2.3.5 foundation)
+
+In Settings > Storage > Music metadata catalog, select a UTF-8 text file with exactly two tab-separated columns, a header of title and artist, then one title/artist pair per line. Only import metadata you are authorized to use (e.g. appropriately licensed MusicBrainz core data). This is a user-imported index, not a music download or an online provider mirror. No stream IDs are stored. The app normalizes titles and artist credits, removes duplicate pairs, creates an indexed SQLite file in app-private storage, and replaces the previous index only after successful import. It accepts at most 5 GiB of indexed data with a 256 MiB free-space reserve; an update may require space for the old and new indexes simultaneously. A canceled/failed import leaves the existing index in place. You can remove the index in Storage without removing music or history.
+
+The search engine uses existing library/history and this index as bounded hints to reformulate native searches; actual playback candidates still come from the active catalog. It does not verify that imported records are official audio, prove regional availability or replace native recommendations.
+
+No MusicBrainz snapshot has been produced or published for this release. Automatic downloads and signed manifests remain a separate task. Do not describe this as a complete downloadable catalog yet.

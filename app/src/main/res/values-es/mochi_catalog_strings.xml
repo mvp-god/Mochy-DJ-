@@ -1,1 +1,11 @@
-<resources><string name="mochi_catalog_related">Resultados musicales relacionados</string></resources>
+<resources>
+<string name="mochi_catalog_title">Catálogo de metadatos musicales</string>
+<string name="mochi_catalog_description">Índice opcional sin conexión de títulos y artistas (TSV, columnas title y artist). No descarga música ni guarda identificadores de reproducción. Hasta 5 GiB según el espacio libre.</string>
+<string name="mochi_catalog_import">Importar catálogo de metadatos</string>
+<string name="mochi_catalog_importing">Indexando catálogo…</string>
+<string name="mochi_catalog_installed">Catálogo instalado, entradas</string>
+<string name="mochi_catalog_failed">Error en el catálogo. Comprueba el formato y el espacio disponible.</string>
+<string name="mochi_catalog_clear">Eliminar catálogo de metadatos</string>
+<string name="mochi_catalog_clear_message">¿Eliminar el índice opcional? Tu música y tu historial se conservarán.</string>
+<string name="mochi_catalog_related">Resultados musicales relacionados</string>
+</resources>

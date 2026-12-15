@@ -1,1 +1,11 @@
-<resources><string name="mochi_catalog_related">Related music results</string></resources>
+<resources>
+<string name="mochi_catalog_title">Music metadata catalog</string>
+<string name="mochi_catalog_description">Optional offline title and artist index (TSV, title and artist columns). No music downloads or playback IDs. Up to 5 GiB, subject to free space.</string>
+<string name="mochi_catalog_import">Import metadata catalog</string>
+<string name="mochi_catalog_importing">Indexing catalog…</string>
+<string name="mochi_catalog_installed">Catalog installed, entries</string>
+<string name="mochi_catalog_failed">Catalog operation failed. Check format and available space.</string>
+<string name="mochi_catalog_clear">Remove metadata catalog</string>
+<string name="mochi_catalog_clear_message">Remove the optional metadata index? Your music and history will remain.</string>
+<string name="mochi_catalog_related">Related music results</string>
+</resources>
