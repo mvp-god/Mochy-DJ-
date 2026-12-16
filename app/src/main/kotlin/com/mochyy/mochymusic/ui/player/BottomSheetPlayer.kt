@@ -1453,7 +1453,7 @@ private fun PlayerSheet(
                     }
             ) {
                 Column(modifier = Modifier.offset(y = -controlsDrawShift)) {
-                    if (overlayLayout && state.isExpanded && !studioEngaged && transition.page == PlayerPage.NONE && !lyricsMounted && screenHeight >= 600.dp) {
+                    if (MochiOverlayPolicy.visible(overlayLayout,state.isExpanded,studioEngaged,transition.page == PlayerPage.NONE && !lyricsMounted,screenHeight.value)) {
                         MochiLyricsOverlay(
                             onOpen = { transition.open(PlayerPage.LYRICS) },
                             modifier = Modifier.height(96.dp).padding(horizontal = 10.dp),
