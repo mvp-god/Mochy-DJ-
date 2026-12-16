@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.backend
 
 import com.mochyy.mochymusic.module.AccountState
+import com.mochyy.mochymusic.module.IntegrationCapability
 import com.mochyy.mochymusic.module.IntegrationCategory
 import com.mochyy.mochymusic.module.IntegrationSearchResult
 import com.mochyy.mochymusic.module.IntegrationShelf
@@ -10,10 +11,24 @@ import com.mochyy.mochymusic.module.IntegrationTopStats
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.ResolvedLinkResult
 import com.mochyy.mochymusic.module.ServiceIntegrationModule
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
+
+/** Keep provider capabilities separate; a playlist importer is not a recommendation engine. */
+internal object IntegrationRoutingPolicy {
+    fun allows(capabilities: Set<IntegrationCapability>, required: IntegrationCapability): Boolean = required in capabilities
+
+    suspend fun <T> recover(fallback: T, operation: suspend () -> T): T = try {
+        operation()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        fallback
+    }
+}
 
 /** tracks loaded ServiceIntegrationModule instances and routes search, recommendations, link matching & memory trimming */
 object ServiceIntegrationBackend {
@@ -49,22 +64,25 @@ object ServiceIntegrationBackend {
 
     suspend fun resolveLink(serviceId: String, url: String): ResolvedLinkResult? {
         val module = byId[serviceId] ?: return null
-        return runCatching { module.resolveLink(url) }.getOrNull()
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.LinkResolve)) return null
+        return IntegrationRoutingPolicy.recover<ResolvedLinkResult?>(null) { module.resolveLink(url) }
     }
 
     suspend fun search(serviceId: String, query: String, limit: Int = 20): IntegrationSearchResult {
         val module = byId[serviceId] ?: return IntegrationSearchResult()
-        return runCatching { module.search(query, limit) }.getOrDefault(IntegrationSearchResult())
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.Search)) return IntegrationSearchResult()
+        return IntegrationRoutingPolicy.recover(IntegrationSearchResult()) { module.search(query, limit) }
     }
 
     suspend fun personalizedShelves(serviceId: String): List<IntegrationShelf> {
         val module = byId[serviceId] ?: return emptyList()
-        return runCatching { module.personalizedShelves() }.getOrDefault(emptyList())
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.MadeForYou)) return emptyList()
+        return IntegrationRoutingPolicy.recover(emptyList<IntegrationShelf>()) { module.personalizedShelves() }
     }
 
     suspend fun categories(serviceId: String): List<IntegrationCategory> {
         val module = byId[serviceId] ?: return emptyList()
-        return runCatching { module.categories() }.getOrDefault(emptyList())
+        return IntegrationRoutingPolicy.recover(emptyList<IntegrationCategory>()) { module.categories() }
     }
 
     suspend fun recommendations(
@@ -74,12 +92,14 @@ object ServiceIntegrationBackend {
         limit: Int = 25,
     ): List<IntegrationTrack> {
         val module = byId[serviceId] ?: return emptyList()
-        return runCatching { module.recommendations(seedTracks, seedArtists, limit) }.getOrDefault(emptyList())
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.Recommendations)) return emptyList()
+        return IntegrationRoutingPolicy.recover(emptyList<IntegrationTrack>()) { module.recommendations(seedTracks, seedArtists, limit) }
     }
 
     suspend fun topStats(serviceId: String, timeRange: String = "short_term", limit: Int = 25): IntegrationTopStats {
         val module = byId[serviceId] ?: return IntegrationTopStats(timeRange)
-        return runCatching { module.topStats(timeRange, limit) }.getOrDefault(IntegrationTopStats(timeRange))
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.TopStats)) return IntegrationTopStats(timeRange)
+        return IntegrationRoutingPolicy.recover(IntegrationTopStats(timeRange)) { module.topStats(timeRange, limit) }
     }
 
     suspend fun matchTrackLink(
@@ -91,7 +111,8 @@ object ServiceIntegrationBackend {
         isrc: String? = null,
     ): String? {
         val module = byId[serviceId] ?: return null
-        return runCatching { module.matchTrackLink(title, artists, album, durationMs, isrc) }.getOrNull()
+        if (!IntegrationRoutingPolicy.allows(module.integrationCapabilities, IntegrationCapability.LinkCopy)) return null
+        return IntegrationRoutingPolicy.recover<String?>(null) { module.matchTrackLink(title, artists, album, durationMs, isrc) }
     }
 
     fun trimMemory() {

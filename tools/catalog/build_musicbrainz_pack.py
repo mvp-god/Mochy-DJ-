@@ -29,6 +29,36 @@ MBID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 def norm(s):
     return " ".join(re.sub(r"[^\w]+", " ", "".join(c for c in unicodedata.normalize("NFKD",s.casefold()) if not unicodedata.combining(c))).split())
 TARGETS = {norm(a) for a in ARTISTS}
+# Curated coverage targets, not a country/genre classification or popularity ranking.
+# Exact normalized full credits only for additional targets to avoid prefix collisions.
+LATAM_ARTISTS = (
+    "Los Kjarkas", "Gian Marco", "Pedro Suárez-Vértiz", "Eva Ayllón", "Susana Baca",
+    "Lucha Reyes", "Los Destellos", "Bareto", "Mar de Copas", "Libido", "Río",
+    "Corazón Serrano", "Hermanos Yaipén", "Deyvis Orosco", "Marisol",
+    "Raúl Romero", "Daniel F", "Miki González", "Tania Libertad", "Pelo d'Ambrosio",
+    "William Luna", "Los Compadres", "Celia Cruz", "Rubén Blades", "Willie Colón",
+    "Gilberto Santa Rosa", "Víctor Manuelle", "Jerry Rivera", "Frankie Ruiz",
+    "Tito Nieves", "La India", "Oscar D'León", "Grupo Niche", "Guayacán Orquesta",
+    "Joe Arroyo", "Fruko y sus Tesos", "Carlos Vives", "Juanes", "Bomba Estéreo",
+    "Fonseca", "Maluma", "J Balvin", "Karol G", "Feid", "Manuel Turizo",
+    "Luis Miguel", "Juan Gabriel", "José José", "Vicente Fernández", "Marco Antonio Solís",
+    "Los Bukis", "Los Ángeles Azules", "Los Tigres del Norte", "Maná", "Caifanes",
+    "Café Tacvba", "Natalia Lafourcade", "Julieta Venegas", "Christian Nodal",
+    "Selena", "Gloria Estefan", "Chayanne", "Ricky Martin", "Wisin & Yandel",
+    "Don Omar", "Nicky Jam", "Ozuna", "Rauw Alejandro", "Myke Towers", "Residente",
+    "Zion & Lennox", "Héctor & Tito", "Ivy Queen", "Ana Gabriel", "Ricardo Arjona",
+    "Soda Stereo", "Gustavo Cerati", "Charly García", "Fito Páez", "Mercedes Sosa",
+    "Los Fabulosos Cadillacs", "Los Auténticos Decadentes", "Ráfaga", "Damas Gratis",
+    "Miranda!", "Duki", "Bizarrap", "Nicki Nicole", "Los Prisioneros", "Mon Laferte",
+    "Los Bunkers", "Violeta Parra", "Ana Tijoux", "Jorge Drexler", "No Te Va Gustar",
+    "Cuarteto de Nos", "Armonía 10", "Los Palmeras", "Américo", "Rombai",
+    "José Luis Rodríguez", "Ricardo Montaner", "Franco de Vita", "Servando & Florentino",
+    "El Gran Combo de Puerto Rico", "Wilfrido Vargas", "Johnny Ventura", "Milly Quezada",
+    "Anthony Santos", "Raulín Rodríguez", "Frank Reyes", "Zacarías Ferreira", "Luis Vargas",
+    "João Gilberto", "Caetano Veloso", "Gilberto Gil", "Marisa Monte", "Anitta",
+    "Roberto Carlos", "Chico Buarque", "Tim Maia", "Ivete Sangalo", "Seu Jorge",
+)
+LATAM_TARGETS = {norm(a) for a in LATAM_ARTISTS} - TARGETS
 REQUIRED = {("mia","eddie santiago"),("one dance","drake"),("in the end","linkin park")}
 
 def clean(s):
@@ -58,7 +88,9 @@ class SequentialMember(io.RawIOBase):
         buffer[:len(chunk)] = chunk
         return len(chunk)
 
-def convert(reader, target, limit, require_real=True):
+def convert(reader, target, limit, require_real=True, profile="global"):
+    if profile not in ("global", "latam"):
+        raise ValueError("unknown catalog profile")
     rows = csv.reader(reader)
     first = next(rows)
     if set(COLUMNS).issubset(first):
@@ -90,6 +122,8 @@ def convert(reader, target, limit, require_real=True):
             first_words = a.split()
             target_artist = next((" ".join(first_words[:n]) for n in range(min(5,len(first_words)),0,-1)
                                   if " ".join(first_words[:n]) in TARGETS), None)
+            if profile == "latam" and a in LATAM_TARGETS:
+                target_artist = a
             required = next(((t, name) for (song,name) in REQUIRED if t == song and (a == name or a.startswith(name+" "))), None)
             priority = target_artist is not None and chosen[target_artist] < 800
             if base_count >= limit and not priority and required not in (REQUIRED - covered):
@@ -142,7 +176,18 @@ def selftest():
                     n,c,_ = convert(reader,out,10,False)
                     assert n == 1 and c == [("mia","eddie santiago")]
         assert "Album, segunda línea" in gzip.open(out,"rt",encoding="utf-8").read()
-        print("Synthetic catalog conversion and non-seekable TAR checks passed")
+        sample = io.StringIO()
+        writer = csv.writer(sample)
+        writer.writerow(COLUMNS)
+        for i, name in enumerate(("Unrelated", "Corazón Serrano", "Corazón Serrano Tribute"), 1):
+            writer.writerow([str(i),"2","{}",name,"","Album",f"00000000-0000-0000-0000-{i:012d}","Tema","","1"])
+        payload = sample.getvalue()
+        n, _, _ = convert(io.StringIO(payload), out, 1, False)
+        assert n == 1
+        n, _, counts = convert(io.StringIO(payload), out, 1, False, "latam")
+        assert n == 2 and counts["corazon serrano"] == 1
+        assert "Tribute" not in gzip.open(out,"rt",encoding="utf-8").read()
+        print("Synthetic catalog conversion, regional coverage and non-seekable TAR checks passed")
 
 def main():
     p=argparse.ArgumentParser()
@@ -151,6 +196,7 @@ def main():
     p.add_argument("--checksum",type=pathlib.Path)
     p.add_argument("--output",type=pathlib.Path,default=pathlib.Path("catalog-output"))
     p.add_argument("--limit",type=int,default=750000)
+    p.add_argument("--profile",choices=("global","latam"),default="global")
     args=p.parse_args()
     if args.self_test:
         selftest()
@@ -170,7 +216,7 @@ def main():
                         raise ValueError("duplicate canonical CSV")
                     found=True
                     with tar.extractfile(member) as data, io.TextIOWrapper(io.BufferedReader(SequentialMember(data)),encoding="utf-8",newline="") as reader:
-                        n,coverage,artists=convert(reader,output,args.limit)
+                        n,coverage,artists=convert(reader,output,args.limit,profile=args.profile)
         # tarfile stops at the end marker; drain any remaining padding before
         # waiting so the decompressor cannot block on a full stdout pipe.
         while proc.stdout.read(1024 * 1024):
@@ -190,6 +236,12 @@ def main():
               "file":output.name,"bytes":output.stat().st_size,"sha256":digest,"rows":n,
               "coverage_examples":coverage,"targeted_artist_rows":artists,
               "selection":"bounded source-order subset plus selected artists; not a complete catalog"}
+    if args.profile == "latam":
+        regional = {a: count for a,count in artists.items() if a in LATAM_TARGETS}
+        if len(regional) < 40:
+            raise ValueError(f"insufficient curated regional coverage: {len(regional)}")
+        manifest.update(profile="latam", regional_artist_rows=regional,
+                        regional_artist_count=len(regional), regional_target_count=len(LATAM_TARGETS))
     (args.output/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(manifest,ensure_ascii=False))
 if __name__=="__main__":
