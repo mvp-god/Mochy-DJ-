@@ -3,3 +3,15 @@ Base: signed 2.6.6, f6ab363edcf89ac2f46a86fcf766d134f49137ee; release run 498016
 Goal: progressively enrich listened recordings from MusicBrainz and use verified genres for anchored native radio; preserve playback, FM, Studio Edition, feedback, original credits and existing CI.
 See docs/mochi-dj-2.6.7-genre-intelligence.md for limits and evidence.
 Six Codex profiles copied from mochi-dj-agent-system. Custom subagent execution not verified in this session. CI and device tests pending until actual results exist. Do not claim execution from profile files alone.
+
+
+## 2.7.0 Hi-Fi Audio Intelligence candidate
+Base 2.6.7: run 49811215861, 723/723 unit tests, signed ARM64; user reported improved radio consistency with a few remaining mismatches. Freeze recommendation engine changes.
+- Extend normal external-first Crossmix preparation from 9 to 25 seconds when power/network budget permits; custom transitions and tempo ramps keep original timing. The existing authorized source stack and incoming deck handle resolution/decoding. Longer arming can defer FM announcements; verify device behavior.
+- Media3 playlist preloading requests three seconds on ordinary external-first playback; no duplicate new preloader in Crossmix. Do not claim hard wall-clock or zero-gap guarantees.
+- Opt-in locally stored phone/Bluetooth EQ profiles, shared USB/wired curve, 16 retained profiles, existing EQ presets plus four modest new starting curves; no proprietary JBL algorithm.
+- StreamInspector captures the reading track ID before posting asynchronous sink diagnostics. Retain native USB, resampling, FLAC, and signal inspection infrastructure.
+- Eight new timing/budget tests; required minimum 731. Signed release workflow retains existing checks. Live Bluetooth, FLAC provider latency, profile persistence, FM and DAC verification remain pending.
+- Six Codex profiles inherited. This chat has GitHub access but no live Codex task execution tool; do not claim subagent execution.
+- No new provider URLs, access credentials, download mechanisms, DRM modifications, or alternative routing. Providers use existing user-authorized modules.
+- Deferred: separate provider latency-learning and resolution cache, full adaptive multiband DSP, new output-rate selector, and new AAudio/Oboe backend. Existing functionality remains.
