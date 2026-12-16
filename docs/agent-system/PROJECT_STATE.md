@@ -15,3 +15,7 @@ Base 2.6.7: run 49811215861, 723/723 unit tests, signed ARM64; user reported imp
 - Six Codex profiles inherited. This chat has GitHub access but no live Codex task execution tool; do not claim subagent execution.
 - No new provider URLs, access credentials, download mechanisms, DRM modifications, or alternative routing. Providers use existing user-authorized modules.
 - Deferred: separate provider latency-learning and resolution cache, full adaptive multiband DSP, new output-rate selector, and new AAudio/Oboe backend. Existing functionality remains.
+
+
+## 2.7.2 candidate
+2.7.1 signed run 49849527950, 739 tests, user reports missing tracks and FM gain retained. See docs/mochi-dj-2.7.2-mornye-fm.md for current scope, provenance, test targets, limitations and device validation. 14 extension inventory entries, NOT executable extensions. Minimum 753 tests. No Codex execution verified.
