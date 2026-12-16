@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mochi_player_about">About this song</string>
+    <string name="mochi_mode_normal">Playback mode: normal</string>
+    <string name="mochi_mode_all">Playback mode: repeat playlist</string>
+    <string name="mochi_mode_one">Playback mode: repeat song</string>
+    <string name="mochi_mode_shuffle">Playback mode: shuffle</string>
+</resources>
