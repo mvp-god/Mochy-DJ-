@@ -128,9 +128,9 @@ private val PillText: TextStyle get() = PillTextCache.current()
 // how far up from the screen's bottom the bar reaches, the nav bar read as if showing so it never jumps when it hides
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun flagshipBarFootprint(): Dp =
+internal fun flagshipBarFootprint(info: Boolean = false): Dp =
     WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() +
-        FlagshipBarBottomGap + FlagshipBarHeight
+        FlagshipBarBottomGap + FlagshipBarHeight + if (info) 46.dp else 0.dp
 
 // the new flagship's bottom bar: the phone's volume, then where the music plays and the lyrics and queue
 @Composable
@@ -146,6 +146,7 @@ internal fun FlagshipBottomBar(
     onPageFrom: (Rect) -> Unit = {},
     // the lyrics and queue pages, so the pill can come apart as one grows out of it; the selector's still picture has none
     pages: PlayerPageTransition? = null,
+    onSongInfo: (() -> Unit)? = null,
 ) {
     if (LocalPlayerConnection.current == null) return
     val visible by remember { derivedStateOf { progressProvider() > 0.98f } }
@@ -153,9 +154,13 @@ internal fun FlagshipBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlagshipBarHeight)
+            .height(FlagshipBarHeight + if (onSongInfo != null) 46.dp else 0.dp)
             .padding(horizontal = BarInset),
     ) {
+        if (onSongInfo != null) {
+            MochiSongInfoRow(onSongInfo)
+            Spacer(Modifier.height(4.dp))
+        }
         AppleVolume(listening = !preview)
         Spacer(Modifier.height(PillGap))
         Row(
@@ -380,4 +385,22 @@ private fun AudioOutputs.Kind.icon() = when (this) {
     AudioOutputs.Kind.USB -> Icons.Rounded.Usb
     AudioOutputs.Kind.BLUETOOTH -> Icons.Rounded.Bluetooth
     AudioOutputs.Kind.HDMI -> Icons.Rounded.Tv
+}
+
+
+@Composable
+private fun MochiSongInfoRow(onOpen: () -> Unit) {
+    val connection = LocalPlayerConnection.current ?: return
+    val song by connection.mediaMetadata.collectAsState()
+    val about = song?.let(com.mochyy.mochymusic.ui.player.info.SongAboutLoader::peek)
+    val subtitle = about?.let {
+        com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
+    } ?: song?.let { listOfNotNull(it.artists.joinToString(", ") { a -> a.name }.takeIf(String::isNotBlank),it.album?.title).joinToString(" · ") }.orEmpty()
+    Column(
+        Modifier.fillMaxWidth().height(42.dp).clickable(onClick = onOpen)
+            .padding(horizontal = 2.dp,vertical = 3.dp)
+    ) {
+        Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
+        Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+    }
 }
