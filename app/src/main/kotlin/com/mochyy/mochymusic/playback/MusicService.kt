@@ -2932,7 +2932,8 @@ class MusicService :
         if (initialQueueLoading || runwayJob?.isActive == true) return
         if (player.mediaItemCount == 0) return
         if (dataStore.get(DisableLoadMoreWhenRepeatAllKey, false) && player.repeatMode == REPEAT_MODE_ALL) return
-        val lowOnSongs = upcomingItemCount(QUEUE_RUNWAY_SIZE + 1) <= QUEUE_RUNWAY_SIZE
+        val targetRunway = com.mochyy.mochymusic.playback.queues.NativeMoodContext.runwaySize((currentQueue as? YouTubeQueue)?.nativeMoodTitle, QUEUE_RUNWAY_SIZE)
+        val lowOnSongs = upcomingItemCount(targetRunway + 1) <= targetRunway
         val previewOnly = !lowOnSongs && wantsAutoplayPreview()
         if (!lowOnSongs && !previewOnly) return
 
@@ -2977,6 +2978,8 @@ class MusicService :
                     }
                 }
                 // That may have been the queue's last page, which is when Autoplay lines up.
+                if (targetRunway > QUEUE_RUNWAY_SIZE && currentQueue.hasOwnNextPage() &&
+                    upcomingItemCount(targetRunway + 1) <= targetRunway) return@repeat
                 if (!fromInfinite) scope.launch(SilentHandler) { ensureQueueRunway() }
                 return@launch
             }
@@ -3313,17 +3316,19 @@ class MusicService :
         initialQueueLoading = true
         queueMoodJob = scope.launch(SilentHandler) {
             try {
-                val result = withTimeoutOrNull(9000L) {
-                    withContext(Dispatchers.IO) { CatalogBackend.next(endpoint).getOrNull() }
-                }
-                val related = if (popular && relatedEndpoint != null &&
+                val relatedTask = async { if (popular && relatedEndpoint != null &&
                     com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this@MusicService).metadataReserve) {
                     withTimeoutOrNull(1200L) {
                         withContext(Dispatchers.IO) {
                             CatalogBackend.related(relatedEndpoint).getOrNull()?.songs.orEmpty().take(80)
                         }
                     }.orEmpty()
-                } else emptyList()
+                } else emptyList() }
+                val result = withTimeoutOrNull(9000L) {
+                    withContext(Dispatchers.IO) { CatalogBackend.next(endpoint).getOrNull() }
+                }
+                if (result == null) { relatedTask.cancel(); showBanner("Sin recomendaciones válidas; se conserva la cola."); return@launch }
+                val related = relatedTask.await()
                 val evidence = if (popular) com.mochyy.mochymusic.playback.queues.NativeMoodContext.evidence(
                     seedArtists, related.map { com.mochyy.mochymusic.playback.queues.NativeMoodContext.Track(it.id, it.artists.map { a -> a.name }) }
                 ) else null
@@ -3333,13 +3338,25 @@ class MusicService :
                 }
                 if (request != queueMoodRequest || generation != queueGeneration ||
                     player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
-                if (result == null || !applyMoodRows(ordered, currentId)) {
+                val selectedQueue = YouTubeQueue(result.endpoint, initialContinuation = result.continuation,
+                    nativeMoodProvider = provider, nativeMoodTitle = chip.title,
+                    nativeMoodSeedId = currentId, moodEvidence = evidence)
+                var applied = applyMoodRows(ordered, currentId)
+                // A rejected first page is not the end of the selected native mood.
+                if (popular && !applied) repeat(2) {
+                    if (!applied && selectedQueue.hasNextPage()) {
+                        val page = withTimeoutOrNull(5000L) { selectedQueue.nextPage() }.orEmpty()
+                        val prepared = prepareStudioRecommendations(page)
+                        if (request != queueMoodRequest || generation != queueGeneration ||
+                            player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
+                        applied = applyMoodRows(prepared,currentId)
+                    }
+                }
+                if (!applied) {
                     showBanner("Sin recomendaciones válidas; se conserva la cola.")
                     return@launch
                 }
-                currentQueue = YouTubeQueue(result.endpoint, initialContinuation = result.continuation,
-                    nativeMoodProvider = provider, nativeMoodTitle = chip.title,
-                    nativeMoodSeedId = currentId, moodEvidence = evidence)
+                currentQueue = selectedQueue
                 radioByChoice = true
                 queueTitle = chip.title + " · " + seedTitle
                 localQueueMood.value = null

@@ -27,6 +27,7 @@ class YouTubeQueue(
 ) : Queue {
     private var continuation: String? = initialContinuation
     private var failedPageLoads = 0
+    private val consumedNativeContinuations = mutableSetOf<String>()
 
     @Volatile
     var lastQueueChips: List<com.mochyy.mochymusic.module.catalog.QueueChip> = emptyList()
@@ -182,7 +183,7 @@ class YouTubeQueue(
                     if (nativeMoodProvider != null && CatalogBackend.activeModuleId != nativeMoodProvider)
                         return@withContext emptyList()
                     endpoint = nextResult.endpoint
-                    continuation = if (nativeMoodProvider != null && nextResult.continuation == currentContinuation) null else nextResult.continuation
+                    continuation = if (nativeMoodProvider != null) NativeMoodContext.nextContinuation(currentContinuation, nextResult.continuation, consumedNativeContinuations) else nextResult.continuation
                     failedPageLoads = 0
                     val items = nextResult.items.map { it.toMediaItem() }
                     val filtered = if (isMix() || nativeMoodProvider != null) items.filterNot(droppedFromMix()) else items

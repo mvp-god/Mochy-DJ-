@@ -129,6 +129,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             lastDiagnosticsAt = now
             val diag = "Hora: " + (if (!prefs.getBoolean("time", false)) "desactivada" else if (hourPending) "pendiente" else "esperando intervalo") +
                 " · Curiosidades: " + (if (!prefs.getBoolean("fmFacts", false)) "desactivadas" else if (factPending) "pendientes" else "esperando intervalo") +
+                " · Contexto musical: " + (if (!contextEnabled) "desactivado" else if (contextPending) "pendiente de datos o ventana" else "esperando intervalo") +
                 " · " + bulletins.diagnostic(now,System.currentTimeMillis())
             if (diag != lastDiagnostics) { lastDiagnostics = diag; prefs.edit().putString("fmSchedulerStatus",diag).apply() }
         }
@@ -424,13 +425,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmActivePersonality",profile.label).apply()
                             if (factDue) facts.consumed()
                             if (greetingDue) intelligence.consumeGreeting()
-                            if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact); contextLoader.consumeArtistFact(contextFact) }
                             if (external != null) bulletins.consume(external)
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }
                     })
                 // Mark the clock announcement consumed only when the whole clip finished.
                 if (hourDue) hours.consumed()
+                if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact); contextLoader.consumeArtistFact(contextFact) }
                 speechInProgress = false
                 // Resume owned pauses at the current user gain, never a stale zero gain.
                 if (pausedDeck === player) { volume(1f); resumeOwned() }

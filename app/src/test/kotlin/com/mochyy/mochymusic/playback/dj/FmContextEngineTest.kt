@@ -19,6 +19,9 @@ class FmContextEngineTest {
         assertTrue(result.text.contains("2015"))
         assertEquals("Wikipedia", result.source)
     }
+    @Test fun artistNameAloneIsNotABiographicalFact() {
+        assertNull(FmContextEngine().select(base, setOf(FmContextKind.ARTIST)))
+    }
     @Test fun categorySwitchesAreRespected() {
         assertNull(FmContextEngine().select(base, emptySet()))
         val result = FmContextEngine().select(base, setOf(FmContextKind.CREDITS))!!

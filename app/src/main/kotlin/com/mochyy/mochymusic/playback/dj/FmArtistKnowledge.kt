@@ -18,8 +18,10 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal object FmArtistPolicy {
-    fun eligible(plays: Int, distinct: Int) = plays >= 5 && distinct >= 3
-    fun maySpeak(plays: Int, distinct: Int) = plays >= 7 && distinct >= 3
+    fun eligible(plays: Int, distinct: Int) = plays >= 1 && distinct >= 1
+    fun maySpeak(plays: Int, distinct: Int) = eligible(plays, distinct)
+    fun verifiedArtist(first: Set<String>, second: Set<String>?): String? =
+        if (second == null) first.singleOrNull() else commonArtist(first, second)
     fun qualified(heard: Long, duration: Int) =
         heard >= if (duration in 1..59) minOf(30_000L, duration * 500L) else 30_000L
     fun normalized(text: String) = Normalizer.normalize(text,Normalizer.Form.NFD)
@@ -102,7 +104,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
         val id=artist.id?.takeIf { it.isNotBlank() && it.length<=180 } ?: run { stop(); return }
         if(!historyAllowed()) { stop(); return }
         if(!needsRefresh(song)) return
-        lastKey=id; lastCheck=SystemClock.elapsedRealtime(); ready=null
+        lastKey=id; lastCheck=SystemClock.elapsedRealtime(); ready=ready?.takeIf { it.localId==id }
         val result=withContext(Dispatchers.IO) {
             val recent=database.recentEvents(160).first()
             if(recent.isEmpty()) { prefs.edit().clear().apply(); return@withContext null }
@@ -111,8 +113,10 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                     FmArtistPolicy.qualified(e.event.playTime,e.song.song.duration)
             }
             val tracks=eligible.distinctBy { FmArtistPolicy.normalized(it.song.song.title) }
-            val plays=eligible.size
-            if(!FmArtistPolicy.eligible(plays,tracks.size)) return@withContext Ready(id,plays,tracks.size,null)
+            val recordings=(listOf(song.title to song.duration)+tracks.map { it.song.song.title to it.song.song.duration })
+                .filter { it.first.isNotBlank() && it.second>0 }.distinctBy { FmArtistPolicy.normalized(it.first) }
+            val plays=maxOf(eligible.size, if(recordings.isNotEmpty()) 1 else 0)
+            if(!FmArtistPolicy.eligible(plays,recordings.size)) return@withContext Ready(id,plays,recordings.size,null)
             val cached=read(id)?.takeIf { FmArtistPolicy.normalized(it.artistName)==FmArtistPolicy.normalized(artist.name) }
             var data=cached
             val age=System.currentTimeMillis()-(cached?.updated ?: 0)
@@ -121,11 +125,11 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                 retryAt=SystemClock.elapsedRealtime()+120_000L
                 try {
                     val fresh=withTimeoutOrNull(20_000L) {
-                        val first=tracks[0].song.song
-                        val second=tracks[1].song.song
-                        val a=recordingArtists(first.title,artist.name,first.duration)
-                        val b=recordingArtists(second.title,artist.name,second.duration)
-                        val mbid=FmArtistPolicy.commonArtist(a,b) ?: return@withTimeoutOrNull null
+                        val first=recordings[0]
+                        val second=recordings.getOrNull(1)
+                        val a=recordingArtists(first.first,artist.name,first.second,strict=second==null)
+                        val b=second?.let { recordingArtists(it.first,artist.name,it.second) }
+                        val mbid=FmArtistPolicy.verifiedArtist(a,b) ?: return@withTimeoutOrNull null
                         val j=get("/ws/2/artist/$mbid?inc=url-rels&fmt=json")
                         if(j.optString("id")!=mbid || FmArtistPolicy.normalized(j.optString("name"))!=FmArtistPolicy.normalized(artist.name))
                             return@withTimeoutOrNull null
@@ -169,7 +173,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                 ensureActive()
                 if(historyAllowed()) { write(id,checked); data=checked }
             }
-            Ready(id,plays,tracks.size,data?.takeIf { System.currentTimeMillis()-it.updated in 0L..(12*month) })
+            Ready(id,plays,recordings.size,data?.takeIf { System.currentTimeMillis()-it.updated in 0L..(12*month) })
         }
         if(historyAllowed()) ready=result
     }
@@ -199,7 +203,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
         edit.apply()
     }
 
-    private suspend fun recordingArtists(title: String, artist: String, duration: Int): Set<String> {
+    private suspend fun recordingArtists(title: String, artist: String, duration: Int, strict: Boolean = false): Set<String> {
         fun quoted(v: String)=v.replace("\\","\\\\").replace("\"","\\\"")
         val q="recording:\""+quoted(title.take(180))+"\" AND artist:\""+quoted(artist.take(100))+"\""
         val j=get("/ws/2/recording?query="+URLEncoder.encode(q,"UTF-8")+"&fmt=json&limit=20")
@@ -209,6 +213,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
             val row=rows.optJSONObject(i) ?: continue
             if(FmArtistPolicy.normalized(row.optString("title"))!=FmArtistPolicy.normalized(title)) continue
             val len=row.optLong("length",0)
+            if(strict && (duration<=0 || len<=0 || kotlin.math.abs(len-duration*1000L)>4000L)) continue
             if(duration>0 && len>0 && kotlin.math.abs(len-duration*1000L)>8000L) continue
             val credits=row.optJSONArray("artist-credit") ?: continue
             if(credits.length()!=1) continue
@@ -228,7 +233,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
         try {
             conn.instanceFollowRedirects=false
             conn.connectTimeout=4000; conn.readTimeout=5000
-            conn.setRequestProperty("User-Agent","MochiDJ/2.4 (https://github.com/mvp-god/Mochy-DJ-/issues)")
+            conn.setRequestProperty("User-Agent","MochiDJ/2.5 (https://github.com/mvp-god/Mochy-DJ-/issues)")
             conn.setRequestProperty("Accept","application/json")
             val status=conn.responseCode
             if(status==429 || status==503) {

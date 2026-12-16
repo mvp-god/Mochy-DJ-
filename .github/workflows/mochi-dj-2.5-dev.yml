@@ -1,0 +1,160 @@
+name: Mochi DJ 2.5 development ARM64 validation
+on:
+  push:
+    branches: [mochi-dj-2.5]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mochy-dj-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arm64:
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/mochi-dj-2.5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK and debug signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          if [ ! -f "$sdk/platforms/android-37/android.jar" ] && [ ! -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            "$manager" --sdk_root="$sdk" --channel=3 --install "platforms;android-37.0"
+          fi
+          if [ ! -e "$sdk/platforms/android-37" ] && [ -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            ln -s android-37.0 "$sdk/platforms/android-37"
+          fi
+          if [ ! -f "$sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" ]; then
+            "$manager" --sdk_root="$sdk" --install "ndk;27.0.12077973"
+          fi
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          chmod +x gradlew
+      - name: Verify personality asset counts and placeholders
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from collections import Counter
+          base = Path("app/src/main/assets")
+          original = [x.strip() for x in (base/"radio_dj_phrases.txt").read_text().splitlines() if x.strip()]
+          assert len(original) == len(set(original)) == 200
+          assert not any('examen' in x.casefold() for x in original)
+          total = len(original)
+          for name in ("original","professional","charismatic","humor","energy","relax"):
+              groups = {}
+              for line in (base/"fm_personality"/(name+".tsv")).read_text().splitlines():
+                  kind, phrase = line.split("\t",1)
+                  groups.setdefault(kind,[]).append(phrase)
+              expected = {k:50 for k in ("greeting","hour","fact","weather","news","context")}
+              if name != "original": expected["song"] = 200
+              assert {k:len(v) for k,v in groups.items()} == expected
+              for k,v in groups.items():
+                  assert len(set(v)) == len(v)
+                  assert all(0<len(x)<=420 for x in v)
+                  assert not any('examen' in x.casefold() for x in v), (name,k)
+                  if k in ("weather","news","context"): assert all(x.count("{data}")==1 for x in v)
+                  if k == "hour": assert all(x.count("{clock}")==1 for x in v)
+                  if k == "greeting": assert all(x.count("{greeting}")==1 for x in v)
+              total += sum(expected.values())
+          assert total == 3000
+          print("Verified 3000 FM expressions including 200 original")
+          PY
+      - name: Verify restored resource definitions and Spanish format arguments
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, xml.etree.ElementTree as ET
+          from collections import defaultdict
+          base = pathlib.Path("app/src/main/res")
+          recovered = ET.parse(base/"values/mochi_resource_recovery.xml").getroot()
+          keys = {node.attrib["name"] for node in recovered.findall("string")}
+          assert len(keys) == 64, len(keys)
+          def collect(folder):
+              found = defaultdict(list)
+              for path in folder.glob("*.xml"):
+                  for node in ET.parse(path).getroot().findall("string"):
+                      if node.attrib.get("name") in keys:
+                          found[node.attrib["name"]].append("".join(node.itertext()))
+              return found
+          default, spanish = collect(base/"values"), collect(base/"values-es")
+          for key in sorted(keys):
+              assert len(default[key]) == len(spanish[key]) == 1, (key, len(default[key]), len(spanish[key]))
+              pattern = r"%\d+\$[a-zA-Z]"
+              assert sorted(re.findall(pattern, default[key][0])) == sorted(re.findall(pattern, spanish[key][0])), key
+          print("Verified 64 unique base and Spanish resource definitions with matching format arguments")
+          PY
+      - name: Validate published catalog and host SQLite index
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mochi-catalog"
+          base="https://github.com/mvp-god/Mochy-DJ-/releases/download/catalog-20261203"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 "$base/manifest.json" -o "$RUNNER_TEMP/mochi-catalog/manifest.json"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$base/mochi-catalog.tsv.gz" -o "$RUNNER_TEMP/mochi-catalog/mochi-catalog.tsv.gz"
+          python3 tools/catalog/verify_published_pack.py "$RUNNER_TEMP/mochi-catalog" | tee "$RUNNER_TEMP/catalog-validation.txt"
+      - name: Compile Kotlin and run ARM64 unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          free -m
+          df -h .
+          ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace
+      - name: Release memory after regression compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --stop
+          free -m
+      - name: Verify regression test results
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path("app/build/test-results/testArm64FossDebugUnitTest").glob("TEST-*.xml"))
+          assert reports, "No reports"
+          roots = [ET.parse(p).getroot() for p in reports]
+          total = sum(int(r.attrib.get("tests","0")) for r in roots)
+          failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
+          assert total >= 693 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
+          counts = {}
+          for r in roots:
+              for c in r.findall(".//testcase"):
+                  name = c.attrib.get("classname","").split(".")[-1]
+                  if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
+          required = {"AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 7, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "FmBrainRecoveryTest": 8, "FmArtistKnowledgeTest": 9, "FmContextMemoryTest": 4, "FmMilestoneStageTest": 10, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 9, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          for name, minimum in required.items():
+              assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
+              print(f"{name}: {counts[name]} passed")
+          print(f"{total} tests registered; zero skipped; zero failures; required DJ and radio tests passed")
+          PY
+      - name: Build ARM64 development APK
+        run: |
+          ./gradlew :app:assembleArm64FossDebug --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Mochi-DJ-2.5-dev1-ARM64-debug
+          path: app/build/outputs/apk/arm64Foss/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Mochi-DJ-2.5-dev1-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/testArm64FossDebugUnitTest/
+          if-no-files-found: ignore

@@ -4,10 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FmArtistKnowledgeTest {
-    @Test fun eligibilityRequiresDistinctRecordings() {
-        assertFalse(FmArtistPolicy.eligible(4,3)); assertFalse(FmArtistPolicy.eligible(10,1))
-        assertTrue(FmArtistPolicy.eligible(5,3)); assertFalse(FmArtistPolicy.maySpeak(6,3))
+    @Test fun variedSessionsCanUseVerifiedArtistAfterFirstTrack() {
+        assertFalse(FmArtistPolicy.eligible(0,0)); assertFalse(FmArtistPolicy.eligible(1,0))
+        assertTrue(FmArtistPolicy.eligible(1,1)); assertTrue(FmArtistPolicy.maySpeak(1,1))
         assertTrue(FmArtistPolicy.maySpeak(7,3))
+    }
+    @Test fun singleRecordingRequiresUnambiguousArtist() {
+        assertNull(FmArtistPolicy.verifiedArtist(emptySet(),null))
+        assertNull(FmArtistPolicy.verifiedArtist(setOf("a","b"),null))
+        assertEquals("a",FmArtistPolicy.verifiedArtist(setOf("a"),null))
+    }
+    @Test fun secondRecordingMustCorroborateIdentity() {
+        assertNull(FmArtistPolicy.verifiedArtist(setOf("a"),setOf("b")))
+        assertEquals("a",FmArtistPolicy.verifiedArtist(setOf("a","b"),setOf("a")))
     }
     @Test fun skippedSongsDoNotCount() {
         assertFalse(FmArtistPolicy.qualified(1000,200)); assertTrue(FmArtistPolicy.qualified(30000,200))

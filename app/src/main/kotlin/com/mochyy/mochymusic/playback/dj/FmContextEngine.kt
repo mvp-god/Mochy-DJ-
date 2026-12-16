@@ -55,9 +55,7 @@ internal class FmContextEngine(
                 add(FmContextKind.ALBUM, "album:$artistKey:${norm(album)}", "Esta canción, $title, figura en el álbum $album.", field.source)
             }
         }
-        if (artist != null) {
-            add(FmContextKind.ARTIST, "artist:$artistKey", "En nuestra selección musical escuchamos a $artist, con $title.", "Catálogo o biblioteca")
-        }
+        // Artist biographies are supplied by FmArtistKnowledge, not by repeating the song introduction.
         snapshot.genre?.let { field ->
             MusicKnowledge.genreList(field.value.split(", "))?.let { genre ->
                 add(FmContextKind.GENRE, "genre:${norm(genre)}", "El catálogo clasifica esta canción dentro de $genre.", field.source)

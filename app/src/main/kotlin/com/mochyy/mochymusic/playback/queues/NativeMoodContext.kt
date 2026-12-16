@@ -15,6 +15,12 @@ object NativeMoodContext {
 
     fun popular(title: String): Boolean = MusicIdentity.key(title) in setOf("populares", "popular", "popular music", "popular songs")
 
+    fun runwaySize(title: String?, default: Int): Int = if (title != null && popular(title)) 20 else default
+    fun nextContinuation(current: String, next: String?, seen: MutableSet<String>): String? {
+        seen.add(current)
+        return next?.takeIf { it.isNotBlank() && it !in seen }
+    }
+
     fun selectedForSeed(activeSeed: String?, currentSeed: String?, activeProvider: String?, provider: String?): Boolean =
         activeSeed != null && activeSeed == currentSeed && activeProvider != null && activeProvider == provider
 

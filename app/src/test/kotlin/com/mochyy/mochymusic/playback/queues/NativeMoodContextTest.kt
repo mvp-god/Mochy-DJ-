@@ -11,6 +11,17 @@ class NativeMoodContextTest {
         assertTrue(NativeMoodContext.selectedForSeed("new","new","yt","yt"))
     }
     @Test fun popularityLabels() { assertTrue(NativeMoodContext.popular("Populares")); assertTrue(NativeMoodContext.popular("Popular")); assertFalse(NativeMoodContext.popular("Todo")) }
+    @Test fun popularHasLargerRunwayWithoutChangingOtherCategories() {
+        assertEquals(20, NativeMoodContext.runwaySize("Populares",5))
+        assertEquals(5, NativeMoodContext.runwaySize("Todo",5))
+        assertEquals(5, NativeMoodContext.runwaySize(null,5))
+    }
+    @Test fun continuationCyclesTerminate() {
+        val seen=mutableSetOf<String>()
+        assertEquals("b",NativeMoodContext.nextContinuation("a","b",seen))
+        assertNull(NativeMoodContext.nextContinuation("b","a",seen))
+        assertNull(NativeMoodContext.nextContinuation("c","c",seen))
+    }
     @Test fun nativeRelatedBeforeSeedAndUnknown() {
         val unrelated=track("a","Other")
         val seed=track("b","Emmanuel Cortés")
