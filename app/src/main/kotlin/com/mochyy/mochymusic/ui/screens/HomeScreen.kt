@@ -614,8 +614,15 @@ fun HomeScreen(
     // handed to the cards as a lambda so only the active cover's indicator reads it
     val isPlayingNow: () -> Boolean = remember(isPlayingState) { { isPlayingState.value } }
 
-    val forgottenFavorites by viewModel.forgottenFavorites.collectAsState()
-    val keepListening by viewModel.keepListening.collectAsState()
+    val rejectionRevision by com.mochyy.mochymusic.utils.NotRecommended.changes.collectAsState()
+    val rawForgottenFavorites by viewModel.forgottenFavorites.collectAsState()
+    val forgottenFavorites = remember(rawForgottenFavorites, rejectionRevision) {
+        rawForgottenFavorites?.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }
+    }
+    val rawKeepListening by viewModel.keepListening.collectAsState()
+    val keepListening = remember(rawKeepListening, rejectionRevision) {
+        rawKeepListening?.filterNot { it is Song && com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }
+    }
     val accountPlaylists by viewModel.accountPlaylists.collectAsState()
     val localPlaylists by viewModel.localPlaylists.collectAsState()
     val libraryArtists by viewModel.libraryArtists.collectAsState()
@@ -686,17 +693,37 @@ fun HomeScreen(
             }
         }
     }
-    val homePage by viewModel.homePage.collectAsState()
-    val userRecommendedSongs by viewModel.userRecommendedSongs.collectAsState()
+    val rawHomePage by viewModel.homePage.collectAsState()
+    val homePage = remember(rawHomePage, rejectionRevision) {
+        val raw = rawHomePage
+        raw?.copy(sections = raw.sections.map { section -> section.copy(items = section.items.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }) })
+    }
+    val rawUserRecommendedSongs by viewModel.userRecommendedSongs.collectAsState()
+    val userRecommendedSongs = remember(rawUserRecommendedSongs, rejectionRevision) {
+        val raw = rawUserRecommendedSongs
+        raw.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }
+    }
     val promotedHomeSectionIndex by viewModel.promotedHomeSectionIndex.collectAsState()
-    val dailyDiscover by viewModel.dailyDiscover.collectAsState()
+    val rawDailyDiscover by viewModel.dailyDiscover.collectAsState()
+    val dailyDiscover = remember(rawDailyDiscover, rejectionRevision) {
+        val raw = rawDailyDiscover
+        raw?.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it.recommendation) }
+    }
     val similarRecommendations by viewModel.similarRecommendations.collectAsState()
     val communityPlaylists by viewModel.communityPlaylists.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
-    val mostPlayedSongsForHome by viewModel.mostPlayedSongsForHome.collectAsState()
+    val rawMostPlayedSongsForHome by viewModel.mostPlayedSongsForHome.collectAsState()
+    val mostPlayedSongsForHome = remember(rawMostPlayedSongsForHome, rejectionRevision) {
+        val raw = rawMostPlayedSongsForHome
+        raw?.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }
+    }
     val recentHistorySongs by viewModel.recentHistorySongs.collectAsState()
     val artistListItems by viewModel.artistListItems.collectAsState()
-    val allTimeHits by viewModel.allTimeHits.collectAsState()
+    val rawAllTimeHits by viewModel.allTimeHits.collectAsState()
+    val allTimeHits = remember(rawAllTimeHits, rejectionRevision) {
+        val raw = rawAllTimeHits
+        raw?.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }
+    }
     val liveRow by viewModel.liveRow.collectAsState()
     val musicVideoRow by viewModel.musicVideoRow.collectAsState()
     val feedVideoKinds by viewModel.feedVideoKinds.collectAsState()

@@ -235,9 +235,10 @@ class HomeViewModel @Inject constructor(
             pinnedItems,
             youTubeSpeedDial,
             keepListening,
-            quickPicks
-        ) { pinned, fromYouTube, keepListening, quick ->
-            val filled = (pinned + fromYouTube).distinctBy { it.id }.toMutableList()
+            quickPicks,
+            NotRecommended.changes
+        ) { pinned, fromYouTube, keepListening, quick, _ ->
+            val filled = (pinned + fromYouTube.filterNot { NotRecommended.blocks(it) }).distinctBy { it.id }.toMutableList()
             val targetSize = 27
 
             if (filled.size < targetSize) {
@@ -312,7 +313,8 @@ class HomeViewModel @Inject constructor(
                 }
             }
 
-            filled
+            val explicitPins = pinned.mapTo(hashSetOf()) { it.id }
+            filled.filter { it.id in explicitPins || !NotRecommended.blocks(it) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     val accountName = MutableStateFlow("Guest")

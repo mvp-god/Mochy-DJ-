@@ -14,7 +14,8 @@ internal object SmartRadioPolicy {
         return rows.filter { seen.add(candidate(it).id) }.withIndex().sortedWith(
             compareByDescending<IndexedValue<T>> { indexed ->
                 val c = candidate(indexed.value)
-                val hit = if (c.id in popular) 4 else 0
+                // Prefer corroborated hits, but keep exposure penalties and all valid native rows.
+                val hit = if (c.id in popular) 7 else 0
                 val familiarity = if (c.familiar) 2 else 0
                 val era = if (anchorYear != null && c.year != null &&
                     kotlin.math.abs(anchorYear.toLong() - c.year) <= 5) 1 else 0

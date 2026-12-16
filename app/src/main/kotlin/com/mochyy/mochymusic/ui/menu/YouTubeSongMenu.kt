@@ -265,6 +265,10 @@ fun YouTubeSongMenu(
         }
 
         item { Spacer(modifier = Modifier.height(10.dp)) }
+        item {
+            RecommendationFeedbackMenu(song.toMediaMetadata(), onDismiss)
+        }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
 
         item {
             Material3MenuGroup(

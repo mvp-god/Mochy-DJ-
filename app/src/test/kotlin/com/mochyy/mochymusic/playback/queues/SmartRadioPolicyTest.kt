@@ -30,6 +30,18 @@ class SmartRadioPolicyTest {
     @Test fun familiarNativeCandidatePreferred() {
         assertEquals(listOf("known","unknown"),rank(listOf(c("unknown"),c("known",known=true))))
     }
+    @Test fun confirmedHitBeatsUncorroboratedFamiliarCandidateAfterOneExposure() {
+        assertEquals(listOf("hit","known"), rank(listOf(c("known",2008,true),c("hit",2008)),
+            popular=setOf("hit"),exposed=setOf("hit"),year=2008))
+    }
+    @Test fun absentPopularityEvidenceDoesNotShrinkNativeQueue() {
+        val rows = (1..25).map { c("native"+it) }
+        assertEquals(rows.map { it.id },rank(rows))
+    }
+    @Test fun confirmedHitsStillRotateAfterRecentListening() {
+        assertEquals(listOf("freshHit","oldHit"),rank(listOf(c("oldHit"),c("freshHit")),
+            popular=setOf("oldHit","freshHit"),exposed=setOf("oldHit"),recent=setOf("oldHit")))
+    }
     @Test fun memoryBoundedAndDeduplicated() {
         val old = (1..100).map { "old"+it }
         val remembered = SmartRadioPolicy.remember(old,listOf("new","new","old1"))

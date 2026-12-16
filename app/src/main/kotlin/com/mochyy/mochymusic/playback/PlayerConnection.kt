@@ -812,6 +812,24 @@ class PlayerConnection(
     }
 
     /** Reject an upcoming item without starting playback. Remote queues remain untouched. */
+    /** Feedback from a song menu must not start, skip or remove manual playback. */
+    fun rejectRecommendedSong(metadata: MediaMetadata) {
+        val rejection = NotRecommended.rejectSong(metadata)
+        if (steering() == null) service.pruneRejectedRecommendations()
+        TopToaster.show(text = context.getString(R.string.not_recommended_done),
+            thumbnail = metadata.thumbnailUrl, iconRes = R.drawable.thumb_down,
+            actionLabel = context.getString(R.string.undo),
+            onAction = { NotRecommended.undoSong(rejection) })
+    }
+
+    fun rejectRecommendedArtist(artist: MediaMetadata.Artist) {
+        val added = NotRecommended.blockArtist(artist)
+        if (steering() == null) service.pruneRejectedRecommendations()
+        TopToaster.show(text = context.getString(R.string.mochi_artist_blocked, artist.name),
+            iconRes = R.drawable.thumb_down, actionLabel = context.getString(R.string.undo),
+            onAction = { if (added != null) NotRecommended.unblockArtist(added) })
+    }
+
     fun recommendationArtists(uid: Int): List<MediaMetadata.Artist> {
         if (steering() != null) return emptyList()
         val index = mediaIndexOf(uid)
