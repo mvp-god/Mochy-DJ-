@@ -224,6 +224,7 @@ fun LyricsGlowLine(
     suppressEffectsProvider: () -> Boolean = { suppressEffects },
     // only the blur steps aside, for as long as someone is reading around the page
     holdSharpProvider: () -> Boolean = { false },
+    compactOverlay: Boolean = false,
 ) {
     val wordMotion = motionStyle.risesWords
     val targetAlpha = restingAlphaOf(state)
@@ -280,7 +281,10 @@ fun LyricsGlowLine(
         LyricsAlignment.END -> androidx.compose.ui.Alignment.End
     }
 
-    val insets = lyricsLineInsets(alignment)
+    val insets = if (compactOverlay) LyricsLineInsets(10.dp,10.dp,2.dp,LyricsTapPadH,LyricsTapPadV)
+        else lyricsLineInsets(alignment)
+    val lineFont = if (compactOverlay) 19.sp else LyricsFontSize
+    val lineHeight = if (compactOverlay) 24.sp else LyricsLineHeight
 
     // the pieces as the source timed them, so this style sweeps syllable by syllable without the gaps other styles add
     val parts = remember(entry.text, entry.words, entry.syllables) {
@@ -292,8 +296,8 @@ fun LyricsGlowLine(
     val sweepsWords = !words.isNullOrEmpty() && leadText.isNotEmpty()
     val hasRuby = !ruby.isNullOrEmpty()
     val leadStyle = MaterialTheme.typography.headlineSmall.copy(
-        fontSize = LyricsFontSize,
-        lineHeight = if (hasRuby) (LyricsLineHeight.value + RubyHeadroomSp).sp else LyricsLineHeight,
+        fontSize = lineFont,
+        lineHeight = if (hasRuby) (lineHeight.value + RubyHeadroomSp).sp else lineHeight,
         lineHeightStyle = if (hasRuby) rubyLineHeightStyle(rubyPlacement) else null,
         textAlign = textAlign,
     ).withLetterMotionFeatures(wordMotion)
@@ -408,6 +412,9 @@ fun LyricsGlowLine(
                 riseAmplitudeProvider = { waveAmplitudeState.value },
                 motionStyle = motionStyle,
                 fontWeight = LyricsSungWeight,
+                fontSize = lineFont,
+                lineHeight = lineHeight,
+                motionScale = if (compactOverlay) 19f / 32f else 1f,
                 baseColor = unsungColor,
 
                 highlightColor = Color.White,
