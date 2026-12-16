@@ -22,3 +22,6 @@ Base 2.6.7: run 49811215861, 723/723 unit tests, signed ARM64; user reported imp
 
 ## 2.7.3 candidate
 Base signed 2.7.2; user rejects nonfunctional inventory. Removed inventory UI and asset, improved configured catalog federation and direct authenticated Navidrome selection. Nine new policy tests; gate 762. See docs/mochi-dj-2.7.3-provider-bridge.md. No new Mornye runtime or download extensions; no live Codex execution. CI, device and real server tests pending.
+
+## 2.7.4 candidate
+Base 2.7.3: signed run 49901122504; 762 tests. User approved centered synced Flagship lyrics, info and volume, four-state transport cycle and selected upstream performance fixes. See docs/mochi-dj-2.7.4-upstream-performance.md for credits, scope, deferred upstream changes and device tests. Twelve additional policy tests; gate 774. No live Codex execution. CI and device validation pending.
