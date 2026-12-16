@@ -468,6 +468,12 @@ class MusicService :
 
     private var currentQueue: Queue = EmptyQueue
     private val smartRadioMemory by lazy { com.mochyy.mochymusic.playback.queues.SmartRadioMemory(this) }
+    private val adaptiveGenreCache by lazy { com.mochyy.mochymusic.catalog.AdaptiveGenreCache(this) }
+    private fun genreLearningAllowed(): Boolean =
+        !dataStore.get(PauseListenHistoryKey, false) &&
+            !com.mochyy.mochymusic.utils.OfflineMode.isOn &&
+            com.mochyy.mochymusic.catalog.LocalMetadataCatalog.learningEnabled(this) &&
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).metadataReserve
     var queueTitle: String? = null
 
     // Bumped whenever the queue is replaced, so in-flight loads for an old queue don't append to the new one.
@@ -2601,12 +2607,20 @@ class MusicService :
         val known = facts?.first.orEmpty()
         val recent = facts?.second.orEmpty()
         val year = known[seed]?.song?.year
+        // Cache-only reads; no network request delays the queue.
+        val evidence = if (historyAllowed && com.mochyy.mochymusic.catalog.LocalMetadataCatalog.learningEnabled(this)) {
+            withContext(Dispatchers.IO) {
+                val anchor = adaptiveGenreCache.genres(queue.smartRadioSeedMetadata)
+                anchor to rows.take(200).associate { it.mediaId to adaptiveGenreCache.genres(it.metadata) }
+            }
+        } else emptySet<com.mochyy.mochymusic.catalog.RadioGenrePolicy.Family>() to emptyMap()
         val result = com.mochyy.mochymusic.playback.queues.SmartRadioPolicy.rank(
-            rows.filterNot { NotRecommended.blocks(it) }, seed, queue.popularIds, exposed, recent, year
+            rows.filterNot { NotRecommended.blocks(it) }, seed, queue.popularIds, exposed, recent, year, evidence.first
         ) { row ->
             val song = known[row.mediaId]?.song
             com.mochyy.mochymusic.playback.queues.SmartRadioPolicy.Candidate(row.mediaId, song?.year,
-                historyAllowed && (song?.liked == true || (song?.totalPlayTime ?: 0L) > 0))
+                historyAllowed && (song?.liked == true || (song?.totalPlayTime ?: 0L) > 0),
+                evidence.second[row.mediaId].orEmpty())
         }
         Timber.tag(TAG).d("SmartRadio: native=%d ranked=%d popularityOverlap=%d", rows.size, result.size,
             result.count { it.mediaId in queue.popularIds })
@@ -2629,6 +2643,7 @@ class MusicService :
                 val seed = queue.smartRadioAnchor
                 val index = original.items.indexOfFirst { it.mediaId == seed }
                 val anchor = original.items.getOrNull(index) ?: queue.preloadItem?.toMediaItem()
+                queue.smartRadioSeedMetadata = anchor?.metadata ?: queue.smartRadioSeedMetadata
                 val raw = original.items.filter { it.mediaId != seed }
                 val prepared = prepareStudioRecommendations(raw)
                     .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
@@ -5267,6 +5282,9 @@ class MusicService :
             val meta = mediaItem.metadata
             if (meta != null) {
                 serviceSyncEngine.recordLocalPlay(meta, playbackStats.totalPlayTimeMs)
+                if (genreLearningAllowed()) scope.launch(Dispatchers.IO) {
+                    adaptiveGenreCache.learn(meta) { genreLearningAllowed() }
+                }
             } else {
                 scope.launch(Dispatchers.IO) {
                     database.song(mediaItem.mediaId).firstOrNull()?.toMediaMetadata()?.let { dbMeta ->
