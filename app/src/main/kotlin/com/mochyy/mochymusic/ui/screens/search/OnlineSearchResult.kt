@@ -298,6 +298,22 @@ fun OnlineSearchResult(
                     bottom = bottomInset + 24.dp,
                 ),
             ) {
+                if (activeServiceName == null && (searchFilter == null || searchFilter == FILTER_SONG)) {
+                    val external = viewModel.externalCatalogMatches
+                    if (external.isNotEmpty()) {
+                        item(key = "mochi_external_catalog_header") {
+                            SearchSectionHeader(title = stringResource(R.string.mochi_external_catalog_title), ruleAbove = false)
+                        }
+                        items(external, key = { (id, track) -> "mochi_external_" + id + "|" + (track.id ?: track.title + "|" + track.artist) }) { (id, track) ->
+                            Column(Modifier.fillMaxWidth().clickable { viewModel.selectSource(id) }.padding(horizontal = SearchHorizontalPadding, vertical = 10.dp)) {
+                                Text(track.title, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                                Text(track.artist + " · " + (viewModel.sources.firstOrNull { it.first == id }?.second ?: id),
+                                    color = SearchColors.Secondary, style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.mochi_external_catalog_open), color = SearchColors.Secondary, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
                 if (activeServiceName != null) {
                     val result = serviceResult
                     if (viewModel.serviceSearching && result == null) {
