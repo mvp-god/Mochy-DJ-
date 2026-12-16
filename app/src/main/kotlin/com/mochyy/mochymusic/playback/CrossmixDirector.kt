@@ -57,6 +57,7 @@ class CrossmixDirector(
         fun crossmixBlocker(hasCustomTransition: Boolean = false): String?
         /** user-crafted Mix It transition for this pair in the active playlist, or null if unconfigured */
         fun customTransition(outMediaId: String, inMediaId: String): PlaylistTransition? = null
+        fun preparationLeadMs(hasCustomTransition: Boolean): Double = ArmLeadMs
         fun nextIndex(): Int
         /** the song after [index] in the current play order, for pre-warming chained custom transitions */
         fun nextIndexAfter(index: Int): Int = C.INDEX_UNSET
@@ -402,10 +403,11 @@ class CrossmixDirector(
         // the earliest moment either side does anything, the outgoing effects strat at beat 0 and the next player may start a little before on a silent run up
         val firstMoveMs = plan.outMediaAt(min(plan.inStartBeat, 0f))
         // outgoing song adapts gently to Song 2's tempo over a few beats, before the next one is even prepared
+        val armLeadMs = host.preparationLeadMs(custom != null).coerceIn(ArmLeadMs, 30_000.0)
         val rampMs = if (abs(plan.outSpeed - 1f) > 0.0005f) ceil(abs(plan.outSpeed - 1f) / RampStep) * plan.outBeatMs else 0.0
         if (testJump) {
             if (!stillCurrent(outgoing, item)) return
-            val target = (firstMoveMs - ArmLeadMs - rampMs - TestRunUpMs).toLong().coerceAtLeast(0L)
+            val target = (firstMoveMs - armLeadMs - rampMs - TestRunUpMs).toLong().coerceAtLeast(0L)
             selfSeeking = true
             try {
                 outgoing.seekTo(target)
@@ -424,11 +426,11 @@ class CrossmixDirector(
             report("Too close to the transition point to mix this one", quietWhileMixing = true)
             return
         }
-        val fmBoundary = outgoing to (firstMoveMs - ArmLeadMs).toLong().coerceAtLeast(0L)
+        val fmBoundary = outgoing to (firstMoveMs - armLeadMs).toLong().coerceAtLeast(0L)
         fmPlannedBoundary = fmBoundary
         try {
             if (rampMs > 0.0) {
-                if (!waitForOutgoing(outgoing, item, (firstMoveMs - ArmLeadMs - rampMs).coerceAtLeast(0.0))) return
+                if (!waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs - rampMs).coerceAtLeast(0.0))) return
                 host.crossmixBlocker(hasCustomTransition = custom != null)?.let { report(it, quietWhileMixing = true); return }
                 // only ramp ahead of time once any previous transition's outgoing player is gone, and stop an earlier relax job first if it's stil idling
                 val prev = running?.takeIf { it.incoming === outgoing }
@@ -442,10 +444,10 @@ class CrossmixDirector(
                         else "Matching this song to the next one's tempo…",
                         quietWhileMixing = true,
                     )
-                    if (!rampOutgoing(outgoing, item, plan, base, firstMoveMs - ArmLeadMs)) return
+                    if (!rampOutgoing(outgoing, item, plan, base, firstMoveMs - armLeadMs)) return
                 }
             }
-            prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, hasCustom = custom != null)
+            prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, armLeadMs, hasCustom = custom != null)
         } finally {
             if (fmPlannedBoundary === fmBoundary) fmPlannedBoundary = null
             // called off at any point before the mix took this song over: it plays on at the listener's own speed
@@ -498,9 +500,10 @@ class CrossmixDirector(
         plan: CrossmixPlan,
         base: PlaybackParameters,
         firstMoveMs: Double,
+        armLeadMs: Double,
         hasCustom: Boolean = false,
     ) {
-        if (!waitForOutgoing(outgoing, item, (firstMoveMs - ArmLeadMs).coerceAtLeast(0.0))) return
+        if (!waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs).coerceAtLeast(0.0))) return
         host.crossmixBlocker(hasCustomTransition = hasCustom)?.let { report(it, quietWhileMixing = true); return }
         if (hasCustom) {
             if (outgoing.currentPosition > plan.outStartMs + CustomCatchUpMs) {
