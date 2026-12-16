@@ -57,6 +57,7 @@ fun EqualizerScreen(
 ) {
     val tabs = listOf(stringResource(R.string.eqx_tab_graph), stringResource(R.string.eqx_tab_bands), stringResource(R.string.eqx_tab_autoeq))
     val eq by viewModel.eq.collectAsState()
+    val outputEqEnabled by viewModel.outputEqEnabled.collectAsState()
     val presets by viewModel.presets.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var selectedNode by rememberSaveable { mutableIntStateOf(0) }
@@ -94,6 +95,16 @@ fun EqualizerScreen(
                 subtitle = statusLine(eq, presets),
                 checked = eq.enabled,
                 onCheckedChange = viewModel::setEnabled,
+                leadingDot = true,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        LabCard(padding = 10.dp) {
+            LabToggleRow(
+                title = stringResource(R.string.mochi_output_eq_title),
+                subtitle = stringResource(R.string.mochi_output_eq_summary),
+                checked = outputEqEnabled,
+                onCheckedChange = viewModel::setOutputEqEnabled,
                 leadingDot = true,
             )
         }
