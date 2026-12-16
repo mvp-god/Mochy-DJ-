@@ -326,7 +326,15 @@ class NavidromeModule : SourceModule, ServiceIntegrationModule, ModuleFields {
         }
 
         report(DiagnosticStep("Search", null, "Searching Navidrome for \"${track.title}\"…"))
-        val matched = findSongForQuery(track)
+        val selectedId = track.videoId?.takeIf { it.startsWith("svc:navidrome:") }?.removePrefix("svc:navidrome:")
+        // Explicitly selected personal-library IDs must resolve to the same recording.
+        // Use the existing authenticated Subsonic client, not a new access path.
+        val matched = if (selectedId != null) {
+            selectedId.takeIf { it.isNotBlank() && it.length <= 250 }?.let { id ->
+                songById[id] ?: callSubsonic("getSong", mapOf("id" to id)).payload?.obj("song")
+                    ?.let(::parseCachedSong)?.takeIf { it.id == id }?.also(::rememberSong)
+            }
+        } else findSongForQuery(track)
         if (matched == null) {
             report(DiagnosticStep("Search", false, "Not found on Navidrome"))
             return ResolveResult.NotFound("Not found on Navidrome")
