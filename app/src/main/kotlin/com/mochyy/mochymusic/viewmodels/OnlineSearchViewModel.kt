@@ -165,7 +165,9 @@ constructor(
             SearchQuality.canonicalHint(query, song.title, song.artists.map { it.name })
                 ?: SearchQuality.recoveryQuery(query, song.title, song.artists.map { it.name })
         }.distinct()
-        hints.singleOrNull() ?: LocalMetadataCatalog.hint(context, query)
+        hints.singleOrNull()
+            ?: com.mochyy.mochymusic.catalog.UniversalRecordingMemory.get(context).hint(query)
+            ?: LocalMetadataCatalog.hint(context, query)
     }
 
     private suspend fun localLyricHint(): String? = withContext(Dispatchers.IO) {
@@ -175,13 +177,41 @@ constructor(
         (song.title + " " + song.artists.joinToString(" ") { it.name }).trim()
     }
 
+    // Consult only the user's configured search services. Metadata hints are not playable
+    // IDs; the native catalog still has to find and validate the actual recording.
+    private suspend fun integrationHint(): String? = withContext(Dispatchers.IO) {
+        if (com.mochyy.mochymusic.utils.OfflineMode.isOn ||
+            com.mochyy.mochymusic.utils.DataSaver.isActive(context) ||
+            !com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context).metadataReserve ||
+            !LocalMetadataCatalog.learningEnabled(context) ||
+            context.dataStore.get(com.mochyy.mochymusic.constants.PauseListenHistoryKey, false) ||
+            SearchQuality.words(query).size !in 2..10 || query.length > 180) return@withContext null
+        val hints = mutableListOf<String>()
+        val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) }.distinct().take(2)
+        for (id in providers) {
+            if (!runCatching { ServiceIntegrationBackend.isSignedIn(id) }.getOrDefault(false)) continue
+            val result = withTimeoutOrNull(1200L) {
+                ServiceIntegrationBackend.search(id, query, limit = 8)
+            } ?: continue
+            for (track in result.tracks.take(8)) {
+                val artists = listOf(track.artist)
+                if (!SearchQuality.exactPair(query, track.title, artists) ||
+                    SearchQuality.alternate(track.title, query)) continue
+                SearchQuality.recoveryQuery(query, track.title, artists)?.let(hints::add)
+            }
+        }
+        hints.distinct().singleOrNull()
+    }
+
     private suspend fun recover(candidates: List<SongItem>, hideExplicit: Boolean, hideVideo: Boolean, hideShorts: Boolean): List<SongItem> {
         if (candidates.any { CatalogSearchQuality.strong(query, it) }) return emptyList()
         val local = withTimeoutOrNull(250L) {
             try { localHint()?.let { it to false } ?: localLyricHint()?.let { it to true } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         }
-        val canonical = local?.first ?: CatalogSearchQuality.recoveryQuery(query, candidates) ?: SearchQuality.alternateNativeQuery(query)
+        val canonical = local?.first ?: CatalogSearchQuality.recoveryQuery(query, candidates)
+            ?: withTimeoutOrNull(2600L) { integrationHint() }
+            ?: SearchQuality.alternateNativeQuery(query)
         val matchQuery = local?.takeIf { it.second }?.first ?: query
         if (canonical == null || SearchQuality.words(canonical) == SearchQuality.words(query)) return emptyList()
         return withTimeoutOrNull(2200L) {
