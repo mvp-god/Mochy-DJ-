@@ -30,6 +30,7 @@ class YouTubeQueue(
             (preloadItem?.id ?: endpoint.videoId)?.takeUnless { it.startsWith("LOCAL_") || it.startsWith("svc:") }
         else null
     internal val smartRadioProvider: String? = CatalogBackend.activeModuleId
+    @Volatile internal var smartRadioSeedMetadata: MediaMetadata? = preloadItem
     private var anchorRestarts = 0
     private var popularityAsked = false
     private val popularity = linkedSetOf<String>()
