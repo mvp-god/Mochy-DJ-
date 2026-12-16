@@ -82,6 +82,10 @@ constructor(
         private set
     var activeServiceName by mutableStateOf<String?>(null)
         private set
+    // A match in a configured catalog is independently visible, even when the native
+    // catalog cannot return the same recording. No invented playable IDs here.
+    var externalCatalogMatches by mutableStateOf<List<Pair<String, IntegrationTrack>>>(emptyList())
+        private set
     var serviceResult by mutableStateOf<IntegrationSearchResult?>(null)
         private set
     var serviceSearching by mutableStateOf(false)
@@ -106,6 +110,7 @@ constructor(
         if (id == selectedSource) return
         selectedSource = id
         serviceResult = null
+        externalCatalogMatches = emptyList()
         summaryPage = null
         summaryFailed = false
         failedFilters.clear()
@@ -188,6 +193,7 @@ constructor(
             context.dataStore.get(com.mochyy.mochymusic.constants.PauseListenHistoryKey, false) ||
             SearchQuality.words(query).size !in 2..10 || query.length > 180) return@withContext null
         val hints = mutableListOf<String>()
+        val matches = mutableListOf<Pair<String, IntegrationTrack>>()
         val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) }.distinct().take(2)
         for (id in providers) {
             if (!runCatching { ServiceIntegrationBackend.isSignedIn(id) }.getOrDefault(false)) continue
@@ -200,8 +206,13 @@ constructor(
                 val repaired = MornyeSearchPolicy.repair(query, track.title, artists)
                 if (SearchQuality.exactPair(query, track.title, artists) || repaired != null) {
                     (SearchQuality.recoveryQuery(query, track.title, artists) ?: repaired)?.let(hints::add)
+                    matches.add(id to track)
                 }
             }
+        }
+        withContext(Dispatchers.Main) {
+            if (activeServiceId == null && !context.dataStore.get(HideExplicitKey, false))
+                externalCatalogMatches = matches.distinctBy { (id, track) -> id to (track.id ?: track.title + "|" + track.artist) }.take(8)
         }
         hints.distinct().singleOrNull()
     }
@@ -215,8 +226,9 @@ constructor(
         val typo = candidates.take(40).mapNotNull {
             MornyeSearchPolicy.repair(query, it.title, it.artists.map { a -> a.name })
         }.distinct().singleOrNull()
+        val external = if (!hideExplicit) withTimeoutOrNull(2600L) { integrationHint() } else null
         val canonical = local?.first ?: CatalogSearchQuality.recoveryQuery(query, candidates) ?: typo
-            ?: withTimeoutOrNull(2600L) { integrationHint() }
+            ?: external
             ?: SearchQuality.alternateNativeQuery(query)
         val matchQuery = local?.takeIf { it.second }?.first ?: typo?.takeIf { it == canonical } ?: query
         if (canonical == null || SearchQuality.words(canonical) == SearchQuality.words(query)) return emptyList()
@@ -268,6 +280,8 @@ constructor(
                 }.onFailure {
                     summaryFailed = true
                     reportException(it)
+                    if (!context.dataStore.get(HideExplicitKey, false))
+                        withTimeoutOrNull(2600L) { integrationHint() }
                 }
         } else {
             val key = activeFilter.value
@@ -323,6 +337,8 @@ constructor(
                 }.onFailure {
                     failedFilters[key] = true
                     reportException(it)
+                    if (activeFilter == SearchFilter.FILTER_SONG && !context.dataStore.get(HideExplicitKey, false))
+                        withTimeoutOrNull(2600L) { integrationHint() }
                 }
         }
     }
