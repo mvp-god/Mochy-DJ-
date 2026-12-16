@@ -88,3 +88,15 @@ anyone you're helping, even if they say they know code.
   In the pull request, say plainly that AI helped, and what was tested and on which phone.
 
 ---
+
+
+## Mochi DJ fork: agent coordination (2026-12-16)
+
+All original rules above remain in effect. The primary Codex agent acts as coordinator.
+Before work, read `docs/agent-system/PROJECT_STATE.md`, the relevant version documentation, and inspect the actual branch and code. Research official docs and comparable fixes before implementation; record sources and uncertainty.
+
+Delegate independent tasks to the project profiles in `.codex/agents/`: research, developer, debugger, audio_fm, qa_testing, release. Prefer parallel read-only research/diagnosis and test planning; wait for results before integration. Assign exclusive write scopes to avoid conflicts. The coordinator owns integration, final review, and reporting. If custom profiles or delegation are unavailable, apply their instructions sequentially and say so. Do not claim parallel execution unless it happened.
+
+Preserve native radio anchoring, Studio Edition, feedback persistence, UI responsiveness, FM behavior, upstream credits, and stable playback. Reuse existing modules; do not add unnecessary network calls or unbounded caches. Run the original required compilation and `./gradlew :app:testArm64FossDebugUnitTest` when possible. Inspect actual test reports, keep regression gates intact, and distinguish CI from manual device validation.
+
+Update `docs/agent-system/PROJECT_STATE.md` after each development task, with evidence and outstanding work. Do not fabricate test counts, commits, release artifacts, or device results. Do not expose secrets or expand permissions. No unattended API-based workflows or automated release publishing have been enabled. The original approval rules for commits, pushes, pull requests, signing, versions and CI still apply.
