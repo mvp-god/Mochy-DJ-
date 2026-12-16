@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mochi_queue_feedback">Preferencias de recomendaciones</string>
+    <string name="mochi_reject_song">No recomendar esta canción</string>
+    <string name="mochi_reject_artist">No recomendar a %1$s</string>
+    <string name="mochi_artist_blocked">No se recomendará a %1$s</string>
+    <string name="mochi_manage_blocked_artists">Artistas bloqueados</string>
+    <string name="mochi_no_blocked_artists">No hay artistas bloqueados</string>
+    <string name="mochi_unblock_artist">Desbloquear</string>
+    <string name="mochi_feedback_close">Cerrar</string>
+</resources>

@@ -811,17 +811,63 @@ class PlayerConnection(
         )
     }
 
+    /** Reject an upcoming item without starting playback. Remote queues remain untouched. */
+    fun recommendationArtists(uid: Int): List<MediaMetadata.Artist> {
+        if (steering() != null) return emptyList()
+        val index = mediaIndexOf(uid)
+        if (index !in 0 until player.mediaItemCount) return emptyList()
+        return player.getMediaItemAt(index).metadata?.artists.orEmpty().filter { it.name.isNotBlank() }.distinct()
+    }
+
+    fun rejectQueueSong(uid: Int) {
+        if (steering() != null) return
+        val index = mediaIndexOf(uid)
+        if (index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex) return
+        val item = player.getMediaItemAt(index)
+        val metadata = item.metadata
+        if (metadata == null) {
+            val added = item.mediaId !in NotRecommended
+            NotRecommended.add(item.mediaId)
+            player.removeMediaItem(index)
+            service.pruneRejectedRecommendations()
+            TopToaster.show(text = context.getString(R.string.not_recommended_done),
+                iconRes = R.drawable.thumb_down, actionLabel = context.getString(R.string.undo),
+                onAction = { if (added) NotRecommended.remove(item.mediaId) })
+            return
+        }
+        val rejection = NotRecommended.rejectSong(metadata)
+        player.removeMediaItem(index)
+        service.pruneRejectedRecommendations()
+        TopToaster.show(text = context.getString(R.string.not_recommended_done), thumbnail = metadata.thumbnailUrl,
+            iconRes = R.drawable.thumb_down, actionLabel = context.getString(R.string.undo),
+            onAction = { NotRecommended.undoSong(rejection) })
+    }
+
+    fun rejectQueueArtist(uid: Int, artist: MediaMetadata.Artist) {
+        if (steering() != null) return
+        val index = mediaIndexOf(uid)
+        if (index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex ||
+            artist !in recommendationArtists(uid)) return
+        val added = NotRecommended.blockArtist(artist)
+        player.removeMediaItem(index)
+        service.pruneRejectedRecommendations()
+        TopToaster.show(text = context.getString(R.string.mochi_artist_blocked, artist.name),
+            iconRes = R.drawable.thumb_down, actionLabel = context.getString(R.string.undo),
+            onAction = { if (added != null) NotRecommended.unblockArtist(added) })
+    }
+
     // the song playing now stops coming back in autoplay, radios and home, and we skip past it right away
     fun stopRecommendingCurrent() {
         val metadata = player.currentMetadata ?: return
-        NotRecommended.add(metadata.id)
+        val rejection = NotRecommended.rejectSong(metadata)
+        service.pruneRejectedRecommendations()
         seekToNext()
         TopToaster.show(
             text = context.getString(R.string.not_recommended_done),
             thumbnail = metadata.thumbnailUrl,
             iconRes = R.drawable.thumb_down,
             actionLabel = context.getString(R.string.undo),
-            onAction = { NotRecommended.remove(metadata.id) },
+            onAction = { NotRecommended.undoSong(rejection) },
         )
     }
 

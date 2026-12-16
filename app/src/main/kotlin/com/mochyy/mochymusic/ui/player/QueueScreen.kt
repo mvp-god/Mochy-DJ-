@@ -23,6 +23,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -679,6 +685,7 @@ private fun QueueSongRow(
                 )
             }
         }
+        if (!dimmed && !nowPlaying) QueueRejectionMenu(item.uid)
         if (handle != null) {
             Spacer(modifier = Modifier.width(4.dp))
             handle()
@@ -700,4 +707,58 @@ private fun NowPlayingIndicator() {
         shape = RowArtShape,
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+@Composable
+private fun QueueRejectionMenu(uid: Int) {
+    val connection = LocalPlayerConnection.current ?: return
+    var expanded by remember(uid) { mutableStateOf(false) }
+    var manage by remember(uid) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
+            Icon(painterResource(R.drawable.more_vert), stringResource(R.string.mochi_queue_feedback),
+                tint = Color.White.copy(alpha = 0.7f))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.mochi_reject_song)) },
+                onClick = { expanded = false; connection.rejectQueueSong(uid) }
+            )
+            connection.recommendationArtists(uid).forEach { artist ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.mochi_reject_artist, artist.name)) },
+                    onClick = { expanded = false; connection.rejectQueueArtist(uid, artist) }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.remove_from_queue)) },
+                onClick = { expanded = false; connection.removeQueueItems(listOf(uid)) }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.mochi_manage_blocked_artists)) },
+                onClick = { expanded = false; manage = true }
+            )
+        }
+    }
+    if (manage) {
+        val revision by com.mochyy.mochymusic.utils.NotRecommended.changes.collectAsState()
+        val artists = remember(revision) { com.mochyy.mochymusic.utils.NotRecommended.artists.toList().sortedBy { it.second.lowercase() } }
+        AlertDialog(onDismissRequest = { manage = false },
+            title = { Text(stringResource(R.string.mochi_manage_blocked_artists)) },
+            text = {
+                if (artists.isEmpty()) Text(stringResource(R.string.mochi_no_blocked_artists))
+                else LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                    itemsIndexed(artists, key = { _, row -> row.first }) { _, row ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(row.second, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { com.mochyy.mochymusic.utils.NotRecommended.unblockArtist(row.first) }) {
+                                Text(stringResource(R.string.mochi_unblock_artist))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { manage = false }) { Text(stringResource(R.string.mochi_feedback_close)) } }
+        )
+    }
 }

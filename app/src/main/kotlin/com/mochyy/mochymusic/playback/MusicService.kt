@@ -2570,13 +2570,13 @@ class MusicService :
     private fun studioMode() = com.mochyy.mochymusic.playback.queues.StudioEditionResolver.mode(this)
 
     private suspend fun prepareStudioRecommendations(rows: List<MediaItem>): List<MediaItem> {
-        val prepared = studioResolver.prepare(rows, CatalogBackend.activeModuleId, studioMode(),
+        val prepared = studioResolver.prepare(rows.filterNot { NotRecommended.blocks(it) }, CatalogBackend.activeModuleId, studioMode(),
             com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this))
         val accepted = if (studioMode() == com.mochyy.mochymusic.playback.queues.StudioEditionMode.STRICT)
             prepared.filter { item -> item.metadata?.let {
                 com.mochyy.mochymusic.playback.queues.StudioEditionPolicy.verifiedAudio(it.musicVideoType, it.title)
             } == true } else prepared
-        return accepted.filter { it.mediaId !in NotRecommended }.withoutAi()
+        return accepted.filterNot { NotRecommended.blocks(it) }.withoutAi()
             .filterExplicit(dataStore.get(HideExplicitKey, false))
     }
 
@@ -2919,7 +2919,7 @@ class MusicService :
                 index <= deck.currentMediaItemIndex || index >= deck.mediaItemCount ||
                 deck.getMediaItemAt(index) != original ||
                 (index == deck.nextMediaItemIndex && deck.duration - deck.currentPosition <= 30_000L)) return@launch
-            if (replacement.mediaId in NotRecommended || replacement.metadata?.explicit != seed.explicit ||
+            if (NotRecommended.blocks(replacement) || replacement.metadata?.explicit != seed.explicit ||
                 replacement.withoutStudioAiCheck().not()) return@launch
             if ((0 until deck.mediaItemCount).any { deck.getMediaItemAt(it).mediaId == replacement.mediaId }) return@launch
             deck.replaceMediaItem(index, replacement.withAutoplay(original.isAutoplay))
@@ -2930,6 +2930,26 @@ class MusicService :
     private fun MediaItem.withoutStudioAiCheck(): Boolean = listOf(this).withoutAi().isNotEmpty()
 
     // keeps a few songs queued ahead, from the queue's own pages first then from a radio, and resumes if playback already ended
+    /** Remove rejected recommendations still ahead, without touching history, current or manual picks. */
+    internal fun pruneRejectedRecommendations() {
+        if (!playerInitialized.value) return
+        val timeline = player.currentTimeline
+        val current = player.currentMediaItemIndex
+        if (current !in 0 until timeline.windowCount) return
+        val isRadio = radioByChoice || (currentQueue as? YouTubeQueue)?.isRecommendationMix == true
+        val rejected = mutableListOf<Int>()
+        var index = current
+        for (ignored in 0 until timeline.windowCount) {
+            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET) break
+            val item = player.getMediaItemAt(index)
+            if (!item.isManualQueued && (isRadio || item.isAutoplay) && NotRecommended.blocks(item)) rejected += index
+        }
+        rejected.distinct().sortedDescending().forEach { player.removeMediaItem(it) }
+        if (rejected.isNotEmpty() && dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+        ensureQueueRunway()
+    }
+
     private fun ensureQueueRunway() {
         if (!playerInitialized.value) return
         if (initialQueueLoading || runwayJob?.isActive == true) return
@@ -2958,14 +2978,14 @@ class MusicService :
                 val nativePage = (currentQueue as? YouTubeQueue)?.nativeMoodProvider != null
                 val newItems = if (nativePage) {
                     val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                    com.mochyy.mochymusic.playback.queues.NativeMoodContext.freshPage(candidates, queued) { it.mediaId }
+                    com.mochyy.mochymusic.playback.queues.NativeMoodContext.freshPage(candidates.filterNot { NotRecommended.blocks(it) }, queued) { it.mediaId }
                 } else if (fromInfinite) {
                     // Radio mixes repeat songs that are already queued (including their own seed).
                     val queued = HashSet<String>()
                     for (i in 0 until player.mediaItemCount) queued += player.getMediaItemAt(i).mediaId
-                    candidates.filter { queued.add(it.mediaId) }.map { it.withAutoplay(true) }
+                    candidates.filter { !NotRecommended.blocks(it) && queued.add(it.mediaId) }.map { it.withAutoplay(true) }
                 } else {
-                    candidates
+                    if ((currentQueue as? YouTubeQueue)?.isRecommendationMix == true) candidates.filterNot { NotRecommended.blocks(it) } else candidates
                 }
                 if (newItems.isEmpty()) return@repeat
 
@@ -3049,13 +3069,12 @@ class MusicService :
     private suspend fun loadInfiniteQueueItems(): List<MediaItem> {
         val queued = HashSet<String>()
         for (i in 0 until player.mediaItemCount) queued += player.getMediaItemAt(i).mediaId
-        val hidden = NotRecommended.songs
         val hideAi = AiMusicFilter.isOn
         return com.mochyy.mochymusic.playback.queues.QueueRecommendations.next(
             context = this,
             database = database,
             seed = player.currentMetadata,
-            keep = { items -> items.filter { it.mediaId !in queued && it.mediaId !in hidden && !(hideAi && AiMusicFilter.looksAi(it)) } },
+            keep = { items -> items.filter { it.mediaId !in queued && !NotRecommended.blocks(it) && !(hideAi && AiMusicFilter.looksAi(it)) } },
             catalog = ::loadCatalogRadio,
         )
     }
@@ -3065,9 +3084,8 @@ class MusicService :
         val queued = HashSet<String>()
         for (i in 0 until player.mediaItemCount) queued += player.getMediaItemAt(i).mediaId
         // the songs you said not to recommend again never get lined up, and neither does ai-made music while that filter is on
-        val hidden = NotRecommended.songs
         val hideAi = AiMusicFilter.isOn
-        fun MediaItem.unwanted() = mediaId in hidden || (hideAi && AiMusicFilter.looksAi(this))
+        fun MediaItem.unwanted() = NotRecommended.blocks(this) || (hideAi && AiMusicFilter.looksAi(this))
         fun List<MediaItem>.fresh() = filter { it.mediaId !in queued && !it.unwanted() }
 
         // an album's own radio goes first, it follows the whole album better than a radio of its last song
@@ -3185,7 +3203,7 @@ class MusicService :
         val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
         var moreFrom: Queue = radioQueue
         fun List<MediaItem>.cleanRadio(): List<MediaItem> {
-            val noSelf = filter { it.mediaId != currentMediaId && it.mediaId !in NotRecommended }.withoutAi()
+            val noSelf = filter { it.mediaId != currentMediaId && !NotRecommended.blocks(it) }.withoutAi()
             val noExplicit = noSelf.filterExplicit(hideExplicit)
             val noVideo = noExplicit.filterVideoSongs(hideVideoSongs)
             return (if (studioMode() == com.mochyy.mochymusic.playback.queues.StudioEditionMode.NATIVE)
@@ -3314,10 +3332,7 @@ class MusicService :
         val provider = CatalogBackend.activeModuleId ?: return
         if (currentId.startsWith("LOCAL_") || queueMoodSeedId != currentId || queueMoodProvider != provider) return
         val endpoint = queueMoodChips.value.firstOrNull { it.title == chip.title && it.endpoint == chip.endpoint }?.endpoint ?: return
-        val relatedEndpoint = queueMoodRelatedEndpoint
-        val seedArtists = player.currentMetadata?.artists.orEmpty().map { it.name }
         val seedTitle = player.currentMetadata?.title.orEmpty()
-        val popular = com.mochyy.mochymusic.playback.queues.NativeMoodContext.popular(chip.title)
         queueMoodJob?.cancel()
         val request = ++queueMoodRequest
         resetQueueRunway()
@@ -3326,34 +3341,20 @@ class MusicService :
         initialQueueLoading = true
         queueMoodJob = scope.launch(SilentHandler) {
             try {
-                val relatedTask = async { if (popular && relatedEndpoint != null &&
-                    com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this@MusicService).metadataReserve) {
-                    withTimeoutOrNull(1200L) {
-                        withContext(Dispatchers.IO) {
-                            CatalogBackend.related(relatedEndpoint).getOrNull()?.songs.orEmpty().take(80)
-                        }
-                    }.orEmpty()
-                } else emptyList() }
                 val result = withTimeoutOrNull(9000L) {
                     withContext(Dispatchers.IO) { CatalogBackend.next(endpoint).getOrNull() }
                 }
-                if (result == null) { relatedTask.cancel(); showBanner("Sin recomendaciones válidas; se conserva la cola."); return@launch }
-                val related = relatedTask.await()
-                val evidence = if (popular) com.mochyy.mochymusic.playback.queues.NativeMoodContext.evidence(
-                    seedArtists, related.map { com.mochyy.mochymusic.playback.queues.NativeMoodContext.Track(it.id, it.artists.map { a -> a.name }) }
-                ) else null
-                val rows = prepareStudioRecommendations(result?.items.orEmpty().map { it.toMediaItem() }.filter { it.mediaId != currentId })
-                val ordered = if (evidence == null) rows else com.mochyy.mochymusic.playback.queues.NativeMoodContext.order(rows,evidence) {
-                    com.mochyy.mochymusic.playback.queues.NativeMoodContext.Track(it.mediaId,it.metadata?.artists.orEmpty().map { a -> a.name })
-                }
+                if (result == null) { showBanner("Sin recomendaciones válidas; se conserva la cola."); return@launch }
+                // Native category order: only remove rejected items and resolve verified studio versions.
+                val ordered = prepareStudioRecommendations(result.items.map { it.toMediaItem() }.filter { it.mediaId != currentId })
                 if (request != queueMoodRequest || generation != queueGeneration ||
                     player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
                 val selectedQueue = YouTubeQueue(result.endpoint, initialContinuation = result.continuation,
                     nativeMoodProvider = provider, nativeMoodTitle = chip.title,
-                    nativeMoodSeedId = currentId, moodEvidence = evidence)
+                    nativeMoodSeedId = currentId)
                 var applied = applyMoodRows(ordered, currentId)
                 // A rejected first page is not the end of the selected native mood.
-                if (popular && !applied) repeat(2) {
+                if (!applied) repeat(2) {
                     if (!applied && selectedQueue.hasNextPage()) {
                         val page = withTimeoutOrNull(5000L) { selectedQueue.nextPage() }.orEmpty()
                         val prepared = prepareStudioRecommendations(page)
@@ -3373,8 +3374,10 @@ class MusicService :
                 // Keep the endpoints from the current seed's category discovery.
                 queueMoodChips.value = queueMoodChips.value.map { it.copy(isSelected = it.title == chip.title) }
             } finally {
-                if (request == queueMoodRequest) queueMoodLoading.value = false
-                if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
+                if (request == queueMoodRequest) {
+                    queueMoodLoading.value = false
+                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
+                }
             }
         }
     }
@@ -3443,7 +3446,7 @@ class MusicService :
                 if (i <= player.currentMediaItemIndex || item.isManualQueued) add(item.mediaId)
             }
         }
-        val filtered = rows.filter { it.mediaId !in protectedIds && it.mediaId !in NotRecommended }
+        val filtered = rows.filter { it.mediaId !in protectedIds && !NotRecommended.blocks(it) }
             .withoutAi()
             .filterExplicit(dataStore.get(HideExplicitKey, false))
             .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))

@@ -341,12 +341,11 @@ class HomeViewModel @Inject constructor(
         if (recent.isEmpty() && likedSongs.isEmpty()) return
 
         // seeds from three directions so the cards don't all orbit one song, somthing you liked, something you play all the time and something you played just now, one seed per artist
-        val hidden = NotRecommended.songs
         val seeds = buildList<Song> {
             fun takeFrom(songs: List<Song>, count: Int) {
                 songs.shuffled()
                     .filter { song ->
-                        song.id !in hidden &&
+                        !NotRecommended.blocks(song) &&
                             none { it.id == song.id } &&
                             none { it.artists.firstOrNull()?.id == song.artists.firstOrNull()?.id }
                     }
@@ -371,7 +370,7 @@ class HomeViewModel @Inject constructor(
                     if (endpoint != null) {
                         CatalogBackend.related(endpoint).onSuccess { page ->
                             val candidates = page.songs.filter { item ->
-                                item.id != seed.id && item.id !in hidden &&
+                                item.id != seed.id && !NotRecommended.blocks(item) &&
                                     !(hideVideoSongs && item.isVideoSong) &&
                                     !(hideExplicit && item.explicit) &&
                                     !(hideAi && item.isAiMusic())
@@ -409,7 +408,7 @@ class HomeViewModel @Inject constructor(
                 val topSongs = database.mostPlayedSongs(fromTimeStamp = thirtyDaysAgo, limit = 20)
                     .first()
                     .filterVideoSongs(hideVideoSongs)
-                    .filterNot { it.id in NotRecommended }
+                    .filterNot { NotRecommended.blocks(it) }
 
                 quickPicks.value = topSongs.distinctBy { it.id }.take(20)
             }
@@ -418,7 +417,7 @@ class HomeViewModel @Inject constructor(
                 if (song != null && database.hasRelatedSongs(song.id)) {
                     val hideAi = hidesAi()
                     quickPicks.value = database.getRelatedSongs(song.id).first().filterVideoSongs(hideVideoSongs)
-                        .filterNot { it.id in NotRecommended || (hideAi && it.isAiMusic()) }.shuffled().take(20)
+                        .filterNot { NotRecommended.blocks(it) || (hideAi && it.isAiMusic()) }.shuffled().take(20)
                 }
             }
         }
@@ -717,7 +716,6 @@ class HomeViewModel @Inject constructor(
         val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val fromTimeStamp = System.currentTimeMillis() - 86400000L * 7 * 2
-        val hidden = NotRecommended.songs
 
         coroutineScope {
             val artistDeferreds = database.mostPlayedArtists(fromTimeStamp, limit = 15).first()
@@ -735,7 +733,7 @@ class HomeViewModel @Inject constructor(
                                 .distinctBy { item -> item.id }
                                 .filterExplicit(hideExplicit)
                                 .filterVideoSongs(hideVideoSongs)
-                                .filterNot { it.id in hidden }
+                                .filterNot { NotRecommended.blocks(it) }
                                 .shuffled()
                                 .take(12)
                                 .ifEmpty { return@async null }
@@ -760,7 +758,7 @@ class HomeViewModel @Inject constructor(
                                 .distinctBy { it.id }
                                 .filterExplicit(hideExplicit)
                                 .filterVideoSongs(hideVideoSongs)
-                                .filterNot { it.id in hidden }
+                                .filterNot { NotRecommended.blocks(it) }
                                 .shuffled()
                                 .ifEmpty { return@async null }
                         )
@@ -787,7 +785,7 @@ class HomeViewModel @Inject constructor(
                                 .distinctBy { it.id }
                                 .filterExplicit(hideExplicit)
                                 .filterVideoSongs(hideVideoSongs)
-                                .filterNot { it.id in hidden }
+                                .filterNot { NotRecommended.blocks(it) }
                                 .shuffled()
                                 .take(10)
                                 .ifEmpty { return@async null }
@@ -897,7 +895,6 @@ class HomeViewModel @Inject constructor(
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)
         val hideAi = hidesAi()
-        val hidden = NotRecommended.songs
 
         // each source on its own, one failing request must not cancel the others which took whole sections down, and an unexpected throw shouldn't reach the crash handler
         supervisorScope {
@@ -914,7 +911,7 @@ class HomeViewModel @Inject constructor(
                             .filterVideoSongs(hideVideoSongs)
                             .filterYoutubeShorts(hideYoutubeShorts)
                             .withoutAi(hideAi).distinctBy { it.id }
-                            .filterNot { it.id in hidden }
+                            .filterNot { NotRecommended.blocks(it) }
                         if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
                     }
                     homePage.value = page.copy(sections = songVersionsOf(filteredSections))

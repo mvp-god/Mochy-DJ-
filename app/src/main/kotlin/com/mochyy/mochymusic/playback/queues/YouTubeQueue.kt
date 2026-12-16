@@ -112,7 +112,8 @@ class YouTubeQueue(
                         items = items.filterIndexed { i, item -> i == index || !dropped(item) },
                         mediaItemIndex = index - items.take(index).count(dropped),
                     )
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) {
                     lastException = e
                     // If RDAMVM failed, retry with bare videoId; if bare videoId failed, retry with RDAMVM.
                     if (isSongRadioEndpoint(endpoint) && seedId != null) {
@@ -208,9 +209,8 @@ class YouTubeQueue(
 
     // what a mix leaves out: songs you asked us not to recommend, and ai-made ones while that filter is on
     private fun droppedFromMix(): (MediaItem) -> Boolean {
-        val hidden = NotRecommended.songs
         val hideAi = AiMusicFilter.isOn
-        return { item -> item.mediaId in hidden || (hideAi && AiMusicFilter.looksAi(item)) }
+        return { item -> NotRecommended.blocks(item) || (hideAi && AiMusicFilter.looksAi(item)) }
     }
 
     // a song on its own or a radio is youtube picking for you, curated (RDCLAK) and normal playlists and albums play as they are

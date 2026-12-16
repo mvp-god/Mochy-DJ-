@@ -90,6 +90,7 @@ object QueueRecommendations {
     // the service's own radio seeded by the song playing, matched back to songs mochy can play
     private suspend fun fromService(context: Context, serviceId: String, seed: MediaMetadata?): List<MediaItem> = withContext(Dispatchers.IO) {
         val module = ServiceIntegrationBackend.module(serviceId) ?: return@withContext emptyList()
+        if (com.mochyy.mochymusic.module.IntegrationCapability.Recommendations !in module.integrationCapabilities) return@withContext emptyList()
         val song = seed ?: return@withContext emptyList()
         val link = runCatching {
             module.matchTrackLink(
