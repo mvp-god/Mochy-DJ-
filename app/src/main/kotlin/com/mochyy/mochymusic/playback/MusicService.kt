@@ -1164,7 +1164,12 @@ class MusicService :
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
-                        if (fmVolumePending || fmVolumeRecovery.shouldCheck() || (radioDj?.musicMultiplier ?: 1f) < 1f) reconcileFmVolume()
+                        val fm = radioDj?.musicMultiplier ?: 1f
+                        // The normal deck may retain a low player gain after a renderer handoff.
+                        // Check it even after the short release window, but never fight a transport fade.
+                        if (fmVolumePending || fmVolumeRecovery.shouldCheck() || fm < 1f ||
+                            (deck.isPlaying && !transport.isFading && !isCrossfading &&
+                                kotlin.math.abs(deck.volume - targetVolume()) > 0.0001f)) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
@@ -2065,8 +2070,9 @@ class MusicService :
             fmVolumePending = false
             return
         }
-        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm) ||
-            (fmVolumeRecovery.shouldCheck() && mixing && fm == 1f)) {
+        // Arming blocks new speech, not unity restoration: the crossmix envelopes
+        // are in PCM and the output volume is still the user's base gain.
+        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm)) {
             fmVolumeRecovery.blocked()
             return
         }
