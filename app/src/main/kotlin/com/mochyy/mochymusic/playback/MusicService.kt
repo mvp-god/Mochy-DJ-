@@ -1167,9 +1167,9 @@ class MusicService :
                         val fm = radioDj?.musicMultiplier ?: 1f
                         // The normal deck may retain a low player gain after a renderer handoff.
                         // Check it even after the short release window, but never fight a transport fade.
-                        if (fmVolumePending || fmVolumeRecovery.shouldCheck() || fm < 1f ||
-                            (deck.isPlaying && !transport.isFading && !isCrossfading &&
-                                kotlin.math.abs(deck.volume - targetVolume()) > 0.0001f)) reconcileFmVolume()
+                        if (com.mochyy.mochymusic.playback.dj.FmSpeechWindow.needsReconcile(
+                                fmVolumePending || fmVolumeRecovery.shouldCheck(), fm, deck.isPlaying,
+                                transport.isFading, isCrossfading, deck.volume, targetVolume())) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
                     scheduleStudioEditionScan()
