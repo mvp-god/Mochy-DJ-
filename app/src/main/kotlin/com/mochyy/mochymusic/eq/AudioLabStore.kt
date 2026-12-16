@@ -85,6 +85,9 @@ data class EqSettings(
 )
 
 @Serializable
+private data class OutputEqProfiles(val profiles: Map<String, EqSettings> = emptyMap())
+
+@Serializable
 data class LoudnessSettings(
     val enabled: Boolean = false,
     val boostDb: Float = 4f,
@@ -180,6 +183,39 @@ class AudioLabStore @Inject constructor(
     private val _eq = MutableStateFlow(load("eq") ?: EqSettings())
     val eq: StateFlow<EqSettings> = _eq.asStateFlow()
 
+    // Opt-in: keep the existing shared EQ for USB/wired and remember mobile/Bluetooth curves locally.
+    private val _outputEqEnabled = MutableStateFlow(prefs.getBoolean("output_eq_enabled", false))
+    val outputEqEnabled: StateFlow<Boolean> = _outputEqEnabled.asStateFlow()
+    @Volatile private var sharedEq = _eq.value
+    @Volatile private var outputEqProfiles = load<OutputEqProfiles>("output_eq_profiles")?.profiles.orEmpty()
+
+    private fun outputEqKey(output: StageOutput = _stageOutput.value): String? =
+        output.key.take(240).takeIf {
+            output.kind == com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.PHONE ||
+            output.kind == com.mochyy.mochymusic.playback.audio.AudioOutputs.Kind.BLUETOOTH
+        }
+
+    private fun captureOutputEq() {
+        val key = if (_outputEqEnabled.value) outputEqKey() else null
+        if (key == null) sharedEq = _eq.value
+        else outputEqProfiles = (outputEqProfiles - key + (key to _eq.value)).entries
+            .toList().takeLast(16).associate { it.key to it.value }
+    }
+
+    private fun restoreOutputEq() {
+        val key = if (_outputEqEnabled.value) outputEqKey() else null
+        _eq.value = key?.let { outputEqProfiles[it] } ?: sharedEq
+        pushEq()
+    }
+
+    fun setOutputEqEnabled(enabled: Boolean) {
+        if (_outputEqEnabled.value == enabled) return
+        captureOutputEq()
+        _outputEqEnabled.value = enabled
+        restoreOutputEq()
+        scheduleSave()
+    }
+
     // the playing song's own preset from its edit sheet, heard instead of the curve above; never saved, the service sets it per song
     private val _songPreset = MutableStateFlow<EqPreset?>(null)
     val songPreset: StateFlow<EqPreset?> = _songPreset.asStateFlow()
@@ -238,7 +274,8 @@ class AudioLabStore @Inject constructor(
 
     init {
         migrateLegacyEqualizer()
-        pushEq()
+        sharedEq = _eq.value
+        if (_outputEqEnabled.value) restoreOutputEq() else pushEq()
         pushFx()
     }
 
@@ -279,7 +316,12 @@ class AudioLabStore @Inject constructor(
 
     fun setStageOutput(output: StageOutput) {
         if (_stageOutput.value == output) return
+        if (_outputEqEnabled.value) captureOutputEq()
         _stageOutput.value = output
+        if (_outputEqEnabled.value) {
+            restoreOutputEq()
+            scheduleSave()
+        }
         pushFx()
     }
 
@@ -469,11 +511,14 @@ class AudioLabStore @Inject constructor(
     }
 
     private fun scheduleSave() {
+        captureOutputEq()
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(400)
             prefs.edit {
-                putString("eq", json.encodeToString(EqSettings.serializer(), _eq.value))
+                putString("eq", json.encodeToString(EqSettings.serializer(), sharedEq))
+                putBoolean("output_eq_enabled", _outputEqEnabled.value)
+                putString("output_eq_profiles", json.encodeToString(OutputEqProfiles.serializer(), OutputEqProfiles(outputEqProfiles)))
                 putString("reverb", json.encodeToString(ReverbSettings.serializer(), _reverb.value))
                 putString("loudness", json.encodeToString(LoudnessSettings.serializer(), _loudness.value))
                 putString("spatial", json.encodeToString(SpatialSettings.serializer(), _spatial.value))
@@ -575,6 +620,11 @@ object EqPresets {
         Preset("spoken", "Spoken Word", doubleArrayOf(-3.5, -0.5, 0.0, 0.5, 3.5, 4.5, 5.0, 4.0, 2.5, 0.0)),
         Preset("treble_boost", "Treble Booster", doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.5, 3.5, 4.5, 5.5)),
         Preset("treble_cut", "Treble Reducer", doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, -1.0, -2.5, -3.5, -4.5, -5.5)),
+        // Original, conservative starting curves, not measured correction for a particular speaker.
+        Preset("mochi_phone", "Mochi Phone Clarity", doubleArrayOf(-4.0, -3.0, -1.5, 0.0, 0.0, 1.0, 1.5, 0.5, -0.5, -1.0)),
+        Preset("mochi_bt_bass", "Mochi Bluetooth Bass", doubleArrayOf(-2.0, 1.5, 2.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        Preset("mochi_vocal", "Mochi Vocal Clarity", doubleArrayOf(-1.5, -1.0, 0.0, 0.0, 0.5, 1.5, 2.0, 0.5, 0.0, -0.5)),
+        Preset("mochi_instrumental", "Mochi Instrumental", doubleArrayOf(0.0, 0.5, 0.0, -0.5, -0.5, 0.0, 0.5, 1.0, 1.5, 0.0)),
         Preset("vocal", "Vocal Booster", doubleArrayOf(-1.5, -3.0, -3.0, 1.5, 3.5, 3.5, 3.0, 1.5, 0.0, -1.5)),
     )
 }
