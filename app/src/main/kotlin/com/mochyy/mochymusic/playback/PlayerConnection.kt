@@ -934,6 +934,20 @@ class PlayerConnection(
         player.shuffleModeEnabled = !player.shuffleModeEnabled
     }
 
+    fun cyclePlaybackMode() {
+        val remote = steering()
+        val repeat = if (remote != null) repeatMode.value else player.repeatMode
+        val shuffled = if (remote != null) shuffleModeEnabled.value else player.shuffleModeEnabled
+        val next = com.mochyy.mochymusic.ui.player.PlaybackModeCycle.next(repeat,shuffled)
+        if (remote != null) {
+            if (repeat != next.repeat) remote.repeat(next.repeat)
+            if (shuffled != next.shuffle) remote.shuffle(next.shuffle)
+        } else {
+            if (repeat != next.repeat) player.repeatMode = next.repeat
+            if (shuffled != next.shuffle) player.shuffleModeEnabled = next.shuffle
+        }
+    }
+
     fun toggleRepeat() {
         steering()?.let { it.repeat(com.mochyy.mochymusic.link.remote.nextRepeat(repeatMode.value)); return }
         player.toggleRepeatMode()
