@@ -6347,7 +6347,10 @@ class MusicService :
             val id = com.mochyy.mochymusic.module.ServiceIds.NAVIDROME
             val module = sourceModules.module(id)
             if (module != null && sourceModules.isUsableForStream(id)) {
-                val stream = withTimeoutOrNull(5000L) { resolveWith(module, mediaId) }
+                val query = trackQueryOf(mediaId)
+                val stream = if (query != null) withTimeoutOrNull(5000L) {
+                    resolveWith(module,mediaId,query.copy(videoId = mediaId))
+                } else null
                 if (stream != null && stream.matched.id == mediaId.removePrefix("svc:navidrome:"))
                     return moduleStream(mediaId, module, stream)
             }
