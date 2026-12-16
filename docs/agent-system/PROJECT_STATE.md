@@ -19,3 +19,6 @@ Base 2.6.7: run 49811215861, 723/723 unit tests, signed ARM64; user reported imp
 
 ## 2.7.2 candidate
 2.7.1 signed run 49849527950, 739 tests, user reports missing tracks and FM gain retained. See docs/mochi-dj-2.7.2-mornye-fm.md for current scope, provenance, test targets, limitations and device validation. 14 extension inventory entries, NOT executable extensions. Minimum 753 tests. No Codex execution verified.
+
+## 2.7.3 candidate
+Base signed 2.7.2; user rejects nonfunctional inventory. Removed inventory UI and asset, improved configured catalog federation and direct authenticated Navidrome selection. Nine new policy tests; gate 762. See docs/mochi-dj-2.7.3-provider-bridge.md. No new Mornye runtime or download extensions; no live Codex execution. CI, device and real server tests pending.
