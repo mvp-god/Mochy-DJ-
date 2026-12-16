@@ -16,6 +16,14 @@ class NativeMoodContextTest {
         assertEquals(5, NativeMoodContext.runwaySize("Todo",5))
         assertEquals(5, NativeMoodContext.runwaySize(null,5))
     }
+    @Test fun powerBudgetLimitsSpeculativeRefill() {
+        assertEquals(5, NativeMoodContext.runwaySize("Populares",5,false))
+        assertEquals(25, NativeMoodContext.runwaySize("Populares",25,true))
+    }
+    @Test fun nativePagesDeduplicateAgainstQueueAndWithinPage() {
+        val rows=listOf(track("a","A"),track("b","B"),track("b","B"),track("c","C"))
+        assertEquals(listOf("b","c"),NativeMoodContext.freshPage(rows,setOf("a")) { it.id }.map { it.id })
+    }
     @Test fun continuationCyclesTerminate() {
         val seen=mutableSetOf<String>()
         assertEquals("b",NativeMoodContext.nextContinuation("a","b",seen))

@@ -15,7 +15,14 @@ object NativeMoodContext {
 
     fun popular(title: String): Boolean = MusicIdentity.key(title) in setOf("populares", "popular", "popular music", "popular songs")
 
-    fun runwaySize(title: String?, default: Int): Int = if (title != null && popular(title)) 20 else default
+    fun runwaySize(title: String?, default: Int, extraPrefetch: Boolean = true): Int =
+        if (extraPrefetch && title != null && popular(title)) maxOf(default, 20) else default
+
+    /** Only provider-native pages are permitted for a selected category. */
+    fun <T> freshPage(rows: List<T>, queued: Set<String>, id: (T) -> String): List<T> {
+        val seen = queued.toMutableSet()
+        return rows.filter { seen.add(id(it)) }
+    }
     fun nextContinuation(current: String, next: String?, seen: MutableSet<String>): String? {
         seen.add(current)
         return next?.takeIf { it.isNotBlank() && it !in seen }

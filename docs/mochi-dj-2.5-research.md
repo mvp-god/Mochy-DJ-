@@ -24,3 +24,10 @@ Before every feature or bug fix, reproduce or document the reported behavior; se
 
 ## Release gate
 Protect 2.4 and its existing 688-test baseline; add targeted tests and measure latency, session behavior, resource use. Preserve ARM64 signing, R8 and optimized CI configuration. Do not release before implementation and verification; Android/DAC listening tests remain separate. 
+
+## Professionalization preview follow-up
+- Media3 preloading: https://developer.android.com/media/media3/exoplayer/preloading-media/preloadmanager ; adopt bounded metadata runway based on playback work budget, not bulk audio preloading. Native category pages remain user-selected, deduplicate without becoming the optional Autoplay tail. Do not cross provider/seed when exhausted.
+- Liquidsoap request preparation and source scheduling: https://www.liquidsoap.info/doc-dev/requests ; prioritize current artist facts before speculative track metadata, publish verified base facts before optional Wikidata milestones. Preserve existing transition, volume and privacy guards. This is an original Kotlin adaptation of scheduling principles, no external code copied.
+- Troi: https://troi.readthedocs.io/en/latest/ ; MBID-based matching is a candidate for later authorized metadata integration, not yet implemented. Spotify and JioSaavn source modules are already present; Spotify is an integration/import module, JioSaavn is an audio source. No new provider access or restrictions bypass in this preview. Spotify policy: https://developer.spotify.com/policy .
+- Mixxx gain staging: https://manual.mixxx.org/2.5/en/chapters/user_interface ; preserve existing audio path and reserve DSP and USB changes for a separately measured stage. No external DSP libraries or server runtimes added.
+- Validation: two additional native mood unit tests; minimum 695 app tests in debug workflow. Device listening, complete regional catalog integration, and signed Release remain pending.

@@ -55,6 +55,12 @@ internal class FmContextLoader(
         if (alreadyCurrent) return
         wanted = keys
         job = scope.launch {
+            // Current artist information is useful now; speculative next-track metadata is lower priority.
+            if (artistEnabled && artistDue) {
+                try { artistKnowledge.refresh(current) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* unavailable history or metadata must never stop FM */ }
+            }
             for (song in songs) {
                 ensureActive()
                 if (!mayFetch || OfflineMode.isOn ||
@@ -75,11 +81,6 @@ internal class FmContextLoader(
                 val k = key(song)
                 cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
-            }
-            if (artistEnabled && artistDue) {
-                try { artistKnowledge.refresh(current) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { /* unavailable history or metadata must never stop FM */ }
             }
         }
     }

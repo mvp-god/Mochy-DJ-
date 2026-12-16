@@ -2746,7 +2746,10 @@ class MusicService :
     // try the runway again later when it came back empty on a dry queue, waiting twice as long each time
     private fun scheduleRunwayRetry(generation: Int) {
         if (runwayRetries >= MAX_RUNWAY_RETRIES || com.mochyy.mochymusic.utils.OfflineMode.isOn) return
-        val canGrow = currentQueue.hasOwnNextPage() ||
+        val selectedMood = (currentQueue as? YouTubeQueue)?.takeIf { it.nativeMoodProvider != null }
+        val canGrow = if (selectedMood != null) {
+            selectedMood.hasNextPage() && CatalogBackend.activeModuleId == selectedMood.nativeMoodProvider
+        } else currentQueue.hasOwnNextPage() ||
             (keepsFindingMore() && player.repeatMode == REPEAT_MODE_OFF)
         if (!canGrow) return
         val delayMs = RUNWAY_RETRY_BASE_MS shl runwayRetries
@@ -2932,7 +2935,9 @@ class MusicService :
         if (initialQueueLoading || runwayJob?.isActive == true) return
         if (player.mediaItemCount == 0) return
         if (dataStore.get(DisableLoadMoreWhenRepeatAllKey, false) && player.repeatMode == REPEAT_MODE_ALL) return
-        val targetRunway = com.mochyy.mochymusic.playback.queues.NativeMoodContext.runwaySize((currentQueue as? YouTubeQueue)?.nativeMoodTitle, QUEUE_RUNWAY_SIZE)
+        val targetRunway = com.mochyy.mochymusic.playback.queues.NativeMoodContext.runwaySize(
+            (currentQueue as? YouTubeQueue)?.nativeMoodTitle, QUEUE_RUNWAY_SIZE,
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch)
         val lowOnSongs = upcomingItemCount(targetRunway + 1) <= targetRunway
         val previewOnly = !lowOnSongs && wantsAutoplayPreview()
         if (!lowOnSongs && !previewOnly) return
@@ -2950,7 +2955,11 @@ class MusicService :
                 }
                 if (generation != queueGeneration || player.mediaItemCount == 0) return@launch
 
-                val newItems = if (fromInfinite) {
+                val nativePage = (currentQueue as? YouTubeQueue)?.nativeMoodProvider != null
+                val newItems = if (nativePage) {
+                    val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+                    com.mochyy.mochymusic.playback.queues.NativeMoodContext.freshPage(candidates, queued) { it.mediaId }
+                } else if (fromInfinite) {
                     // Radio mixes repeat songs that are already queued (including their own seed).
                     val queued = HashSet<String>()
                     for (i in 0 until player.mediaItemCount) queued += player.getMediaItemAt(i).mediaId
@@ -3012,7 +3021,8 @@ class MusicService :
             }
             val filtered = prepareStudioRecommendations(page.filterExplicit(hideExplicit)).filterVideoSongs(hideVideos)
             // An all-video page must not silently switch the native category.
-            return if (filtered.isNotEmpty() || queue.hasNextPage()) filtered to true else null
+            // These pages belong to the selected category, not the optional Autoplay tail.
+            return if (filtered.isNotEmpty() || queue.hasNextPage()) filtered to false else null
         }
         if (queue.hasOwnNextPage()) {
             val rawPage = runCatching { withContext(Dispatchers.IO) { queue.nextPage() } }

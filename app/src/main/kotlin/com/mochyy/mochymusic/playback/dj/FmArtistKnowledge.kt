@@ -152,6 +152,11 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
                     if(fresh!=null && historyAllowed()) { write(id,fresh); data=fresh }
                 } catch(e: CancellationException) { throw e } catch(_: Exception) { /* fall back to cached facts */ }
             }
+            // Make verified base facts available without waiting for optional Wikidata enrichment.
+            val initial = data?.takeIf { System.currentTimeMillis()-it.updated in 0L..(12*month) }
+            if (initial != null) withContext(Dispatchers.Main.immediate) {
+                if (historyAllowed() && lastKey == id) ready = Ready(id,plays,recordings.size,initial)
+            }
             val base=data
             val qid=base?.wikidata
             if(base!=null && qid!=null && !OfflineMode.isOn && historyAllowed() &&
@@ -175,7 +180,7 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
             }
             Ready(id,plays,recordings.size,data?.takeIf { System.currentTimeMillis()-it.updated in 0L..(12*month) })
         }
-        if(historyAllowed()) ready=result
+        if(historyAllowed() && lastKey==id) ready=result
     }
 
     fun select(song: MediaMetadata): FmContextFact? {
