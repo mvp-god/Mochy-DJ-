@@ -2239,10 +2239,11 @@ class MusicService :
 
     /** Moves past a stream that never came back, unless it has failed too many times in a row. */
     private fun skipAfterFailure() {
-        consecutivePlaybackErr += 2
-        val nextWindowIndex = player.nextMediaItemIndex
+        consecutivePlaybackErr++
+        val nextWindowIndex = nextFailureIndex()
 
-        if (consecutivePlaybackErr <= MAX_CONSECUTIVE_ERR && nextWindowIndex != C.INDEX_UNSET) {
+        if (com.mochyy.mochymusic.playback.queues.StreamRecoveryPolicy.mayAdvance(
+                consecutivePlaybackErr, player.currentMediaItemIndex, nextWindowIndex, player.mediaItemCount)) {
             player.seekTo(nextWindowIndex, C.TIME_UNSET)
             player.prepare()
 
@@ -2254,8 +2255,11 @@ class MusicService :
 
         radioDj?.cancelForTransport()
         player.pause()
-        consecutivePlaybackErr = 0
+        showBanner("No playable track found in the next songs")
     }
+
+    // Repeat-one must not retry the same broken recording forever.
+    private fun nextFailureIndex(): Int = upcomingIndices(1).firstOrNull() ?: C.INDEX_UNSET
 
     // the song's format has no decoder on this phone, so a module's stream gives way to the next provider and anything else fails with the reason
     private fun onUndecodableAudio(mediaId: String, tracks: androidx.media3.common.Tracks) {
@@ -2324,15 +2328,32 @@ class MusicService :
             }
             return
         }
-        if (player.nextMediaItemIndex == C.INDEX_UNSET) return
-
-        val timeoutMs = dataStore.get(StreamFailureTimeoutKey, 6).coerceIn(5, 20) * 1000L
+        val deck = player
+        val failedId = deck.currentMediaItem?.mediaId ?: return
+        val generation = queueGeneration
+        val timeoutMs = com.mochyy.mochymusic.playback.queues.StreamRecoveryPolicy
+            .timeoutSeconds(dataStore.get(StreamFailureTimeoutKey, 6)) * 1000L
         streamFailure.value = StreamFailure(android.os.SystemClock.elapsedRealtime(), timeoutMs)
+        // The existing radio runway may still be fetching the next page.
+        if (nextFailureIndex() == C.INDEX_UNSET) ensureQueueRunway()
         failureJob = scope.launch {
             delay(timeoutMs)
+            if (!com.mochyy.mochymusic.playback.queues.StreamRecoveryPolicy.mayContinue(
+                    player === deck, player.currentMediaItem?.mediaId == failedId,
+                    queueGeneration == generation, castConnectionHandler?.isCasting?.value == true)) {
+                streamFailure.value = null
+                return@launch
+            }
+            if (nextFailureIndex() == C.INDEX_UNSET && runwayJob?.isActive == true) {
+                withTimeoutOrNull(5000L) { runwayJob?.join() }
+            }
             streamFailure.value = null
-            Timber.tag(TAG).d("Stream failure timed out, skipping to next track")
-            skipAfterFailure()
+            failureJob = null
+            if (com.mochyy.mochymusic.playback.queues.StreamRecoveryPolicy.mayContinue(
+                    player === deck, player.currentMediaItem?.mediaId == failedId,
+                    queueGeneration == generation, castConnectionHandler?.isCasting?.value == true)) {
+                skipAfterFailure()
+            }
         }
     }
 
@@ -5291,6 +5312,7 @@ class MusicService :
                 scope.launch(Dispatchers.IO) {
                     database.song(mediaItem.mediaId).firstOrNull()?.toMediaMetadata()?.let { dbMeta ->
                         serviceSyncEngine.recordLocalPlay(dbMeta, playbackStats.totalPlayTimeMs)
+                        if (genreLearningAllowed()) adaptiveGenreCache.learn(dbMeta) { genreLearningAllowed() }
                     }
                 }
             }
