@@ -394,7 +394,8 @@ private fun MochiSongInfoRow(onOpen: () -> Unit) {
     val song by connection.mediaMetadata.collectAsState()
     val about = song?.let(com.mochyy.mochymusic.ui.player.info.SongAboutLoader::peek)
     val subtitle = about?.let {
-        com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
+        (com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
+            ?: it.wiki?.about?.takeIf(String::isNotBlank))?.let { fact -> "Wikipedia · $fact" }
     } ?: song?.let { listOfNotNull(it.artists.joinToString(", ") { a -> a.name }.takeIf(String::isNotBlank),it.album?.title).joinToString(" · ") }.orEmpty()
     Column(
         Modifier.fillMaxWidth().height(42.dp).clickable(onClick = onOpen)
