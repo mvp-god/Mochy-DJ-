@@ -403,7 +403,9 @@ class CrossmixDirector(
         // the earliest moment either side does anything, the outgoing effects strat at beat 0 and the next player may start a little before on a silent run up
         val firstMoveMs = plan.outMediaAt(min(plan.inStartBeat, 0f))
         // outgoing song adapts gently to Song 2's tempo over a few beats, before the next one is even prepared
-        val armLeadMs = host.preparationLeadMs(custom != null).coerceIn(ArmLeadMs, 30_000.0)
+        // Preserve the original tempo-ramp timing; early arming is for un-stretched outgoing decks.
+        val armLeadMs = if (abs(plan.outSpeed - 1f) > 0.0005f) ArmLeadMs
+            else host.preparationLeadMs(custom != null).coerceIn(ArmLeadMs, 30_000.0)
         val rampMs = if (abs(plan.outSpeed - 1f) > 0.0005f) ceil(abs(plan.outSpeed - 1f) / RampStep) * plan.outBeatMs else 0.0
         if (testJump) {
             if (!stillCurrent(outgoing, item)) return
