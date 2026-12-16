@@ -130,6 +130,7 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
                 },
                 onClick = { navController.navigate(ModuleBrowserRoute) },
             )
+            MornyeInventoryCard()
             HubShelves.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { category ->
@@ -236,3 +237,32 @@ private fun ModuleCategory.icon(): Painter = when (this) {
 // the looks tile wears the mockup's yellow squiggle, the rest stay white
 private val ModuleCategory.tint: Color
     get() = if (this == ModuleCategory.Looks) Color(0xFFF2D14B) else Color.White
+
+
+/** A read-only inventory, not an installed module list or executable package loader. */
+@Composable
+private fun MornyeInventoryCard() {
+    val context = LocalContext.current
+    val rows = remember(context) {
+        runCatching {
+            val json = org.json.JSONObject(context.assets.open("mornye_extension_inventory.json").bufferedReader().use { it.readText() })
+            val entries = json.getJSONArray("extensions")
+            (0 until entries.length()).map { i ->
+                val e = entries.getJSONObject(i)
+                Triple(e.getString("name"), e.getString("version"), e.getString("category"))
+            }
+        }.getOrDefault(emptyList())
+    }
+    val expanded = remember { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(HubTileColor).padding(14.dp)) {
+        Text(stringResource(R.string.mochi_mornye_inventory_title), color = Color.White,
+            fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().clickable { expanded.value = !expanded.value }.padding(vertical = 8.dp))
+        Text(stringResource(R.string.mochi_mornye_inventory_note, rows.size), color = Color(0xFFB0B0B5), fontSize = 12.sp)
+        if (expanded.value) rows.forEach { (name, version, category) ->
+            Text("$name · $version · " + stringResource(if (category == "integration")
+                R.string.mochi_mornye_metadata else R.string.mochi_mornye_download),
+                color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp))
+        }
+    }
+}
