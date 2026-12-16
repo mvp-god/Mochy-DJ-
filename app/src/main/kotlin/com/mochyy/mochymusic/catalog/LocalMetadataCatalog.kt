@@ -184,6 +184,27 @@ internal object LocalMetadataCatalog {
         } catch (_: Exception) { emptyList() }
     }
 
+    // A unique exact catalog recording is only a hint; the network result must
+    // still match the full credits and duration before its genres are accepted.
+    fun recordingHint(context: Context, title: String, artists: List<String>): String? {
+        val target = file(context)
+        if (!target.isFile || artists.isEmpty()) return null
+        val titleKey = SearchQuality.words(title).joinToString(" ")
+        val credits = SearchQuality.words(artists.joinToString(" ")).joinToString(" ")
+        if (titleKey.isBlank() || credits.isBlank()) return null
+        return try {
+            SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery("SELECT DISTINCT mbid FROM tracks WHERE artist_key=? AND title_key=? AND mbid<>'' LIMIT 2",
+                    arrayOf(credits,titleKey)).use { cursor ->
+                    if (!cursor.moveToFirst()) null else {
+                        val id = cursor.getString(0)
+                        if (cursor.moveToNext() || !id.matches(MBID)) null else id
+                    }
+                }
+            }
+        } catch (_: Exception) { null }
+    }
+
     fun hint(context: Context, query: String): String? {
         val splits = CatalogHintPolicy.splits(query)
         val target = file(context)
