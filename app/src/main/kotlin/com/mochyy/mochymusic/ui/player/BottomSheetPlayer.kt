@@ -377,17 +377,18 @@ private fun PlayerSheet(
     var turntableBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.COVER_GRADIENT)
     var flagshipBackground by rememberEnumPreference(FlagshipBackgroundStyleKey, PlayerBackgroundStyle.AMBIENT)
     val backgroundStyle = if (isFlagship) flagshipBackground else turntableBackground
-    var transportLayout by rememberEnumPreference(FlagshipTransportLayoutKey, FlagshipTransportLayout.THREE)
+    var transportLayout by rememberEnumPreference(FlagshipTransportLayoutKey, FlagshipTransportLayout.QUEUE_REPEAT)
     // the colours the flagship's backdrop and cover fade drift between
     val ambient = rememberAmbientColors()
     // what sits under the play buttons: the card deck or the volume bar
-    val (barStyle, onBarStyle) = rememberEnumPreference(FlagshipBottomBarStyleKey, PlayerBottomBarStyle.STACK)
+    val (barStyle, onBarStyle) = rememberEnumPreference(FlagshipBottomBarStyleKey, if (isFlagship && !landscapeWindow && !onTv) PlayerBottomBarStyle.VOLUME else PlayerBottomBarStyle.STACK)
     val cardLook = FlagshipCardLook
     StudioCameraEffect(studio, studioCapture, studioPieces, barStyle)
     // while the bar is edited both its styles are built, each lifted off the player for the editor
     val barLifted by remember { derivedStateOf { studioPieces.liftedPart == LiftedPart.BAR } }
     val showDeck = showPlayerBottomCard && barStyle == PlayerBottomBarStyle.STACK
     val showVolumeBar = barStyle == PlayerBottomBarStyle.VOLUME
+    val overlayLayout = isFlagship && !landscapeWindow && !onTv && showVolumeBar
     // the flagship's volume bar has no card to grow a page from, so the page grows out of the pill's lyrics or queue half
     val pillMorph = showVolumeBar
     val pageLook = if (pillMorph) FlagshipPillLook else cardLook
@@ -614,9 +615,6 @@ private fun PlayerSheet(
     )
     val currentSwipeDownAnywhere by androidx.compose.runtime.rememberUpdatedState(swipeDownAnywhere)
 
-    val isSheetInTransition by remember(state) {
-        derivedStateOf { !state.isExpanded && !state.isCollapsed && !state.isDismissed }
-    }
 
     var songInfoSourceRect by remember {
         mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
@@ -1279,7 +1277,7 @@ private fun PlayerSheet(
 
                     contentBottomInset = lyricsBottomInset,
                     onImmersiveChange = { lyricsImmersive = it },
-                    isSheetDragging = isSheetInTransition,
+                    isSheetDraggingProvider = remember(state) { { !state.isExpanded && !state.isCollapsed && !state.isDismissed } },
                     isMorphing = lyricsMorphing,
                     enterProgressProvider = { transition.cardMorphProgress(PlayerPage.LYRICS) },
                     morph = morph,
@@ -1395,6 +1393,7 @@ private fun PlayerSheet(
                     // the page grows out of the button that was tapped, not out of a card that isn't there
                     onPageFrom = { morph.cardRect = it },
                     pages = transition,
+                    onSongInfo = if (overlayLayout) ({ showSongDetails = true }) else null,
                     modifier = volumeBarModifier,
                 )
             }
@@ -1402,7 +1401,7 @@ private fun PlayerSheet(
 
             // the transport row sits centred betwen the seek bar and the card, measured against where the bar is drawn and reading the nav bar only when there's no card, or it recomposed the whole player through the bar's hide animation
             val belowControls = when {
-                showVolumeBar -> flagshipBarFootprint()
+                showVolumeBar -> flagshipBarFootprint(info = overlayLayout)
                 showPlayerBottomCard -> PlayerDeckHeight
                 else -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
             }
@@ -1454,6 +1453,12 @@ private fun PlayerSheet(
                     }
             ) {
                 Column(modifier = Modifier.offset(y = -controlsDrawShift)) {
+                    if (overlayLayout && state.isExpanded && !studioEngaged && transition.page == PlayerPage.NONE && !lyricsMounted && screenHeight >= 600.dp) {
+                        MochiLyricsOverlay(
+                            onOpen = { transition.open(PlayerPage.LYRICS) },
+                            modifier = Modifier.height(96.dp).padding(horizontal = 10.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(20.dp))
 
                     Box(
