@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mochi_player_about">Acerca de esta canción</string>
+    <string name="mochi_mode_normal">Modo de reproducción: normal</string>
+    <string name="mochi_mode_all">Modo de reproducción: repetir lista</string>
+    <string name="mochi_mode_one">Modo de reproducción: repetir canción</string>
+    <string name="mochi_mode_shuffle">Modo de reproducción: aleatorio</string>
+</resources>
