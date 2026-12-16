@@ -211,9 +211,15 @@ fun FlagshipTransportRow(
                     } else {
                         RepeatButton(
                             repeatMode = transportState.repeatMode,
+                            shuffled = transportState.shuffleModeEnabled,
                             iconSize = DpSize(unit * RepeatIconWidth, unit * RepeatIconHeight),
-                            onClick = playerConnection::toggleRepeat,
-                            description = stringResource(R.string.flagship_repeat),
+                            onClick = playerConnection::cyclePlaybackMode,
+                            description = stringResource(when {
+                                transportState.shuffleModeEnabled -> R.string.mochi_mode_shuffle
+                                transportState.repeatMode == Player.REPEAT_MODE_ONE -> R.string.mochi_mode_one
+                                transportState.repeatMode == Player.REPEAT_MODE_ALL -> R.string.mochi_mode_all
+                                else -> R.string.mochi_mode_normal
+                            }),
                             touch = fiveOuterTouch,
                         )
                     }
@@ -500,6 +506,7 @@ private fun QueueButton(
 @Composable
 private fun RepeatButton(
     repeatMode: Int,
+    shuffled: Boolean = false,
     iconSize: DpSize,
     onClick: () -> Unit,
     description: String,
@@ -509,14 +516,14 @@ private fun RepeatButton(
     val spin = remember { Animatable(0f) }
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
-    val active = repeatMode != Player.REPEAT_MODE_OFF
+    val active = shuffled || repeatMode != Player.REPEAT_MODE_OFF
     val lit by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "flagshipRepeatLit",
     )
     val oneState = animateFloatAsState(
-        targetValue = if (repeatMode == Player.REPEAT_MODE_ONE) 1f else 0f,
+        targetValue = if (!shuffled && repeatMode == Player.REPEAT_MODE_ONE) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
         label = "flagshipRepeatOne",
     )
@@ -543,7 +550,10 @@ private fun RepeatButton(
             },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            RepeatIcon(iconSize, spin = { spin.value * 28f })
+            if (shuffled) Image(
+                painter = painterResource(R.drawable.shuffle), contentDescription = null,
+                colorFilter = ColorFilter.tint(Color.White), modifier = Modifier.size(iconSize),
+            ) else RepeatIcon(iconSize, spin = { spin.value * 28f })
             if (showOne) {
                 Box(
                     contentAlignment = Alignment.Center,
