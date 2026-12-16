@@ -1,0 +1,10 @@
+Mornye — Copyright 2026 zarzet
+Upstream source: https://github.com/mornyeapp/Mornye
+Revision a5ee06b1ab1a385b0fb62167c609be3309a2a5a4
+Mornye upstream license: LGPL-3.0-only.
+Mochi's Kotlin bounded edit-distance adaptation is distributed under GPL-3.0, preserving attribution.
+Reference: lib/services/library_search_typos.dart.
+Mornye-Extension registry inventory: https://github.com/mornyeapp/Mornye-Extension
+Revision f296e68a18428a94a97df5c65b43efe604abe92f.
+Only names, identifiers, version and category are included; no executable extensions, endpoints, keys or audio.
+No affiliation or endorsement by upstream maintainers is implied.
