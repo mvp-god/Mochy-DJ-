@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mochi_output_eq_title">Ecualizador por salida</string>
+    <string name="mochi_output_eq_summary">Recuerda el ecualizador del teléfono y de cada dispositivo Bluetooth. USB y cable conservan la curva compartida.</string>
+</resources>
