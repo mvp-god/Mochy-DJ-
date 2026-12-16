@@ -88,6 +88,12 @@ data class StoreLink(val service: AccountService, val url: String)
 object SongAboutLoader {
     private val cache = BoundedKnowledgeCache<String, SongAbout>(64, 15 * 60_000L)
 
+    // Compact player card reads the existing bounded cache only: no new automatic requests.
+    fun peek(song: MediaMetadata): SongAbout? {
+        val key = listOf(song.id, song.title, song.artists.joinToString("|") { it.name }, song.album?.title.orEmpty()).joinToString("\u0000")
+        return cache.get(key, SystemClock.elapsedRealtime())
+    }
+
     fun trimMemory() {
         cache.clear()
     }
