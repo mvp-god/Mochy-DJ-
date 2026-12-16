@@ -41,6 +41,7 @@ class PassRouterSink(
     private var lastChannels: IntArray? = null
     private var decidedAt = -1
     private var playing = false
+    private var requestedVolume = 1f
 
     override fun getFormatSupport(format: Format): Int {
         // a hi-res song is asked for as float while it could go exclusive: 24 bits fit a float whole
@@ -87,11 +88,13 @@ class PassRouterSink(
     private fun configureSink(target: AudioSink, format: Format) {
         if (target !== exclusive) {
             normal.configure(format, lastBufferSize, lastChannels)
+            normal.setVolume(requestedVolume)
             return
         }
         // an exclusive song skips the precision sink, so nothing resamples or dithers it
         inspector?.onProcessing(null, dithered = false)
         exclusive.configure(format, configuredSource)
+        exclusive.setVolume(requestedVolume)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
@@ -167,6 +170,7 @@ class PassRouterSink(
         } else {
             pendingConfigure = false
             normal.configure(format, lastBufferSize, lastChannels)
+            normal.setVolume(requestedVolume)
             if (playing) normal.play()
         }
     }
@@ -271,6 +275,7 @@ class PassRouterSink(
     override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) = normal.setOffloadDelayPadding(delayInFrames, paddingInFrames)
     override fun getFormatOffloadSupport(format: Format) = normal.getFormatOffloadSupport(format)
     override fun setVolume(volume: Float) {
+        requestedVolume = volume
         normal.setVolume(volume)
         exclusive.setVolume(volume)
     }
