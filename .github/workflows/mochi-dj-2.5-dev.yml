@@ -1,7 +1,5 @@
 name: Mochi DJ 2.5 development ARM64 validation
 on:
-  push:
-    branches: [mochi-dj-2.5]
   workflow_dispatch:
 permissions:
   contents: read

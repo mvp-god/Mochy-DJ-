@@ -15,9 +15,15 @@ import unicodedata
 root=pathlib.Path(sys.argv[1])
 m=json.loads((root/"manifest.json").read_text())
 p=root/"mochi-catalog.tsv.gz"
-pin="d9b2bd131f844195ba3910df0c068f0254e58b528c140bbd5155f02cbb7f497b"
+latam = sys.argv[2:] == ["--latam"]
+assert not sys.argv[2:] or latam, "Unknown catalog profile"
+pin = "1aa4e8821f9f98b774b65fc8a417d7cab287e97e53608f1851890a2dd81375a2" if latam else "d9b2bd131f844195ba3910df0c068f0254e58b528c140bbd5155f02cbb7f497b"
+expected_rows, expected_bytes = (777722, 28807404) if latam else (754985, 27984749)
 assert m["schema"]==2 and m["snapshot"]=="2026-12-03" and m["license"]=="CC0-1.0"
-assert m["rows"]==754985 and m["sha256"]==pin and m["bytes"]==p.stat().st_size==27984749
+assert m["rows"]==expected_rows and m["sha256"]==pin and m["bytes"]==p.stat().st_size==expected_bytes
+if latam:
+    assert m["profile"]=="latam" and m["regional_artist_count"]==119 and m["regional_target_count"]==122
+    assert len(m["regional_artist_rows"])==119
 with p.open("rb") as f:
     assert hashlib.file_digest(f,"sha256").hexdigest()==pin
 
@@ -54,7 +60,7 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("CREATE INDEX tracks_artist ON tracks(artist_key,title_key)")
         db.commit()
         count=db.execute("SELECT count(*) FROM tracks").fetchone()[0]
-        assert count>=740000
+        assert count >= (770000 if latam else 740000)
         assert db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
         assert dbpath.stat().st_size<1024**3
         query="SELECT DISTINCT title,artist FROM tracks WHERE title_key=? AND artist_key>=? AND artist_key<? LIMIT 41"
@@ -63,6 +69,11 @@ with tempfile.TemporaryDirectory() as tmp:
             rows=db.execute(query,params).fetchall()
             assert any(norm(a)==artist or norm(a).startswith(artist+" ") for _,a in rows), (title,artist)
             print("Reference metadata found:",title,artist,"candidate rows",len(rows))
+        if latam:
+            for artist in ("corazon serrano", "grupo 5", "agua marina", "armonia 10", "romeo santos"):
+                found = db.execute("SELECT count(*) FROM tracks WHERE artist_key=?", (artist,)).fetchone()[0]
+                assert found > 0, artist
+                print("Regional index coverage:", artist, found)
         plan=db.execute("EXPLAIN QUERY PLAN "+query,("mia","edd","edd\uffff")).fetchall()
         assert any("SEARCH" in str(row) and "INDEX" in str(row) for row in plan),plan
         artist_plan=db.execute("EXPLAIN QUERY PLAN SELECT DISTINCT title,artist FROM tracks WHERE artist_key=? AND title_key>? ORDER BY title_key LIMIT 24",("eddie santiago","mia")).fetchall()
