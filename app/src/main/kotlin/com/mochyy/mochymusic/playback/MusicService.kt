@@ -3889,6 +3889,7 @@ class MusicService :
                 Player.EVENT_PLAY_WHEN_READY_CHANGED
             )
         ) {
+            updateHifiPlaylistPreload()
             scheduleCrossfade()
             val isBufferingOrReady =
                 player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY
@@ -3905,6 +3906,7 @@ class MusicService :
             currentMediaMetadata.value = player.currentMetadata
         }
         if (events.contains(EVENT_TIMELINE_CHANGED)) {
+            updateHifiPlaylistPreload()
             scheduleCrossfade()
         }
 
@@ -5864,7 +5866,42 @@ class MusicService :
     }
 
     // the next song always gets its first seconds fetched ahead so a skip starts at once, and "blend skips" adds the one before and more coming up
+    // No new provider or alternate access path. Use the existing player and source stack.
+    private fun externalSourceFirst(): Boolean {
+        val first = sourceModules.order.value.firstOrNull { sourceModules.isEnabled(it) }
+        return first != null && first != com.mochyy.mochymusic.modules.SourceModules.YouTubeId
+    }
+
+    private fun hifiExtraWorkAllowed(): Boolean =
+        com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.allowExtraWork(
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch,
+            com.mochyy.mochymusic.utils.OfflineMode.isOn,
+            com.mochyy.mochymusic.utils.DataSaver.isActive(this),
+            !::connectivityManager.isInitialized || connectivityManager.isActiveNetworkMetered
+        )
+
+    private var hifiPreloadPlayer: ExoPlayer? = null
+    private var hifiPreloadUs: Long = -1L
+    private fun updateHifiPlaylistPreload() {
+        val deck = player
+        val target = com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.playlistPreloadUs(
+            externalSourceFirst(), hifiExtraWorkAllowed(),
+            deck.playWhenReady && deck.playbackState == Player.STATE_READY &&
+                castConnectionHandler?.isCasting?.value != true &&
+                audioPass.status.value is AudioPass.Status.Off &&
+                audioOutputs.mixer.value?.bitPerfect != true,
+            crossmixMode != CrossmixMode.OFF || crossfadeEnabled || skipBlend || activePlaylistMixItEnabled,
+            deck.repeatMode == REPEAT_MODE_ONE
+        )
+        if (hifiPreloadPlayer === deck && hifiPreloadUs == target) return
+        deck.setPreloadConfiguration(if (target > 0L) ExoPlayer.PreloadConfiguration(target)
+            else ExoPlayer.PreloadConfiguration.DEFAULT)
+        hifiPreloadPlayer = deck
+        hifiPreloadUs = target
+    }
+
     private fun prefetchNeighbours() {
+        updateHifiPlaylistPreload()
         prefetchJob?.cancel()
         if (player.mediaItemCount == 0) return
         val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this)
@@ -6568,6 +6605,10 @@ class MusicService :
     /** what the Crossmix director needs from the service: players, the session, the queue */
     private inner class CrossmixHost : CrossmixDirector.Host {
         override val currentPlayer: ExoPlayer get() = player
+
+        override fun preparationLeadMs(hasCustomTransition: Boolean): Double =
+            com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.armLeadMs(
+                externalSourceFirst(), hifiExtraWorkAllowed(), hasCustomTransition)
 
         override fun processorFor(player: Player): CrossmixTransitionAudioProcessor? = playerCrossmixProcessors[player]
 
