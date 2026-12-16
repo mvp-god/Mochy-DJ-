@@ -15,6 +15,7 @@ import org.json.JSONObject
  * No playback IDs, accounts, history timestamps or audio are transmitted. */
 internal class AdaptiveGenreCache(private val context: Context) {
     private val prefs = context.getSharedPreferences("mochi_recording_genres_v1", Context.MODE_PRIVATE)
+    private val memory = UniversalRecordingMemory.get(context)
     private val worker = Mutex()
     private var lastRequest = -2000L
     private var lastAttempt = -60000L
@@ -25,7 +26,7 @@ internal class AdaptiveGenreCache(private val context: Context) {
             meta.duration.toString(), MusicIdentity.key(meta.album?.title.orEmpty())).joinToString("\u0000")
         return "r:" + MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
-    private fun read(k: String): JSONObject? = try { prefs.getString(k,null)?.let { JSONObject(it) } } catch (_: Exception) { null }
+    private fun read(k: String): JSONObject? = memory.read(k) ?: try { prefs.getString(k,null)?.let { JSONObject(it) } } catch (_: Exception) { null }
     fun genres(meta: MediaMetadata?): Set<RadioGenrePolicy.Family> {
         if (meta == null || !LocalMetadataCatalog.learningEnabled(context)) return emptySet()
         val item = read(key(meta)) ?: return emptySet()
@@ -33,14 +34,11 @@ internal class AdaptiveGenreCache(private val context: Context) {
         val values = item.optJSONArray("genres") ?: return emptySet()
         return RadioGenrePolicy.families((0 until values.length()).map { values.optString(it) })
     }
-    private fun save(k: String, id: String?, genres: List<String>, days: Int) {
+    private fun save(k: String, meta: MediaMetadata, id: String?, genres: List<String>, days: Int) {
         val entry = JSONObject().put("until",System.currentTimeMillis()+days*86400000L)
             .put("mbid",id.orEmpty()).put("genres",org.json.JSONArray(genres))
-        val old = prefs.all.filterKeys { it.startsWith("r:") && it != k }
-        val editor = prefs.edit()
-        if (old.size >= 2048) old.keys.sortedBy { read(it)?.optLong("until") ?: 0L }
-            .take(old.size-2047).forEach { editor.remove(it) }
-        editor.putString(k,entry.toString()).apply()
+        if (memory.save(k,entry,meta.title,meta.artists.map { it.name }))
+            prefs.edit().remove(k).apply()
     }
     private suspend fun request(path: String, allowed: () -> Boolean): JSONObject? {
         val wait = 1100L - (SystemClock.elapsedRealtime() - lastRequest)
@@ -52,7 +50,7 @@ internal class AdaptiveGenreCache(private val context: Context) {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4000
             connection.readTimeout = 4000
-            connection.setRequestProperty("User-Agent","MochiDJ/2.6.7 (https://github.com/mvp-god/Mochy-DJ-)")
+            connection.setRequestProperty("User-Agent","MochiDJ/2.7.1 (https://github.com/mvp-god/Mochy-DJ-)")
             connection.setRequestProperty("Accept","application/json")
             if (connection.responseCode != 200) return null
             return connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -88,7 +86,13 @@ internal class AdaptiveGenreCache(private val context: Context) {
         try {
             val k = key(meta)
             val now = System.currentTimeMillis()
-            if ((read(k)?.optLong("until") ?: 0L) > now) return
+            val existing = read(k)
+            if (existing != null && existing.optLong("until") > now) {
+                // Lazy migration preserves the old cache without an expensive first-run import.
+                if (prefs.contains(k) && memory.save(k,existing,meta.title,meta.artists.map { it.name }))
+                    prefs.edit().remove(k).apply()
+                return
+            }
             val day = now / 86400000L
             val count = if (prefs.getLong("_day",-1)==day) prefs.getInt("_count",0) else 0
             if (count >= 24 || SystemClock.elapsedRealtime()-lastAttempt < 60000L) return
@@ -103,15 +107,15 @@ internal class AdaptiveGenreCache(private val context: Context) {
                     .filter { matches(meta,it) }.map { it.optString("id") }.filter { it.matches(uuid) }.distinct()
                 ids.singleOrNull()
             }
-            if (id == null) { if (allowed()) save(k,null,emptyList(),2); return }
+            if (id == null) { if (allowed()) save(k,meta,null,emptyList(),2); return }
             val detail = request("recording/"+id+"?fmt=json&inc=genres+artist-credits",allowed) ?: return
             if (!allowed() || !LocalMetadataCatalog.learningEnabled(context)) return
-            if (!matches(meta,detail)) { save(k,null,emptyList(),2); return }
+            if (!matches(meta,detail)) { save(k,meta,null,emptyList(),2); return }
             val raw = detail.optJSONArray("genres")
             val values = if (raw == null) emptyList() else (0 until raw.length()).mapNotNull { i ->
                 raw.optJSONObject(i)?.takeIf { it.optInt("count",0)>0 }?.optString("name")?.takeIf { it.isNotBlank() && it.length<=100 }
             }.distinct().take(16)
-            save(k,id,values,if (values.isEmpty()) 7 else 90)
+            save(k,meta,id,values,if (values.isEmpty()) 7 else 90)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { /* optional enrichment must never interrupt playback */ }
         finally { worker.unlock() }
