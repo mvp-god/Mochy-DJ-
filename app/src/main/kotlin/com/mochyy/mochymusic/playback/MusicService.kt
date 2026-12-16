@@ -5883,6 +5883,7 @@ class MusicService :
     private var hifiPreloadPlayer: ExoPlayer? = null
     private var hifiPreloadUs: Long = -1L
     private fun updateHifiPlaylistPreload() {
+        if (!playerInitialized.value) return
         val deck = player
         val target = com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.playlistPreloadUs(
             externalSourceFirst(), hifiExtraWorkAllowed(),
