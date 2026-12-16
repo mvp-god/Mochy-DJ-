@@ -58,6 +58,8 @@ class AudioLabViewModel @Inject constructor(
 ) : ViewModel() {
 
     val eq = store.eq
+    val outputEqEnabled = store.outputEqEnabled
+    fun setOutputEqEnabled(enabled: Boolean) = store.setOutputEqEnabled(enabled)
     val presets = store.presets
     val fxPresets = store.fxPresets
     val fxPresetId = store.fxPresetId
@@ -102,6 +104,7 @@ class AudioLabViewModel @Inject constructor(
         val user = presets.value.firstOrNull { it.id == id }
         store.updateEq { s ->
             when {
+                builtIn != null && id.startsWith("mochi_") -> s.copy(nodes = builtIn.nodes, presetId = id, preamp = minOf(s.preamp, -2.0), autoPreamp = true)
                 builtIn != null -> s.copy(nodes = builtIn.nodes, presetId = id)
                 user != null -> s.copy(nodes = user.nodes, preamp = user.preamp, presetId = id)
                 else -> s
