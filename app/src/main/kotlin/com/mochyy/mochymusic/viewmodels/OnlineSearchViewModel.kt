@@ -383,7 +383,8 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) { serviceBusyTrackKey = key }
             try {
-                val matcher = if (CatalogBackend.isAvailable.value) TrackMatcher(ImportMatches.get(context), importSource) else null
+                val matcher = if (serviceId != ServiceIds.NAVIDROME && CatalogBackend.isAvailable.value)
+                    TrackMatcher(ImportMatches.get(context), importSource) else null
                 val songItem = try {
                     ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher)
                 } finally {
