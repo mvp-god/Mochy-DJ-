@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mochi_output_eq_title">EQ per output</string>
+    <string name="mochi_output_eq_summary">Remember the equalizer separately for the phone and Bluetooth devices. USB and wired outputs retain the shared curve.</string>
+</resources>
