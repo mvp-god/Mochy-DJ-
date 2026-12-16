@@ -164,6 +164,7 @@ constructor(
         val hints = history.mapNotNull { song ->
             SearchQuality.canonicalHint(query, song.title, song.artists.map { it.name })
                 ?: SearchQuality.recoveryQuery(query, song.title, song.artists.map { it.name })
+                ?: MornyeSearchPolicy.repair(query, song.title, song.artists.map { it.name })
         }.distinct()
         hints.singleOrNull()
             ?: com.mochyy.mochymusic.catalog.UniversalRecordingMemory.get(context).hint(query)
@@ -195,9 +196,11 @@ constructor(
             } ?: continue
             for (track in result.tracks.take(8)) {
                 val artists = listOf(track.artist)
-                if (!SearchQuality.exactPair(query, track.title, artists) ||
-                    SearchQuality.alternate(track.title, query)) continue
-                SearchQuality.recoveryQuery(query, track.title, artists)?.let(hints::add)
+                if (SearchQuality.alternate(track.title, query)) continue
+                val repaired = MornyeSearchPolicy.repair(query, track.title, artists)
+                if (SearchQuality.exactPair(query, track.title, artists) || repaired != null) {
+                    (SearchQuality.recoveryQuery(query, track.title, artists) ?: repaired)?.let(hints::add)
+                }
             }
         }
         hints.distinct().singleOrNull()
@@ -209,10 +212,13 @@ constructor(
             try { localHint()?.let { it to false } ?: localLyricHint()?.let { it to true } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         }
-        val canonical = local?.first ?: CatalogSearchQuality.recoveryQuery(query, candidates)
+        val typo = candidates.take(40).mapNotNull {
+            MornyeSearchPolicy.repair(query, it.title, it.artists.map { a -> a.name })
+        }.distinct().singleOrNull()
+        val canonical = local?.first ?: CatalogSearchQuality.recoveryQuery(query, candidates) ?: typo
             ?: withTimeoutOrNull(2600L) { integrationHint() }
             ?: SearchQuality.alternateNativeQuery(query)
-        val matchQuery = local?.takeIf { it.second }?.first ?: query
+        val matchQuery = local?.takeIf { it.second }?.first ?: typo?.takeIf { it == canonical } ?: query
         if (canonical == null || SearchQuality.words(canonical) == SearchQuality.words(query)) return emptyList()
         return withTimeoutOrNull(2200L) {
             CatalogBackend.search(canonical, SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty()
