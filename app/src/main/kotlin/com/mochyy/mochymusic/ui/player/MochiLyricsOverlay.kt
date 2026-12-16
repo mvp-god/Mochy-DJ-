@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.ui.player
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.mochyy.mochymusic.LocalDatabase
@@ -45,16 +47,16 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     val clock = remember(connection) { PlaybackClock(connection) { connection.lyricsOffsetMs.value.toLong() } }
     val index by remember(lines,connection) {
         combine(connection.progressState,connection.lyricsOffsetMs) { progress, offset ->
-            val position = progress.position + offset
-            val slot = tickerSlot(lines,position)
-            if (slot.kind == TickerSlot.LINE && position >= lines.first().time) slot.index else -1
+            MochiOverlayPolicy.activeIndex(lines,progress.position + offset)
         }.distinctUntilChanged()
     }.collectAsState(initial = -1)
     val entry = lines.getOrNull(index)?.takeIf { it.text.isNotBlank() } ?: return
     val (motionStyle) = rememberEnumPreference(LyricsMotionStyleKey,defaultValue = LyricsMotionStyle.MOTION)
     val (highBloom) = rememberPreference(LyricsHighBloomKey,defaultValue = true)
     val shown = rememberShownLyric(entry)
-    Box(modifier.fillMaxWidth().clipToBounds(),contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().clipToBounds().background(
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Transparent))
+    ),contentAlignment = Alignment.Center) {
         key(metadata?.id,index) {
             LyricsGlowLine(
                 entry = shown.entry,
