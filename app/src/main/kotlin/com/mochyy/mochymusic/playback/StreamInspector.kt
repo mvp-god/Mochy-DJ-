@@ -64,7 +64,7 @@ class StreamInspector : AnalyticsListener {
     private val songs = LinkedHashMap<String, StreamDetails>()
     private var playingId: String? = null
     // the song the decoder is working on, which the sink's half gets filed under
-    private var readingId: String? = null
+    @Volatile private var readingId: String? = null
     private val window = Timeline.Window()
     private val main = Handler(Looper.getMainLooper())
 
@@ -130,8 +130,9 @@ class StreamInspector : AnalyticsListener {
         val encoding = format.pcmEncoding.takeIf { it != Format.NO_VALUE }
         val rate = format.sampleRate.takeIf { it > 0 }
         val channels = format.channelCount.takeIf { it > 0 }
+        val id = readingId
         main.post {
-            edit(readingId) { it.copy(decodedEncoding = encoding, decodedSampleRate = rate, decodedChannels = channels) }
+            edit(id) { it.copy(decodedEncoding = encoding, decodedSampleRate = rate, decodedChannels = channels) }
         }
     }
 
@@ -141,8 +142,9 @@ class StreamInspector : AnalyticsListener {
         val to = resampler?.outRate
         val taps = resampler?.taps
         val passband = resampler?.passbandHz
+        val id = readingId
         main.post {
-            edit(readingId) {
+            edit(id) {
                 it.copy(resampledFrom = from, resampledTo = to, resamplerTaps = taps, resamplerPassbandHz = passband, dithered = dithered)
             }
         }
