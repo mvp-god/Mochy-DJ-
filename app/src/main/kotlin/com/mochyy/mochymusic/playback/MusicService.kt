@@ -5028,6 +5028,8 @@ class MusicService :
 
     // a song that failed from one provider starts again from the next one where it left off, youtube's own failures only come here after their recoveries are spent
     private fun forceFallBack(mediaId: String, includeYouTube: Boolean = false, announce: Boolean = true): Boolean {
+        // A personal-library ID belongs to that server, not a catalog video ID.
+        if (mediaId.startsWith("svc:navidrome:")) return false
         val failed = resolvedSourceIds[mediaId] ?: return false
         if (failed == com.mochyy.mochymusic.modules.SourceModules.YouTubeId &&
             (!includeYouTube || !dataStore.get(ForcePlaybackKey, false))
@@ -6338,6 +6340,18 @@ class MusicService :
         if (!mediaId.startsWith("LOCAL_") && !com.mochyy.mochymusic.modules.graph.AppRoutes.isLive(com.mochyy.mochymusic.modules.graph.Slot.Stream)) {
             if (isFullyDownloaded(mediaId) || isFullyCached(mediaId)) return null
             throw com.mochyy.mochymusic.playback.custom.NoProviderException("streaming is unplugged in App Manager")
+        }
+        // Explicitly selected tracks from the user's own Navidrome library
+        // keep their original service identity instead of going through YouTube.
+        if (mediaId.startsWith("svc:navidrome:")) {
+            val id = com.mochyy.mochymusic.module.ServiceIds.NAVIDROME
+            val module = sourceModules.module(id)
+            if (module != null && sourceModules.isUsableForStream(id)) {
+                val stream = withTimeoutOrNull(5000L) { resolveWith(module, mediaId) }
+                if (stream != null && stream.matched.id == mediaId.removePrefix("svc:navidrome:"))
+                    return moduleStream(mediaId, module, stream)
+            }
+            throw com.mochyy.mochymusic.playback.custom.NoProviderException("Selected library recording unavailable")
         }
         forcedRoutes[mediaId]?.let { forced ->
             if (forced.providerId == com.mochyy.mochymusic.modules.SourceModules.YouTubeId) {
