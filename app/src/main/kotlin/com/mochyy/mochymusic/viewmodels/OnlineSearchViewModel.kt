@@ -192,33 +192,31 @@ constructor(
             !LocalMetadataCatalog.learningEnabled(context) ||
             context.dataStore.get(com.mochyy.mochymusic.constants.PauseListenHistoryKey, false) ||
             SearchQuality.words(query).size !in 2..10 || query.length > 180) return@withContext null
-        val hints = mutableListOf<String>()
-        val matches = mutableListOf<Pair<String, IntegrationTrack>>()
-        val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) }.distinct().take(2)
-        for (id in providers) {
-            if (!runCatching { ServiceIntegrationBackend.isSignedIn(id) }.getOrDefault(false)) continue
-            val result = withTimeoutOrNull(1200L) {
-                ServiceIntegrationBackend.search(id, query, limit = 8)
-            } ?: continue
-            for (track in result.tracks.take(8)) {
-                val artists = listOf(track.artist)
-                if (SearchQuality.alternate(track.title, query)) continue
-                val repaired = MornyeSearchPolicy.repair(query, track.title, artists)
-                if (SearchQuality.exactPair(query, track.title, artists) || repaired != null) {
-                    (SearchQuality.recoveryQuery(query, track.title, artists) ?: repaired)?.let(hints::add)
-                    matches.add(id to track)
-                }
-            }
+        val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) && ServiceIntegrationBackend.isSignedIn(it) }
+        val matches = ProviderSearchPolicy.search(query, providers) { id, text ->
+            ServiceIntegrationBackend.search(id,text,limit = 20).tracks
+        }
+        val hints = matches.mapNotNull { (_,track) ->
+            val artists = ProviderSearchPolicy.artists(track.artist)
+            SearchQuality.recoveryQuery(query,track.title,artists)
+                ?: MornyeSearchPolicy.repair(query,track.title,artists)
         }
         withContext(Dispatchers.Main) {
-            if (activeServiceId == null && !context.dataStore.get(HideExplicitKey, false))
-                externalCatalogMatches = matches.distinctBy { (id, track) -> id to (track.id ?: track.title + "|" + track.artist) }.take(8)
+            if (activeServiceId == null && !context.dataStore.get(HideExplicitKey,false))
+                externalCatalogMatches = matches
         }
-        hints.distinct().singleOrNull()
+        return@withContext hints.distinct().singleOrNull()
+
     }
 
     private suspend fun recover(candidates: List<SongItem>, hideExplicit: Boolean, hideVideo: Boolean, hideShorts: Boolean): List<SongItem> {
-        if (candidates.any { CatalogSearchQuality.strong(query, it) }) return emptyList()
+        if (candidates.any { CatalogSearchQuality.strong(query, it) }) {
+            // A title-only hit could be a different artist's recording. Keep the native
+            // results and show independent configured catalog matches as well.
+            if (!hideExplicit && candidates.none { CatalogSearchQuality.exactPair(query,it) })
+                withTimeoutOrNull(2600L) { integrationHint() }
+            return emptyList()
+        }
         val local = withTimeoutOrNull(250L) {
             try { localHint()?.let { it to false } ?: localLyricHint()?.let { it to true } }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
@@ -321,7 +319,7 @@ constructor(
                     }
                     if (activeFilter == com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG &&
                         ordered.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
-                            .none { CatalogSearchQuality.strong(query, it) }) {
+                            .none { CatalogSearchQuality.exactPair(query, it) && CatalogSearchQuality.strong(query,it) }) {
                         val candidates = rows.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>() +
                             summaryPage?.summaries.orEmpty().flatMap { it.items }
                                 .filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
@@ -376,8 +374,23 @@ constructor(
         }
     }
 
+    fun canPlayExternalTrack(serviceId: String, track: IntegrationTrack): Boolean =
+        ProviderSearchPolicy.directPersonalLibrary(serviceId,track.id,
+            serviceId in AppRoutes.searchSources(),ServiceIntegrationBackend.isSignedIn(serviceId))
+
+    fun openExternalTrack(serviceId: String, track: IntegrationTrack, playerConnection: PlayerConnection) {
+        if (canPlayExternalTrack(serviceId,track)) playServiceTrackFrom(serviceId,track,playerConnection)
+        else if (serviceId in AppRoutes.searchSources()) selectSource(serviceId)
+    }
+
     fun playServiceTrack(track: IntegrationTrack, playerConnection: PlayerConnection) {
         val serviceId = activeServiceId ?: return
+        playServiceTrackFrom(serviceId,track,playerConnection)
+    }
+
+    private fun playServiceTrackFrom(serviceId: String, track: IntegrationTrack, playerConnection: PlayerConnection) {
+        if (serviceId !in AppRoutes.searchSources() || !ServiceIntegrationBackend.isSignedIn(serviceId)) return
+        if (serviceId == ServiceIds.NAVIDROME && track.id.isNullOrBlank()) return
         val importSource = importSourceOf(serviceId)
         val key = trackKey(track)
         viewModelScope.launch(Dispatchers.IO) {
