@@ -13,6 +13,11 @@ internal object FmSpeechWindow {
         return available >= required.toDouble()
     }
 
+    fun needsReconcile(pending: Boolean, fm: Float, playing: Boolean, transportFade: Boolean,
+                       plainCrossfade: Boolean, actual: Float, expected: Float): Boolean =
+        pending || fm < 1f || (playing && !transportFade && !plainCrossfade &&
+            kotlin.math.abs(actual - expected) > 0.0001f)
+
     fun mayApplyVolume(transportFade: Boolean, plainCrossfade: Boolean, crossmix: Boolean, fm: Float): Boolean =
         !transportFade && !plainCrossfade && (!crossmix || fm == 1f)
 }
