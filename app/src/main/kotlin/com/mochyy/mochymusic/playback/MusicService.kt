@@ -4197,7 +4197,7 @@ class MusicService :
 
         lastPlaybackError = error
         // every provider was already asked so retrying would ask them all again, go on with the reason unless offline
-        if (isNetworkConnected.value &&
+        if (connectivityObserver.isCurrentlyConnected() &&
             generateSequence<Throwable>(error) { it.cause }.any { it is com.mochyy.mochymusic.playback.custom.NoProviderException }
         ) {
             failStream()
@@ -4262,8 +4262,14 @@ class MusicService :
 
             // a song on the phone gets the usual retry below, the internet coming back would never fix it
             isNetworkRelatedError(error) || (!isNetworkConnected.value && !onPhone) -> {
-                Timber.tag(TAG).d("Network-related error detected, waiting for connection")
-                waitOnNetworkError()
+                // A provider timeout while the phone is still online is not a loss
+                // of connectivity. Bound recovery rather than waiting indefinitely.
+                if (connectivityObserver.isCurrentlyConnected() && !onPhone) {
+                    failStream()
+                } else {
+                    Timber.tag(TAG).d("Network-related error detected, waiting for connection")
+                    waitOnNetworkError()
+                }
                 return
             }
         }
