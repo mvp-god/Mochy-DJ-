@@ -467,6 +467,7 @@ class MusicService :
     private lateinit var ipVersion: IpVersion
 
     private var currentQueue: Queue = EmptyQueue
+    private val smartRadioMemory by lazy { com.mochyy.mochymusic.playback.queues.SmartRadioMemory(this) }
     var queueTitle: String? = null
 
     // Bumped whenever the queue is replaced, so in-flight loads for an old queue don't append to the new one.
@@ -2580,10 +2581,60 @@ class MusicService :
             .filterExplicit(dataStore.get(HideExplicitKey, false))
     }
 
+    private suspend fun rankSmartRadio(queue: YouTubeQueue, rows: List<MediaItem>): List<MediaItem> {
+        val seed = queue.smartRadioAnchor ?: return rows
+        val provider = queue.smartRadioProvider ?: return rows
+        if (CatalogBackend.activeModuleId != provider) return emptyList()
+        val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this)
+        queue.collectPopularity(budget.extraPrefetch)
+        val historyAllowed = !dataStore.get(PauseListenHistoryKey, false)
+        if (!historyAllowed) smartRadioMemory.clear()
+        val exposed = if (historyAllowed) smartRadioMemory.previous(provider, seed) else emptySet()
+        val facts = withTimeoutOrNull(350L) {
+            withContext(Dispatchers.IO) {
+                val songs = database.getSongsByIds((listOf(seed) + rows.map { it.mediaId }).distinct().take(200))
+                val recent = if (historyAllowed && budget.extraPrefetch)
+                    database.recentEvents(80).first().map { it.song.id }.toSet() else emptySet()
+                songs.associateBy { it.id } to recent
+            }
+        }
+        val known = facts?.first.orEmpty()
+        val recent = facts?.second.orEmpty()
+        val year = known[seed]?.song?.year
+        val result = com.mochyy.mochymusic.playback.queues.SmartRadioPolicy.rank(
+            rows.filterNot { NotRecommended.blocks(it) }, seed, queue.popularIds, exposed, recent, year
+        ) { row ->
+            val song = known[row.mediaId]?.song
+            com.mochyy.mochymusic.playback.queues.SmartRadioPolicy.Candidate(row.mediaId, song?.year,
+                historyAllowed && (song?.liked == true || (song?.totalPlayTime ?: 0L) > 0))
+        }
+        Timber.tag(TAG).d("SmartRadio: native=%d ranked=%d popularityOverlap=%d", rows.size, result.size,
+            result.count { it.mediaId in queue.popularIds })
+        return result
+    }
+
+    private fun rememberSmartRadio(queue: Queue, rows: List<MediaItem>) {
+        val radio = queue as? YouTubeQueue ?: return
+        val seed = radio.smartRadioAnchor ?: return
+        val provider = radio.smartRadioProvider ?: return
+        if (dataStore.get(PauseListenHistoryKey, false)) { smartRadioMemory.clear(); return }
+        smartRadioMemory.remember(provider, seed, rows.filter { it.mediaId != seed && !it.isManualQueued }.map { it.mediaId })
+    }
+
     // Protect the selected seed and history; process only automatic radio recommendations.
     private suspend fun readQueue(queue: Queue): Queue.Status =
         withContext(Dispatchers.IO) {
             val original = queue.getInitialStatus()
+            if (queue is YouTubeQueue && queue.smartRadioAnchor != null) {
+                val seed = queue.smartRadioAnchor
+                val index = original.items.indexOfFirst { it.mediaId == seed }
+                val anchor = original.items.getOrNull(index) ?: queue.preloadItem?.toMediaItem()
+                val raw = original.items.filter { it.mediaId != seed }
+                val prepared = prepareStudioRecommendations(raw)
+                    .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
+                val ranked = rankSmartRadio(queue, prepared)
+                return@withContext original.copy(items = listOfNotNull(anchor) + ranked, mediaItemIndex = 0)
+            }
             if (queue is YouTubeQueue && queue.isRecommendationMix &&
                 studioMode() != com.mochyy.mochymusic.playback.queues.StudioEditionMode.NATIVE &&
                 original.items.isNotEmpty()) {
@@ -2612,6 +2663,11 @@ class MusicService :
     ) {
         currentQueue = queue
         radioByChoice = false
+        queueMoodRequest++
+        queueMoodJob?.cancel()
+        queueMoodChips.value = emptyList()
+        queueMoodLoading.value = false
+        localQueueMood.value = null
         val listQueue = queue as? ListQueue
         if (listQueue?.playlistId != null) {
             // Keep offload off while loading a playlist that may have Mix It enabled so PCM reaches the transition renderer
@@ -2669,6 +2725,7 @@ class MusicService :
         }
         if (initialStatus.items.isEmpty()) return
 
+        rememberSmartRadio(queue, initialStatus.items)
         originalQueueSize = initialStatus.items.size + manual.size
         if (preloadId != null) {
             val items = initialStatus.items
@@ -2746,8 +2803,11 @@ class MusicService :
     // try the runway again later when it came back empty on a dry queue, waiting twice as long each time
     private fun scheduleRunwayRetry(generation: Int) {
         if (runwayRetries >= MAX_RUNWAY_RETRIES || com.mochyy.mochymusic.utils.OfflineMode.isOn) return
+        val smart = (currentQueue as? YouTubeQueue)?.takeIf { it.smartRadioAnchor != null }
         val selectedMood = (currentQueue as? YouTubeQueue)?.takeIf { it.nativeMoodProvider != null }
-        val canGrow = if (selectedMood != null) {
+        val canGrow = if (smart != null) {
+            smart.smartRadioProvider == CatalogBackend.activeModuleId && (smart.hasNextPage() || smart.canRefreshAnchor())
+        } else if (selectedMood != null) {
             selectedMood.hasNextPage() && CatalogBackend.activeModuleId == selectedMood.nativeMoodProvider
         } else currentQueue.hasOwnNextPage() ||
             (keepsFindingMore() && player.repeatMode == REPEAT_MODE_OFF)
@@ -2810,6 +2870,7 @@ class MusicService :
 
     // lien up autoplay early so the queue page can show what's next, but only once the queue itself is finite
     private fun wantsAutoplayPreview(): Boolean {
+        if ((currentQueue as? YouTubeQueue)?.smartRadioAnchor != null) return false
         if (!isInfiniteQueueEnabled() || player.repeatMode != REPEAT_MODE_OFF) return false
         if (android.os.SystemClock.elapsedRealtime() < autoplayPreviewRetryAt) return false
         if (currentQueue.hasOwnNextPage()) return false
@@ -2955,9 +3016,8 @@ class MusicService :
         if (initialQueueLoading || runwayJob?.isActive == true) return
         if (player.mediaItemCount == 0) return
         if (dataStore.get(DisableLoadMoreWhenRepeatAllKey, false) && player.repeatMode == REPEAT_MODE_ALL) return
-        val targetRunway = com.mochyy.mochymusic.playback.queues.NativeMoodContext.runwaySize(
-            (currentQueue as? YouTubeQueue)?.nativeMoodTitle, QUEUE_RUNWAY_SIZE,
-            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch)
+        val smart = (currentQueue as? YouTubeQueue)?.takeIf { it.smartRadioAnchor != null }
+        val targetRunway = if (smart != null && com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch) 10 else QUEUE_RUNWAY_SIZE
         val lowOnSongs = upcomingItemCount(targetRunway + 1) <= targetRunway
         val previewOnly = !lowOnSongs && wantsAutoplayPreview()
         if (!lowOnSongs && !previewOnly) return
@@ -2975,7 +3035,7 @@ class MusicService :
                 }
                 if (generation != queueGeneration || player.mediaItemCount == 0) return@launch
 
-                val nativePage = (currentQueue as? YouTubeQueue)?.nativeMoodProvider != null
+                val nativePage = (currentQueue as? YouTubeQueue)?.let { it.nativeMoodProvider != null || it.smartRadioAnchor != null } == true
                 val newItems = if (nativePage) {
                     val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
                     com.mochyy.mochymusic.playback.queues.NativeMoodContext.freshPage(candidates.filterNot { NotRecommended.blocks(it) }, queued) { it.mediaId }
@@ -2993,6 +3053,7 @@ class MusicService :
                 // autoplay goes on the end and the queue's own pages go in front so the user's picks play first
                 val insertAt = if (fromInfinite) player.mediaItemCount else upcomingAutoplayStart()
                 player.addMediaItems(insertAt, newItems)
+                rememberSmartRadio(currentQueue, newItems)
                 runwayRetries = 0
                 if (player.shuffleModeEnabled) {
                     // A new page of the queue is shuffled in itself; Autoplay keeps the radio's order.
@@ -3007,9 +3068,9 @@ class MusicService :
                     }
                 }
                 // That may have been the queue's last page, which is when Autoplay lines up.
-                if (targetRunway > QUEUE_RUNWAY_SIZE && currentQueue.hasOwnNextPage() &&
-                    upcomingItemCount(targetRunway + 1) <= targetRunway) return@repeat
-                if (!fromInfinite) scope.launch(SilentHandler) { ensureQueueRunway() }
+                if (smart != null && upcomingItemCount(targetRunway + 1) <= targetRunway &&
+                    (smart.hasNextPage() || smart.canRefreshAnchor())) return@repeat
+                if (!fromInfinite && smart == null) scope.launch(SilentHandler) { ensureQueueRunway() }
                 return@launch
             }
             if (previewOnly) {
@@ -3028,6 +3089,25 @@ class MusicService :
         val hideVideos = dataStore.get(HideVideoSongsKey, false)
 
         val queue = currentQueue
+        // An anchored radio owns its continuation. Never seed from a tail track
+        // or ask another service/library to pad the results.
+        if (queue is YouTubeQueue && queue.smartRadioAnchor != null) {
+            if (queue.smartRadioProvider == null || CatalogBackend.activeModuleId != queue.smartRadioProvider) return null
+            if (!queue.hasNextPage() && !queue.canRefreshAnchor()) return null
+            val raw = try {
+                withTimeoutOrNull(8000L) {
+                    withContext(Dispatchers.IO) {
+                        if (queue.hasNextPage()) queue.nextPage() else queue.refreshAnchor()
+                    }
+                } ?: return null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Timber.tag(TAG).w(e, "Anchored radio page unavailable"); return null }
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+            val fresh = com.mochyy.mochymusic.playback.queues.SmartRadioPolicy.fresh(raw, queued) { it.mediaId }
+            val prepared = prepareStudioRecommendations(fresh.filterExplicit(hideExplicit)).filterVideoSongs(hideVideos)
+            val ranked = rankSmartRadio(queue, prepared.filter { it.mediaId !in queued })
+            return if (ranked.isNotEmpty() || queue.hasNextPage() || queue.canRefreshAnchor()) ranked to false else null
+        }
         // A selected native chip owns its pagination. Never silently switch it to
         // library history, another provider, or a new seed at the queue's tail.
         if (queue is YouTubeQueue && queue.nativeMoodProvider != null) {
@@ -3194,47 +3274,12 @@ class MusicService :
             showBanner(getString(R.string.radio_failed))
             return
         }
-        val currentArtistId = withContext(Dispatchers.Main) {
-            player.currentMetadata?.artists?.firstNotNullOfOrNull { it.id }
-        }
-        // the song's own station, the same one youtube music's "start radio" plays, not whatever "up next" happened to be
         val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMediaId, playlistId = "RDAMVM$currentMediaId"))
-        val hideExplicit = dataStore.get(HideExplicitKey, false)
-        val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
-        var moreFrom: Queue = radioQueue
-        fun List<MediaItem>.cleanRadio(): List<MediaItem> {
-            val noSelf = filter { it.mediaId != currentMediaId && !NotRecommended.blocks(it) }.withoutAi()
-            val noExplicit = noSelf.filterExplicit(hideExplicit)
-            val noVideo = noExplicit.filterVideoSongs(hideVideoSongs)
-            return (if (studioMode() == com.mochyy.mochymusic.playback.queues.StudioEditionMode.NATIVE)
-                noVideo.ifEmpty { noExplicit } else noExplicit).distinctBy { it.mediaId }
-        }
-
-        var radioItems = runCatching {
-            withContext(Dispatchers.IO) { radioQueue.getInitialStatus().items }
-        }.onFailure {
-            Timber.tag(TAG).w(it, "The radio for $currentMediaId didn't load, trying its related songs")
-        }.getOrDefault(emptyList()).cleanRadio()
-
-        // the radio can succeed with just the seed song, so fall through to related songs and then artist songs
-        if (radioItems.isEmpty()) {
-            moreFrom = EmptyQueue
-            radioItems = relatedSongs(currentMediaId, hideExplicit, hideVideoSongs).cleanRadio()
-        }
-        if (radioItems.isEmpty() && currentArtistId != null) {
-            moreFrom = EmptyQueue
-            radioItems = runCatching {
-                withContext(Dispatchers.IO) {
-                    CatalogBackend.artist(currentArtistId).getOrNull()?.sections.orEmpty()
-                        .flatMap { it.items }
-                        .filterIsInstance<SongItem>()
-                        .map { it.toMediaItem() }
-                }
-            }.getOrDefault(emptyList()).cleanRadio()
-        }
-
-        radioItems = prepareStudioRecommendations(radioItems).filterVideoSongs(hideVideoSongs)
-            .filter { it.mediaId != currentMediaId }
+        val radioItems = try {
+            val status = readQueue(radioQueue)
+            status.items.filter { it.mediaId != currentMediaId && !NotRecommended.blocks(it) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Timber.tag(TAG).w(e, "Anchored radio failed"); emptyList() }
         if (generation != queueGeneration) return
         // the song moved on while the station loaded, so this isn't its radio any more
         if (player.currentMediaItem?.mediaId != currentMediaId) return
@@ -3250,193 +3295,18 @@ class MusicService :
             val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
             applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
         }
-        currentQueue = moreFrom
+        currentQueue = radioQueue
+        rememberSmartRadio(radioQueue, radioItems)
         radioByChoice = true
         queueTitle = getString(R.string.radio_queue_title, title)
         showBanner(getString(R.string.radio_started, title))
-        if (CatalogBackend.queueMoodsEnabled.value) {
-            // This request was explicitly seeded by currentMediaId, verified above.
-            // Reuse its category response instead of repeating the same radio request.
-            queueMoodRequest++
-            queueMoodJob?.cancel()
-            queueMoodLoading.value = false
-            queueMoodSeedId = currentMediaId
-            queueMoodRelatedEndpoint = radioQueue.lastRelatedEndpoint
-            queueMoodProvider = CatalogBackend.activeModuleId
-            queueMoodNativeRequested = radioQueue.lastQueueChips.isNotEmpty()
-            localQueueMood.value = null
-            queueMoodChips.value = radioQueue.lastQueueChips.filter { it.endpoint != null }
-                .distinctBy { it.title }.map { it.copy(isSelected = false) }
-        }
         if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
     }
 
-    /** Category requests are tied to both the playing seed and the active catalog. */
-    fun refreshQueueMoods() {
-        if (!playerInitialized.value) return
-        val currentId = player.currentMediaItem?.mediaId
-        val provider = CatalogBackend.activeModuleId
-        if (currentId == null || currentId.startsWith("LOCAL_") || provider == null ||
-            !CatalogBackend.queueMoodsEnabled.value) {
-            val changed = queueMoodSeedId != currentId || queueMoodProvider != provider
-            if (changed || queueMoodNativeRequested) {
-                queueMoodRequest++
-                queueMoodJob?.cancel()
-                queueMoodLoading.value = false
-            }
-            queueMoodChips.value = emptyList()
-            queueMoodRelatedEndpoint = null
-            if (changed) localQueueMood.value = null
-            queueMoodSeedId = currentId
-            queueMoodProvider = provider
-            queueMoodNativeRequested = false
-            return
-        }
-        if (queueMoodSeedId == currentId && queueMoodProvider == provider && queueMoodNativeRequested) return
-        queueMoodNativeRequested = true
-        queueMoodJob?.cancel()
-        val request = ++queueMoodRequest
-        queueMoodSeedId = currentId
-        queueMoodProvider = provider
-        queueMoodChips.value = emptyList()
-        queueMoodRelatedEndpoint = null
-        localQueueMood.value = null
-        queueMoodLoading.value = true
-        queueMoodJob = scope.launch(SilentHandler) {
-            try {
-                val page = withTimeoutOrNull(7000L) {
-                    withContext(Dispatchers.IO) {
-                        CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId"))
-                            .getOrNull()
-                    }
-                }
-                val chips = page?.chips.orEmpty()
-                if (request == queueMoodRequest && player.currentMediaItem?.mediaId == currentId &&
-                    CatalogBackend.activeModuleId == provider && CatalogBackend.queueMoodsEnabled.value) {
-                    queueMoodRelatedEndpoint = page?.relatedEndpoint
-                    val selectedTitle = (currentQueue as? YouTubeQueue)
-                        ?.takeIf { com.mochyy.mochymusic.playback.queues.NativeMoodContext.selectedForSeed(
-                            it.nativeMoodSeedId, currentId, it.nativeMoodProvider, provider) }?.nativeMoodTitle
-                    queueMoodChips.value = chips.filter { it.endpoint != null }.distinctBy { it.title }
-                        .map { it.copy(isSelected = selectedTitle != null && it.title == selectedTitle) }
-                }
-            } finally {
-                if (request == queueMoodRequest) queueMoodLoading.value = false
-            }
-        }
-    }
-
-    fun selectQueueMood(chip: com.mochyy.mochymusic.module.catalog.QueueChip) {
-        if (!CatalogBackend.queueMoodsEnabled.value || !playerInitialized.value) return
-        val currentId = player.currentMediaItem?.mediaId ?: return
-        val provider = CatalogBackend.activeModuleId ?: return
-        if (currentId.startsWith("LOCAL_") || queueMoodSeedId != currentId || queueMoodProvider != provider) return
-        val endpoint = queueMoodChips.value.firstOrNull { it.title == chip.title && it.endpoint == chip.endpoint }?.endpoint ?: return
-        val seedTitle = player.currentMetadata?.title.orEmpty()
-        queueMoodJob?.cancel()
-        val request = ++queueMoodRequest
-        resetQueueRunway()
-        val generation = queueGeneration
-        queueMoodLoading.value = true
-        initialQueueLoading = true
-        queueMoodJob = scope.launch(SilentHandler) {
-            try {
-                val result = withTimeoutOrNull(9000L) {
-                    withContext(Dispatchers.IO) { CatalogBackend.next(endpoint).getOrNull() }
-                }
-                if (result == null) { showBanner("Sin recomendaciones válidas; se conserva la cola."); return@launch }
-                // Native category order: only remove rejected items and resolve verified studio versions.
-                val ordered = prepareStudioRecommendations(result.items.map { it.toMediaItem() }.filter { it.mediaId != currentId })
-                if (request != queueMoodRequest || generation != queueGeneration ||
-                    player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
-                val selectedQueue = YouTubeQueue(result.endpoint, initialContinuation = result.continuation,
-                    nativeMoodProvider = provider, nativeMoodTitle = chip.title,
-                    nativeMoodSeedId = currentId)
-                var applied = applyMoodRows(ordered, currentId)
-                // A rejected first page is not the end of the selected native mood.
-                if (!applied) repeat(2) {
-                    if (!applied && selectedQueue.hasNextPage()) {
-                        val page = withTimeoutOrNull(5000L) { selectedQueue.nextPage() }.orEmpty()
-                        val prepared = prepareStudioRecommendations(page)
-                        if (request != queueMoodRequest || generation != queueGeneration ||
-                            player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
-                        applied = applyMoodRows(prepared,currentId)
-                    }
-                }
-                if (!applied) {
-                    showBanner("Sin recomendaciones válidas; se conserva la cola.")
-                    return@launch
-                }
-                currentQueue = selectedQueue
-                radioByChoice = true
-                queueTitle = chip.title + " · " + seedTitle
-                localQueueMood.value = null
-                // Keep the endpoints from the current seed's category discovery.
-                queueMoodChips.value = queueMoodChips.value.map { it.copy(isSelected = it.title == chip.title) }
-            } finally {
-                if (request == queueMoodRequest) {
-                    queueMoodLoading.value = false
-                    if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
-                }
-            }
-        }
-    }
-
-    /** Local filters only replace the next batch; later automatic radio uses the catalog normally. */
-    fun selectLocalQueueMood(mode: com.mochyy.mochymusic.playback.queues.LocalQueueMood) {
-        if (!playerInitialized.value || !CatalogBackend.isAvailable.value ||
-            com.mochyy.mochymusic.utils.OfflineMode.isOn) return
-        val currentId = player.currentMediaItem?.mediaId ?: return
-        val provider = CatalogBackend.activeModuleId ?: return
-        if (currentId.startsWith("LOCAL_")) return
-        queueMoodJob?.cancel()
-        val request = ++queueMoodRequest
-        resetQueueRunway()
-        val generation = queueGeneration
-        initialQueueLoading = true
-        queueMoodLoading.value = true
-        queueMoodJob = scope.launch(SilentHandler) {
-            try {
-                val rows = withTimeoutOrNull(9000L) {
-                    withContext(Dispatchers.IO) {
-                        val batch = CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId")).getOrNull()
-                        val candidates = if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.SIMILAR) {
-                            val endpoint = batch?.relatedEndpoint ?: CatalogBackend.next(WatchEndpoint(videoId = currentId)).getOrNull()?.relatedEndpoint
-                            endpoint?.let { CatalogBackend.related(it).getOrNull()?.songs }.orEmpty()
-                        } else batch?.items.orEmpty()
-                        val items = candidates.map { it.toMediaItem() }.distinctBy { it.mediaId }
-                        val familiar = if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.KNOWN ||
-                            mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.DISCOVER) {
-                            database.getSongsByIds(items.map { it.mediaId }).filter { it.song.liked || it.song.totalPlayTime > 0L }
-                                .map { it.song.id }.toSet()
-                        } else emptySet()
-                        items.filter { mode.accepts(it.mediaId in familiar) }
-                    }
-                }.orEmpty()
-                val studioRows = if (mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.KNOWN ||
-                    mode == com.mochyy.mochymusic.playback.queues.LocalQueueMood.DISCOVER) {
-                    // Do not turn a known recording into a new ID that changes the local category.
-                    if (studioMode() == com.mochyy.mochymusic.playback.queues.StudioEditionMode.STRICT)
-                        rows.filter { item -> item.metadata?.let {
-                            com.mochyy.mochymusic.playback.queues.StudioEditionPolicy.verifiedAudio(it.musicVideoType, it.title)
-                        } == true } else rows
-                } else prepareStudioRecommendations(rows.filter { it.mediaId != currentId })
-                if (request != queueMoodRequest || generation != queueGeneration ||
-                    player.currentMediaItem?.mediaId != currentId || CatalogBackend.activeModuleId != provider) return@launch
-                if (!applyMoodRows(studioRows, currentId)) {
-                    showBanner("Sin coincidencias para " + mode.label + ". Se conserva la cola.")
-                    return@launch
-                }
-                currentQueue = EmptyQueue
-                radioByChoice = true
-                localQueueMood.value = mode
-                showBanner(mode.label + " · tanda local")
-            } finally {
-                if (request == queueMoodRequest) queueMoodLoading.value = false
-                if (generation == queueGeneration) { initialQueueLoading = false; ensureQueueRunway() }
-            }
-        }
-    }
+    // Compatibility for existing player skins; selectable radio categories are retired.
+    fun refreshQueueMoods() = Unit
+    fun selectQueueMood(chip: com.mochyy.mochymusic.module.catalog.QueueChip) = Unit
+    fun selectLocalQueueMood(mode: com.mochyy.mochymusic.playback.queues.LocalQueueMood) = Unit
 
     private fun applyMoodRows(rows: List<MediaItem>, currentId: String): Boolean {
         val protectedIds = buildSet {

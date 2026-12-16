@@ -25,6 +25,15 @@ class YouTubeQueue(
     internal val nativeMoodSeedId: String? = null,
     private val moodEvidence: NativeMoodContext.Evidence? = null,
 ) : Queue {
+    internal val smartRadioAnchor: String? =
+        if (nativeMoodProvider == null && (endpoint.playlistId == null || isSongRadioEndpoint(endpoint)))
+            (preloadItem?.id ?: endpoint.videoId)?.takeUnless { it.startsWith("LOCAL_") || it.startsWith("svc:") }
+        else null
+    internal val smartRadioProvider: String? = CatalogBackend.activeModuleId
+    private var anchorRestarts = 0
+    private var popularityAsked = false
+    private val popularity = linkedSetOf<String>()
+    internal val popularIds: Set<String> get() = popularity.toSet()
     private var continuation: String? = initialContinuation
     private var failedPageLoads = 0
     private val consumedNativeContinuations = mutableSetOf<String>()
@@ -37,7 +46,7 @@ class YouTubeQueue(
     internal var lastRelatedEndpoint: com.mochyy.mochymusic.module.catalog.BrowseEndpoint? = null
         private set
 
-    override val isSongRadio: Boolean get() = isSongRadioEndpoint(endpoint)
+    override val isSongRadio: Boolean get() = smartRadioAnchor != null || isSongRadioEndpoint(endpoint)
     internal val isRecommendationMix: Boolean get() = nativeMoodProvider != null || isMix()
 
     override suspend fun getInitialStatus(): Queue.Status {
@@ -75,9 +84,12 @@ class YouTubeQueue(
                     }
 
                     val mix = isMix()
+                    if (smartRadioProvider != null && smartRadioAnchor != null && CatalogBackend.activeModuleId != smartRadioProvider)
+                        throw kotlinx.coroutines.CancellationException("Radio provider changed")
                     endpoint = nextResult.endpoint
                     continuation = nextResult.continuation
                     lastRelatedEndpoint = nextResult.relatedEndpoint
+                    if (smartRadioAnchor != null) rememberChartHits(nextResult)
                     if (nextResult.chips.isNotEmpty()) {
                         lastQueueChips = nextResult.chips
                     }
@@ -85,7 +97,7 @@ class YouTubeQueue(
                     var index = nextResult.currentIndexFor(seedId)
 
                     // if youtube's radio or up next still gave one track or less, fill in similar songs from the related tab and as a last resort the artist's tracks so radio never stalls
-                    if (mix && items.size <= 1 && seedId != null) {
+                    if (smartRadioAnchor == null && mix && items.size <= 1 && seedId != null) {
                         val extra = fallbackSimilarItems(seedId, nextResult.relatedEndpoint)
                         if (extra.isNotEmpty()) {
                             val seed = items.firstOrNull() ?: preloadItem?.toMediaItem()
@@ -126,7 +138,7 @@ class YouTubeQueue(
             }
 
             // final fallback, even if the backend failed on all retries try related or artist tracks so start radio still queues similar songs around the selected track
-            if (seedId != null && isMix()) {
+            if (smartRadioAnchor == null && seedId != null && isMix()) {
                 val extra = fallbackSimilarItems(seedId, relatedEndpoint = null)
                 val seed = preloadItem?.toMediaItem()
                 if (extra.isNotEmpty() || seed != null) {
@@ -169,22 +181,62 @@ class YouTubeQueue(
         }.getOrDefault(emptyList())
     }
 
+    private fun rememberChartHits(result: NextResult) {
+        result.items.filter { (it.chartPosition ?: 0) > 0 }.mapTo(popularity) { it.id }
+        while (popularity.size > 256) popularity.remove(popularity.first())
+    }
+
+    /** One optional corroborating request, never a source of extra queue rows. */
+    internal suspend fun collectPopularity(allowed: Boolean) {
+        if (!allowed || popularityAsked || smartRadioAnchor == null ||
+            smartRadioProvider == null || CatalogBackend.activeModuleId != smartRadioProvider) return
+        popularityAsked = true
+        val chip = lastQueueChips.firstOrNull { NativeMoodContext.popular(it.title) }?.endpoint ?: return
+        val hits = try {
+            kotlinx.coroutines.withTimeoutOrNull(1100L) {
+                withContext(IO) { CatalogBackend.next(chip).getOrNull() }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        if (CatalogBackend.activeModuleId == smartRadioProvider) {
+            hits?.items.orEmpty().take(100).mapTo(popularity) { it.id }
+            while (popularity.size > 256) popularity.remove(popularity.first())
+        }
+    }
+
+    internal fun canRefreshAnchor(): Boolean = smartRadioAnchor != null &&
+        SmartRadioPolicy.canRestart(anchorRestarts, smartRadioProvider, CatalogBackend.activeModuleId)
+
+    /** Reopen the original seed only after its continuation is exhausted. */
+    internal suspend fun refreshAnchor(): List<MediaItem> {
+        val seed = smartRadioAnchor ?: return emptyList()
+        if (hasNextPage() || !canRefreshAnchor()) return emptyList()
+        anchorRestarts++
+        endpoint = radioWatchEndpoint(seed)
+        continuation = null
+        consumedNativeContinuations.clear()
+        failedPageLoads = 0
+        return getInitialStatus().items.filter { it.mediaId != seed }
+    }
+
     override fun hasNextPage(): Boolean = continuation != null
 
     override suspend fun nextPage(): List<MediaItem> {
         return withContext(IO) {
             val currentContinuation = continuation ?: return@withContext emptyList()
-            if (nativeMoodProvider != null && CatalogBackend.activeModuleId != nativeMoodProvider)
+            val owner = nativeMoodProvider ?: smartRadioProvider.takeIf { smartRadioAnchor != null }
+            if (owner != null && CatalogBackend.activeModuleId != owner)
                 return@withContext emptyList()
             var lastException: Throwable? = null
 
             for (attempt in 0..MAX_RETRIES) {
                 try {
                     val nextResult = CatalogBackend.next(endpoint, currentContinuation).getOrThrow()
-                    if (nativeMoodProvider != null && CatalogBackend.activeModuleId != nativeMoodProvider)
+                    if (owner != null && CatalogBackend.activeModuleId != owner)
                         return@withContext emptyList()
                     endpoint = nextResult.endpoint
-                    continuation = if (nativeMoodProvider != null) NativeMoodContext.nextContinuation(currentContinuation, nextResult.continuation, consumedNativeContinuations) else nextResult.continuation
+                    continuation = if (nativeMoodProvider != null || smartRadioAnchor != null) NativeMoodContext.nextContinuation(currentContinuation, nextResult.continuation, consumedNativeContinuations) else nextResult.continuation
+                    if (smartRadioAnchor != null) rememberChartHits(nextResult)
                     failedPageLoads = 0
                     val items = nextResult.items.map { it.toMediaItem() }
                     val filtered = if (isMix() || nativeMoodProvider != null) items.filterNot(droppedFromMix()) else items

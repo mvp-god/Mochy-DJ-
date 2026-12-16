@@ -1,0 +1,37 @@
+package com.mochyy.mochymusic.playback.queues
+
+/** Rank only candidates the anchored native radio actually returned. Popularity is
+ * corroboration, not a second candidate source or a genre classification. */
+internal object SmartRadioPolicy {
+    const val MAX_ANCHOR_RESTARTS = 2
+    const val MEMORY_LIMIT = 80
+    const val ANCHOR_LIMIT = 32
+    data class Candidate(val id: String, val year: Int? = null, val familiar: Boolean = false)
+    fun <T> rank(rows: List<T>, anchorId: String, popular: Set<String>,
+                 exposed: Set<String>, recent: Set<String>, anchorYear: Int?,
+                 candidate: (T) -> Candidate): List<T> {
+        val seen = hashSetOf(anchorId)
+        return rows.filter { seen.add(candidate(it).id) }.withIndex().sortedWith(
+            compareByDescending<IndexedValue<T>> { indexed ->
+                val c = candidate(indexed.value)
+                val hit = if (c.id in popular) 4 else 0
+                val familiarity = if (c.familiar) 2 else 0
+                val era = if (anchorYear != null && c.year != null &&
+                    kotlin.math.abs(anchorYear.toLong() - c.year) <= 5) 1 else 0
+                // Bounded native order bonus. Repetition is a soft penalty, never a permanent rejection.
+                hit + familiarity + era + (if (indexed.index < 5) 1 else 0) -
+                    (if (c.id in exposed) 2 else 0) - (if (c.id in recent) 2 else 0)
+            }.thenBy { it.index }
+        ).map { it.value }
+    }
+    fun remember(previous: List<String>, shown: List<String>): List<String> =
+        (shown + previous).distinct().take(MEMORY_LIMIT)
+
+    fun canRestart(attempts: Int, originalProvider: String?, currentProvider: String?): Boolean =
+        attempts < MAX_ANCHOR_RESTARTS && originalProvider != null && originalProvider == currentProvider
+
+    fun <T> fresh(rows: List<T>, queued: Set<String>, id: (T) -> String): List<T> {
+        val seen = queued.toMutableSet()
+        return rows.filter { seen.add(id(it)) }
+    }
+}
