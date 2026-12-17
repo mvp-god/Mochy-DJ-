@@ -606,6 +606,7 @@ fun LyricsScreen(
             )
 
             Spacer(modifier = Modifier.width(18.dp))
+            com.mochyy.mochymusic.ui.component.LyraKaraokeControl()
 
             // no menu button up here, on the lyrics page the options button takes the chevron's slot next to the seek bar within reach of the thumb
         }

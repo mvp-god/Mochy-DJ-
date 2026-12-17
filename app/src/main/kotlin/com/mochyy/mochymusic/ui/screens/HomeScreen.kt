@@ -1487,6 +1487,24 @@ fun HomeScreen(
                     }
                 }
 
+                if (!launchHold && !isFirstLoad) {
+                    item(key = "lyra_assistant", contentType = "lyra_assistant") {
+                        val recommendations = remember(gachaPool, userRecommendedSongs, homeCategories) {
+                            (userRecommendedSongs.map { it.toMediaMetadata() } +
+                                homeCategories.orEmpty().flatMap { category ->
+                                    category.items.filterIsInstance<SongItem>().map { it.toMediaMetadata() }
+                                } + gachaPool).distinctBy { it.id }
+                        }
+                        com.mochyy.mochymusic.ui.component.LyraHomePanel(
+                            database = viewModel.database,
+                            player = playerConnection,
+                            familiar = gachaPool,
+                            recommendations = recommendations,
+                            modifier = Modifier.padding(horizontal = HomeContentInset, vertical = 8.dp),
+                        )
+                    }
+                }
+
                 if (!launchHold && !catalogAvailable && activeHomeServiceName == null) {
                     item(key = "byos_offline_banner", contentType = "byos_banner") {
                         ByosOfflineBanner(

@@ -1851,6 +1851,10 @@ class MusicService :
             silence = silenceProcessor,
             haptic = hapticAudioProcessor,
             crossmix = crossmixProcessor,
+            karaokeAllowed = {
+                audioPass.status.value is AudioPass.Status.Off &&
+                    audioOutputs.mixer.value?.bitPerfect != true
+            },
         )
 
         val player = ExoPlayer.Builder(this)
