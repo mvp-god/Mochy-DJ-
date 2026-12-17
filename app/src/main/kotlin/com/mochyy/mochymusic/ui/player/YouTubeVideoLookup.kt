@@ -62,9 +62,13 @@ object YouTubeVideoUrlCache {
 }
 
 suspend fun findOfficialMusicVideo(title: String, artist: String): OfficialMusicVideo? {
-    val videoId = findOfficialMusicVideoId(title, artist) ?: return null
-    val streams = CatalogBackend.resolveVideoStreams(videoId).getOrNull()?.toVideoStreams() ?: return null
-    return OfficialMusicVideo(videoId = videoId, streams = streams)
+    for (videoId in findVideoCandidates(title,artist)) {
+        val streams = kotlinx.coroutines.withTimeoutOrNull(3500L) {
+            CatalogBackend.resolveVideoStreams(videoId).getOrNull()?.toVideoStreams()
+        } ?: continue
+        return OfficialMusicVideo(videoId,streams)
+    }
+    return null
 }
 
 private val ArtistNameSeparators = Regex("""\s*(?:,|&|×|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*""", RegexOption.IGNORE_CASE)
@@ -75,48 +79,38 @@ private fun normalizedArtistNames(raw: String): List<String> =
 suspend fun ownMusicVideo(mediaId: String): OfficialMusicVideo? =
     CatalogBackend.resolveVideoStreams(mediaId).getOrNull()?.toVideoStreams()?.let { OfficialMusicVideo(mediaId, it) }
 
-suspend fun findOfficialMusicVideoId(title: String, artist: String): String? {
-    if (title.isBlank() || artist.isBlank() || !CatalogBackend.isAvailable.value) return null
-    val key = "$title|$artist"
-    if (OfficialVideoIdCache.contains(key)) return OfficialVideoIdCache.get(key)
+suspend fun findOfficialMusicVideoId(title: String, artist: String): String? =
+    findVideoCandidates(title,artist).firstOrNull()
 
-    val results = CatalogBackend.search(query = "$title $artist", filter = SearchFilter.FILTER_VIDEO)
-        .getOrElse { return null }.items
-
-    val normalizedTitle = normalizeCanvasSongTitle(title)
-    val normalizedArtists = normalizedArtistNames(artist)
-
-    val match = results
-        .filterIsInstance<SongItem>()
-        .filter { it.musicVideoType == WatchEndpoint.MUSIC_VIDEO_TYPE_OMV }
-        .firstOrNull { candidate ->
-            val candidateTitle = normalizeCanvasSongTitle(candidate.title)
-            val candidateArtists = candidate.artists.flatMap { normalizedArtistNames(it.name) }
-            (candidateTitle.contains(normalizedTitle, ignoreCase = true) || normalizedTitle.contains(candidateTitle, ignoreCase = true)) &&
-                normalizedArtists.any { normalizedArtist ->
-                    candidateArtists.any { candidateArtist ->
-                        candidateArtist.contains(normalizedArtist, ignoreCase = true) || normalizedArtist.contains(candidateArtist, ignoreCase = true)
-                    }
-                }
+private suspend fun findVideoCandidates(title: String, artist: String): List<String> {
+    if (title.isBlank() || artist.isBlank() || !CatalogBackend.isAvailable.value) return emptyList()
+    val key = listOf(CatalogBackend.activeModuleId,title,artist).joinToString("|")
+    OfficialVideoIdCache.get(key)?.let { return it }
+    val queries = listOf("$title $artist","$title $artist official music video").distinct()
+    val candidates = mutableListOf<Pair<String,Int>>()
+    for (query in queries) {
+        val result = kotlinx.coroutines.withTimeoutOrNull(3500L) {
+            CatalogBackend.search(query,SearchFilter.FILTER_VIDEO).getOrNull()
+        } ?: continue
+        for (candidate in result.items.filterIsInstance<SongItem>().take(30)) {
+            val rank = CinematicVideoPolicy.rank(title,normalizedArtistNames(artist),candidate.title,
+                candidate.artists.flatMap { normalizedArtistNames(it.name) },
+                candidate.musicVideoType == WatchEndpoint.MUSIC_VIDEO_TYPE_OMV) ?: continue
+            candidates += candidate.id to rank
         }
-    OfficialVideoIdCache.put(key, match?.id)
-    return match?.id
+        if (candidates.count { it.second == 2 } >= 2) break
+    }
+    val ids = candidates.sortedByDescending { it.second }.map { it.first }.distinct().take(3)
+    if (ids.isNotEmpty()) OfficialVideoIdCache.put(key,ids)
+    return ids
 }
 
 private object OfficialVideoIdCache {
-    private const val maxSize = 64
-    private val map = LinkedHashMap<String, String?>(maxSize, 0.75f, true)
-
-    @Synchronized
-    fun contains(key: String): Boolean = map.containsKey(key)
-
-    @Synchronized
-    fun get(key: String): String? = map[key]
-
-    @Synchronized
-    fun put(key: String, videoId: String?) {
-        map[key] = videoId
-        if (map.size > maxSize) map.remove(map.keys.first())
+    private val map = LinkedHashMap<String,List<String>>(64,0.75f,true)
+    @Synchronized fun get(key: String): List<String>? = map[key]
+    @Synchronized fun put(key: String, ids: List<String>) {
+        map[key] = ids
+        if (map.size > 64) map.remove(map.keys.first())
     }
 }
 
