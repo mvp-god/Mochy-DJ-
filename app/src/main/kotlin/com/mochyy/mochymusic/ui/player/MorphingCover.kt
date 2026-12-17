@@ -459,13 +459,15 @@ fun MorphingCover(
     val trackIsVideo = !disableVideoAutoplay && songIsVideo
     val playVideoBackground = if (alternateStyle) miniVideo else forceVideoBackground || playVideoPref || trackIsVideo
     // a video track's audio is that very video so it lines up with no search, and the full video mode plays its own even with autoplay off
-    val videoInfo = rememberSongVideo(
+    val candidateVideo = rememberSongVideo(
         mediaId = trackInfo.mediaId,
         title = trackInfo.title,
         artist = trackInfo.artist,
         isVideoSong = if (miniVideo || forceVideoBackground) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
     )
+    var failedBackgroundId by remember(trackInfo.mediaId) { mutableStateOf<String?>(null) }
+    val videoInfo = candidateVideo?.takeUnless { !forceVideoBackground && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
     val miniVideoShown by remember(alternateStyle) {
         derivedStateOf { !alternateStyle || progressProvider() < MiniVideoUntil }
@@ -1082,6 +1084,7 @@ fun MorphingCover(
                                     glassState = if (mirrorsOff) null else videoGlassState,
                                     onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
                                     onShowingChange = { shown -> liveVideoShown = shown },
+                                    onFailure = if (!forceVideoBackground && !songIsVideo) ({ failedBackgroundId = videoInfo.videoId; liveVideoShown = false }) else null,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
