@@ -158,7 +158,7 @@ internal fun FlagshipBottomBar(
             .padding(horizontal = BarInset),
     ) {
         if (onSongInfo != null) {
-            MochiSongInfoRow(onSongInfo)
+            MochiSongInfoRow(onSongInfo, showLyra = !preview)
             Spacer(Modifier.height(4.dp))
         }
         AppleVolume(listening = !preview)
@@ -389,7 +389,7 @@ private fun AudioOutputs.Kind.icon() = when (this) {
 
 
 @Composable
-private fun MochiSongInfoRow(onOpen: () -> Unit) {
+private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean) {
     val connection = LocalPlayerConnection.current ?: return
     val song by connection.mediaMetadata.collectAsState()
     val about = song?.let(com.mochyy.mochymusic.ui.player.info.SongAboutLoader::peek)
@@ -397,11 +397,15 @@ private fun MochiSongInfoRow(onOpen: () -> Unit) {
         (com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
             ?: it.wiki?.about?.takeIf(String::isNotBlank))?.let { fact -> "Wikipedia · $fact" }
     } ?: song?.let { listOfNotNull(it.artists.joinToString(", ") { a -> a.name }.takeIf(String::isNotBlank),it.album?.title).joinToString(" · ") }.orEmpty()
-    Column(
-        Modifier.fillMaxWidth().height(42.dp).clickable(onClick = onOpen)
-            .padding(horizontal = 2.dp,vertical = 3.dp)
-    ) {
-        Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
-        Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(horizontal = 2.dp, vertical = 3.dp)) {
+            Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
+            Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+        }
+        if (showLyra) com.mochyy.mochymusic.ui.component.LyraHomePanel(
+            database = connection.database, player = connection,
+            familiar = emptyList(), recommendations = emptyList(), compact = true,
+            modifier = Modifier.size(48.dp),
+        )
     }
 }

@@ -57,7 +57,23 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var transitionKey: String? = null
     private var preparingTransition = false
     private var pausedDeck: ExoPlayer? = null
+    private val _speechState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val speechState: kotlinx.coroutines.flow.StateFlow<Boolean> = _speechState
     private var speechInProgress = false
+        set(value) { field = value; _speechState.value = value }
+    /** Called on the service main thread. Release only the pause owned by FM. */
+    fun disableByUser() {
+        val deck = pausedDeck
+        val resume = deck != null && deck === target &&
+            FmAdaptivePolicy.canResume(true, currentKey != null, true,
+                SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id),
+                !deck.playWhenReady && deck.playbackState == androidx.media3.common.Player.STATE_READY,
+                lastBlocked != null || !pauseAllowed(deck))
+        generation++
+        stageJob?.cancel(); stageJob = null; stagedCandidate = null
+        cancel()
+        if (resume) runCatching { deck?.play() }
+    }
     private var transportEpoch = 0L
     fun cancelForTransport() {
         transportEpoch++
@@ -135,6 +151,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             if (diag != lastDiagnostics) { lastDiagnostics = diag; prefs.edit().putString("fmSchedulerStatus",diag).apply() }
         }
         if (!enabled) {
+            if (active?.isActive == true || pausedDeck != null || stageJob?.isActive == true) disableByUser()
             intro.clear()
             intelligence.resetGreeting()
             scheduler.reset()

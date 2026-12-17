@@ -77,6 +77,7 @@ internal fun MochyDjSettings() {
     var speed by remember { mutableStateOf(DjVoice.speed(context)) }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "enabled") enabled = prefs.getBoolean("enabled", false)
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
             if (key == "fmSchedulerStatus") schedulerStatus = prefs.getString(key, "").orEmpty()
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()

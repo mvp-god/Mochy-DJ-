@@ -467,6 +467,13 @@ class MusicService :
     private lateinit var ipVersion: IpVersion
 
     private var currentQueue: Queue = EmptyQueue
+    internal fun lyraQueueContext() = (currentQueue as? ListQueue)?.lyraContext
+    private val lyraIdleSpeechState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    internal val lyraSpeaking get() = radioDj?.speechState ?: lyraIdleSpeechState
+    internal fun setLyraAnnouncements(enabled: Boolean) {
+        com.mochyy.mochymusic.playback.dj.DjVoice.prefs(this).edit().putBoolean("enabled", enabled).apply()
+        if (!enabled) radioDj?.disableByUser()
+    }
     private val smartRadioMemory by lazy { com.mochyy.mochymusic.playback.queues.SmartRadioMemory(this) }
     private val adaptiveGenreCache by lazy { com.mochyy.mochymusic.catalog.AdaptiveGenreCache(this) }
     private fun genreLearningAllowed(): Boolean =
@@ -2185,6 +2192,9 @@ class MusicService :
             startIndex = startIndex,
             position = position,
             playlistId = savedPlaylistId,
+            disableShuffle = disableShuffle,
+            restrictAutoplay = restrictAutoplay,
+            lyraContext = lyraContext,
         )
     }
 
@@ -5341,7 +5351,7 @@ class MusicService :
 
     // a cheap fingerprint of everything in the queue and automix files: the songs, where in them we are, and how they play
     private fun queueKey(): Int {
-        var key = java.util.Objects.hash(queueTitle, activePlaylistId, player.currentMediaItemIndex, player.shuffleModeEnabled, player.repeatMode, player.playWhenReady, playerVolume.value)
+        var key = java.util.Objects.hash(queueTitle, activePlaylistId, (currentQueue as? ListQueue)?.restrictAutoplay, (currentQueue as? ListQueue)?.lyraContext, player.currentMediaItemIndex, player.shuffleModeEnabled, player.repeatMode, player.playWhenReady, playerVolume.value)
         for (i in 0 until player.mediaItemCount) {
             val item = player.getMediaItemAt(i)
             key = 31 * key + item.mediaId.hashCode()

@@ -16,6 +16,7 @@ class ListQueue(
     val disableShuffle: Boolean = false,
     /** Explicit Lyra context: never append unverified global autoplay tracks. */
     val restrictAutoplay: Boolean = false,
+    val lyraContext: com.mochyy.mochymusic.models.QueueData.LyraData? = null,
 ) : Queue {
     override val preloadItem: MediaMetadata? = null
 

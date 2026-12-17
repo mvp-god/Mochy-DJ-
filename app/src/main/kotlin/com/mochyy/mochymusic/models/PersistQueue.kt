@@ -21,6 +21,14 @@ sealed class QueueType : Serializable {
 }
 
 sealed class QueueData : Serializable {
+    /** Stored in the existing queueData slot so older PersistQueue files retain their schema. */
+    data class LyraData(
+        val query: String? = null,
+        val kind: String? = null,
+        val exclusive: Boolean = false,
+        val refinement: String? = null,
+    ) : QueueData()
+
     data class YouTubeData(
         val endpoint: String,
         val continuation: String? = null
