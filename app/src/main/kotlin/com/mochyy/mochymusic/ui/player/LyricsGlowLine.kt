@@ -225,6 +225,9 @@ fun LyricsGlowLine(
     // only the blur steps aside, for as long as someone is reading around the page
     holdSharpProvider: () -> Boolean = { false },
     compactOverlay: Boolean = false,
+    overlaySize: Int = 17,
+    overlayInitial: Color = Color.White,
+    overlaySung: Color = Color(0xFFFF525C),
 ) {
     val wordMotion = motionStyle.risesWords
     val targetAlpha = restingAlphaOf(state)
@@ -258,11 +261,11 @@ fun LyricsGlowLine(
     val baseColor = LocalContentColor.current
     // eased with the alpha and scale, and read only while drawing so the fade doesn't recompose the line every frame
     val lineColor = com.mochyy.mochymusic.ui.utils.animateColorOnChange(
-        target = if (state == LyricsLineState.ACTIVE) Color.White else baseColor,
+        target = if (compactOverlay) overlayInitial else if (state == LyricsLineState.ACTIVE) Color.White else baseColor,
         spec = tween(durationMillis = 600),
     )
     val textColor = remember(lineColor) { ColorProducer { lineColor.value } }
-    val unsungAlpha = if (blend != null) TintedUnsungAlpha else ActiveUnsungAlpha
+    val unsungAlpha = if (compactOverlay) 1f else if (blend != null) TintedUnsungAlpha else ActiveUnsungAlpha
     val unsungColor = remember(lineColor, unsungAlpha) { ColorProducer { lineColor.value.copy(alpha = unsungAlpha) } }
     val readingColor = remember(lineColor) { ColorProducer { lineColor.value.copy(alpha = 0.4f) } }
     val subLineColor = remember(lineColor) { ColorProducer { lineColor.value.copy(alpha = 0.6f) } }
@@ -283,8 +286,8 @@ fun LyricsGlowLine(
 
     val insets = if (compactOverlay) LyricsLineInsets(10.dp,10.dp,2.dp,LyricsTapPadH,LyricsTapPadV)
         else lyricsLineInsets(alignment)
-    val lineFont = if (compactOverlay) 19.sp else LyricsFontSize
-    val lineHeight = if (compactOverlay) 24.sp else LyricsLineHeight
+    val lineFont = if (compactOverlay) overlaySize.sp else LyricsFontSize
+    val lineHeight = if (compactOverlay) (overlaySize + 5).sp else LyricsLineHeight
 
     // the pieces as the source timed them, so this style sweeps syllable by syllable without the gaps other styles add
     val parts = remember(entry.text, entry.words, entry.syllables) {
@@ -300,6 +303,7 @@ fun LyricsGlowLine(
         lineHeight = if (hasRuby) (lineHeight.value + RubyHeadroomSp).sp else lineHeight,
         lineHeightStyle = if (hasRuby) rubyLineHeightStyle(rubyPlacement) else null,
         textAlign = textAlign,
+        shadow = if (compactOverlay) androidx.compose.ui.graphics.Shadow(Color.Black,Offset(0f,2f),6f) else null,
     ).withLetterMotionFeatures(wordMotion)
     // kept above the sweep/plain switch, so the line already has its bold breaks the moment it goes plain again
     val steadyWrap = rememberSteadyWrap(leadText, leadStyle.copy(fontWeight = LyricsSungWeight))
@@ -414,10 +418,11 @@ fun LyricsGlowLine(
                 fontWeight = LyricsSungWeight,
                 fontSize = lineFont,
                 lineHeight = lineHeight,
-                motionScale = if (compactOverlay) 19f / 32f else 1f,
+                motionScale = if (compactOverlay) overlaySize / 32f else 1f,
                 baseColor = unsungColor,
 
-                highlightColor = Color.White,
+                highlightColor = if (compactOverlay) overlaySung else Color.White,
+                softShadow = compactOverlay,
                 // the reading is drawn below for both paths, moving it into the karaoke block made it jump on every line change
                 subLine = null,
                 highBloom = highBloom,
@@ -962,6 +967,7 @@ internal fun KaraokeSweepText(
     probe: SweepProbe? = null,
     // both copies share it, or the lit words wouldn't sit over the dim ones; the bottom card keeps bold to match its plain line
     fontWeight: FontWeight = FontWeight.Bold,
+    softShadow: Boolean = false,
 ) {
     val wordMotion = motionStyle.risesWords
     val head = rememberKaraokeHead(text, words, positionProvider, wordMotion)
@@ -971,6 +977,7 @@ internal fun KaraokeSweepText(
         fontSize = fontSize,
         lineHeight = if (hasRuby) (lineHeight.value + RubyHeadroomSp).sp else lineHeight,
         lineHeightStyle = if (hasRuby) rubyLineHeightStyle(rubyPlacement) else null,
+        shadow = if (softShadow) androidx.compose.ui.graphics.Shadow(Color.Black,Offset(0f,2f),6f) else null,
     ).withLetterMotionFeatures(wordMotion)
 
     val layoutHolder = remember(text) { arrayOfNulls<TextLayoutResult>(1) }
