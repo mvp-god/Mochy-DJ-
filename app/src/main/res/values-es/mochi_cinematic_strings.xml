@@ -1,0 +1,5 @@
+<resources>
+<string name="mochi_overlay_size">Tamaño de letra del reproductor</string>
+<string name="mochi_overlay_initial">Color inicial de letra</string>
+<string name="mochi_overlay_sung">Color sincronizado de letra</string>
+</resources>
