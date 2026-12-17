@@ -79,7 +79,7 @@ fun NowPlayingSettingsScreen(navController: NavController) {
         searchBar = { SubSettingsSearchBar(query = query, onQueryChange = { query = it }) },
     ) {
         SettingsSection(stringResource(R.string.settings_on_the_player), badgeItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
+        SettingsSection(stringResource(R.string.settings_section_lyrics), (lyricsItems() + cinematicLyricsItems()).matching(query))
         SettingsSection(stringResource(R.string.settings_section_videos), videoItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_canvas), canvasItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
@@ -360,4 +360,54 @@ private fun relatedItems(navController: NavController): List<SettingsItem> {
             onClick = { openCustomise(BottomBarHighlightKey) },
         ),
     )
+}
+
+
+@Composable
+private fun cinematicLyricsItems(): List<SettingsItem> {
+    val style = com.mochyy.mochymusic.ui.player.CinematicLyricsStyle
+    val (size,changeSize) = rememberPreference(style.SizeKey,defaultValue = 17)
+    val (initial,changeInitial) = rememberPreference(style.InitialKey,defaultValue = style.initialColors.first())
+    val (sung,changeSung) = rememberPreference(style.SungKey,defaultValue = style.sungColors.first())
+    return listOf(
+        SettingsItem(
+            title = { ValueTitle(stringResource(R.string.mochi_overlay_size), "${style.size(size)} sp") },
+            highlightKey = "Cinematic overlay size",
+            searchText = stringResource(R.string.mochi_overlay_size),
+            description = {
+                DefaultPlayerSeekBarSlider(value = style.size(size).toFloat(),onValueChange = { changeSize(style.sizes.minByOrNull { v -> kotlin.math.abs(v-it) } ?: 17) },
+                    valueRange = 15f..19f,steps = 1,modifier = Modifier.padding(top = 8.dp))
+            },
+            icon = painterResource(R.drawable.lyrics),iconShape = CircleShape,
+        ),
+        SettingsItem(
+            title = { Text(stringResource(R.string.mochi_overlay_initial)) },
+            highlightKey = "Cinematic overlay initial color",
+            searchText = stringResource(R.string.mochi_overlay_initial),
+            description = { CinematicSwatches(style.initialColors,initial,changeInitial) },
+            icon = painterResource(R.drawable.palette),iconShape = CircleShape,
+        ),
+        SettingsItem(
+            title = { Text(stringResource(R.string.mochi_overlay_sung)) },
+            highlightKey = "Cinematic overlay sung color",
+            searchText = stringResource(R.string.mochi_overlay_sung),
+            description = { CinematicSwatches(style.sungColors,sung,changeSung) },
+            icon = painterResource(R.drawable.palette),iconShape = CircleShape,
+        ),
+    )
+}
+
+@Composable
+private fun CinematicSwatches(colors: List<Int>,selected: Int,onSelect: (Int)->Unit) {
+    androidx.compose.foundation.layout.Row(
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+    ) {
+        colors.forEach { color ->
+            androidx.compose.material3.TextButton(onClick = { onSelect(color) },
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(2.dp)) {
+                Text(if (color == selected) "● ✓" else "●",color = androidx.compose.ui.graphics.Color(color))
+            }
+        }
+    }
 }
