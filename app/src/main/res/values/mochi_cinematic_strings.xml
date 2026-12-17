@@ -1,0 +1,5 @@
+<resources>
+<string name="mochi_overlay_size">Player lyric size</string>
+<string name="mochi_overlay_initial">Initial lyric color</string>
+<string name="mochi_overlay_sung">Sung lyric color</string>
+</resources>
