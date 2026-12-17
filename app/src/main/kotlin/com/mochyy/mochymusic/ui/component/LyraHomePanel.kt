@@ -6,6 +6,13 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.painterResource
+import com.mochyy.mochymusic.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +89,16 @@ internal fun LyraHomePanel(
                         }
                     }
                     is LyraRequest.Native -> withTimeoutOrNull(15_000L) {
-                        VoicePicker(context.applicationContext, database).queueForLyra(LyraCommands.native(request))
+                        val cached = if (request.kind == LyraRequest.Kind.Genre) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val cache = com.mochyy.mochymusic.catalog.AdaptiveGenreCache(context.applicationContext)
+                            (familiar + recommendations).distinctBy { it.id }.filter {
+                                com.mochyy.mochymusic.playback.voice.LyraContextPolicy.matchesGenre(request.query, cache.genreTags(it))
+                            }
+                        } else emptyList()
+                        val picks = LyraHomePicks.select(cached.shuffled(), player.mediaMetadata.value?.id,
+                            context.dataStore.get(HideExplicitKey, false), context.dataStore.get(HideVideoSongsKey, false), NotRecommended::blocks)
+                        if (picks.isNotEmpty()) ListQueue(title = request.query, items = picks.map(MediaMetadata::toMediaItem), restrictAutoplay = true)
+                        else VoicePicker(context.applicationContext, database).queueForLyra(request)
                     }
                 }
                 if (queue != null) {
@@ -108,9 +124,13 @@ internal fun LyraHomePanel(
             if (!heard.isNullOrBlank()) { query = heard; submit(heard) }
         }
     }
+    val logoScale by animateFloatAsState(if (busy) 1.12f else 1f, label = "Lyra activity")
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.background(Brush.linearGradient(listOf(Color(0xFF075A39), Color(0xFF267C40), Color(0xFF77751E)))).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Image(painterResource(R.drawable.ic_lyra_music), contentDescription = null, modifier = Modifier.size(48.dp).scale(logoScale))
+                Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            }
             Text(localized("Tu asistente musical", "Your music assistant"), color = Color.White, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(enabled = !busy, onClick = { submit("sorpréndeme") }) {

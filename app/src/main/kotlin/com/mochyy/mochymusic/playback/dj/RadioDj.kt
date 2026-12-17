@@ -18,6 +18,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val gate = DjAnnouncementGate()
     private val hours = HourSchedule(240_000L)
+    private var lastLyraClockStyle: String? = null
     private val facts = HourSchedule(600_000L)
     private val scheduler = FmSmartScheduler()
     private var lastDiagnosticsAt = -1000L
@@ -292,7 +293,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             ?: (songPhrase?.trimEnd(':', '.', '…')?.plus(": ") ?: "Suena ") + detail else null
         val cal = Calendar.getInstance()
         val shortClock = LyraVoiceComposer.clock(cal.get(Calendar.HOUR).let { if (it == 0) 12 else it },cal.get(Calendar.MINUTE))
-        val hourText = if (hourDue) when (prefs.getString("lyraClockStyle","minimal")) {
+        val chosenClockStyle = LyraVoiceComposer.clockStyle(prefs.getString("lyraClockStyle","adaptive"), lastLyraClockStyle, if (hourDue) kotlin.random.Random.nextInt() else 0)
+        val hourText = if (hourDue) when (chosenClockStyle) {
             "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage())
             "radio" -> "En Mochi DJ, " + shortClock.replaceFirstChar { it.lowercase() }
             else -> shortClock
@@ -445,7 +447,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         }
                     })
                 // Mark the clock announcement consumed only when the whole clip finished.
-                if (hourDue) hours.consumed()
+                if (hourDue) { hours.consumed(); lastLyraClockStyle = chosenClockStyle }
                 if (contextFact != null) { contextSchedule.consumed(); contextEngine.consume(contextFact); contextLoader.consumeArtistFact(contextFact) }
                 speechInProgress = false
                 // Resume owned pauses at the current user gain, never a stale zero gain.

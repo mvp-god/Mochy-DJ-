@@ -59,6 +59,28 @@ class VoicePicker(
         }
     }
 
+    internal suspend fun queueForLyra(request: LyraRequest.Native): Queue? = withContext(Dispatchers.IO) {
+        if (request.kind == LyraRequest.Kind.Genre) {
+            if (com.mochyy.mochymusic.utils.OfflineMode.isOn) return@withContext null
+            val cache = com.mochyy.mochymusic.catalog.AdaptiveGenreCache(context)
+            val query = LyraContextPolicy.genreQuery(request.query)
+            val songs = CatalogBackend.search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG)
+                .getOrNull()?.items.orEmpty().filterIsInstance<SongItem>()
+                .filterExplicit(hideExplicit).filterVideoSongs(hideVideos)
+                .filter { song -> LyraContextPolicy.matchesGenre(query, cache.genreTags(song.toMediaMetadata())) }
+                .filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it.toMediaMetadata()) }
+                .distinctBy { it.id }
+            return@withContext songs.takeIf { it.isNotEmpty() }?.let {
+                ListQueue(title = request.query, items = it.shuffled().map { song -> song.toMediaItem() }, restrictAutoplay = true)
+            }
+        }
+        val resolved = queueForLyra(LyraCommands.native(request))
+        if (request.kind == LyraRequest.Kind.Artist && resolved is ListQueue) {
+            val items = resolved.items.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }.distinctBy { it.mediaId }
+            items.takeIf { it.isNotEmpty() }?.let { ListQueue(title = resolved.title, items = it, restrictAutoplay = true) }
+        } else resolved
+    }
+
     /** Lyra refuses weak artist/song matches instead of playing an unrelated first hit. */
     suspend fun queueForLyra(request: VoiceRequest): Queue? = withContext(Dispatchers.IO) {
         when (request) {

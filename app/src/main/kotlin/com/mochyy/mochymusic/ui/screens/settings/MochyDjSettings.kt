@@ -62,7 +62,7 @@ internal fun MochyDjSettings() {
     var cacheBusy by remember { mutableStateOf(false) }
     var cacheCapacity by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.capacity(prefs.getInt("lyraCacheMiB", 200))) }
     var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
-    var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "minimal") ?: "minimal") }
+    var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "adaptive") ?: "adaptive") }
     var lastVoice by remember { mutableStateOf(prefs.getString("fmVoiceSource", "Sin locuciones recientes").orEmpty()) }
     var fishBulletins by remember { mutableStateOf(prefs.getBoolean("fishBulletins", true)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
@@ -182,7 +182,7 @@ internal fun MochyDjSettings() {
         Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Intro inteligente y transiciones (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
         if (smartIntro) {
-            listOf("adaptive" to "Adaptativo: intro o pausa segura", "intro" to "Solo introducciones", "overlay" to "Superpuesta", "pause" to "Pausa y locución").forEach { (id, label) ->
+            listOf("adaptive" to "Adaptativo: intro, pausa segura o superpuesta", "intro" to "Solo introducciones", "overlay" to "Superpuesta", "pause" to "Pausa y locución").forEach { (id, label) ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = introMode == id, onClick = { introMode = id; prefs.edit().putString("fmIntroMode", id).apply() })
                     Text(label)
@@ -191,7 +191,7 @@ internal fun MochyDjSettings() {
             Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los boletines y curiosidades pueden intervenir sobre música atenuada aunque no haya una introducción. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
         }
         Text("Anuncio horario", style = MaterialTheme.typography.titleMedium)
-        listOf("minimal" to "Minimalista", "radio" to "Radio FM", "expressive" to "Expresivo").forEach { (id,label) ->
+        listOf("adaptive" to "Adaptativo (sin repetir estilo)", "minimal" to "Minimalista", "radio" to "Radio FM", "expressive" to "Expresivo").forEach { (id,label) ->
             Row {
                 RadioButton(selected = clockStyle == id, onClick = { clockStyle = id; prefs.edit().putString("lyraClockStyle",id).apply() })
                 Text(label)

@@ -2831,7 +2831,8 @@ class MusicService :
 
     // autoplay after a playlist or an album ends is the switch's to say; a song's radio, tapped or started by hand, always carries on, and switching autoplay off for a playlist used to stop those too
     private fun keepsFindingMore(): Boolean =
-        isInfiniteQueueEnabled() || (!com.mochyy.mochymusic.utils.OfflineMode.isOn && (radioByChoice || currentQueue.isSongRadio))
+        (currentQueue as? ListQueue)?.restrictAutoplay != true &&
+            (isInfiniteQueueEnabled() || (!com.mochyy.mochymusic.utils.OfflineMode.isOn && (radioByChoice || currentQueue.isSongRadio)))
 
     private fun isInfiniteQueueEnabled(): Boolean {
         // its songs come from the app graph's queue stack, which is empty when it's unplugged

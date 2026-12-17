@@ -8,7 +8,7 @@ internal sealed interface LyraRequest {
     data object Surprise : LyraRequest
     data object Discover : LyraRequest
     data object Resume : LyraRequest
-    data class Native(val query: String, val kind: Kind = Kind.Search) : LyraRequest
+    data class Native(val query: String, val kind: Kind = Kind.Search, val exclusive: Boolean = false) : LyraRequest
     enum class Kind { Search, Artist, Favorites, Song, Genre, Mood, Activity, Era }
 }
 
@@ -30,8 +30,8 @@ internal object LyraCommands {
             else -> {
                 val specific = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?)\\s+(?:la canción\\s+|el tema\\s+)?(.+?)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
                 val artist = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?|sorpréndeme con)\\s+(?:algo|una canción|una cancion|canciones|musica|música|alguna canción|alguna cancion|un poco)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
-                if (key.startsWith("solo canciones de ")) LyraRequest.Native(clean.substringAfter(" de ", "").trim(), LyraRequest.Kind.Artist)
-                else if (key.startsWith("sorprendeme con ")) { val entity = clean.substringAfter(" con ", "").trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
+                if (key.startsWith("solo canciones de ")) LyraRequest.Native(clean.replace(Regex("^solo\\s+canciones\\s+de\\s+", RegexOption.IGNORE_CASE), "").trim(), LyraRequest.Kind.Artist, exclusive = true)
+                else if (key.startsWith("sorprendeme con ")) { val entity = clean.replace(Regex("^sorpr[eé]ndeme\\s+con\\s+", RegexOption.IGNORE_CASE), "").trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
                 else if (artist != null) { val entity = artist.groupValues[1].trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
                 else if (specific != null) LyraRequest.Native(specific.groupValues[1].trim() + " " + specific.groupValues[2].trim(), LyraRequest.Kind.Song)
                 else {

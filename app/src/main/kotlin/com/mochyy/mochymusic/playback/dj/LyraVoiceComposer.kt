@@ -29,6 +29,12 @@ internal object LyraVoiceComposer {
     fun templates(profile: FmPersonality, kind: LyraSpeechKind): List<String> =
         leads[profile.ordinal].flatMap { lead -> bodies.getValue(kind).map { body -> "$lead $body" } }
     fun render(template: String, artist: String) = template.replace("{artist}",artist.trim().take(100).ifBlank { "esta selección" })
+    fun clockStyle(configured: String?, previous: String?, draw: Int): String {
+        val styles = listOf("minimal", "radio", "expressive")
+        if (configured != "adaptive") return configured?.takeIf { it in styles } ?: "minimal"
+        val available = styles.filterNot { it == previous }
+        return available[Math.floorMod(draw, available.size)]
+    }
     fun greeting(hour: Int) = when(hour) { in 0..5 -> "Buena madrugada."; in 6..11 -> "Buenos días."; in 12..18 -> "Buenas tardes."; else -> "Buenas noches." }
     fun clock(hour: Int, minute: Int) = (if (hour == 1) "Es la " else "Son las ") + hour + if (minute == 0) " en punto." else " y $minute."
 }

@@ -27,12 +27,13 @@ internal class AdaptiveGenreCache(private val context: Context) {
         return "r:" + MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     private fun read(k: String): JSONObject? = memory.read(k) ?: try { prefs.getString(k,null)?.let { JSONObject(it) } } catch (_: Exception) { null }
-    fun genres(meta: MediaMetadata?): Set<RadioGenrePolicy.Family> {
-        if (meta == null || !LocalMetadataCatalog.learningEnabled(context)) return emptySet()
-        val item = read(key(meta)) ?: return emptySet()
-        if (item.optLong("until") < System.currentTimeMillis()) return emptySet()
-        val values = item.optJSONArray("genres") ?: return emptySet()
-        return RadioGenrePolicy.families((0 until values.length()).map { values.optString(it) })
+    fun genres(meta: MediaMetadata?): Set<RadioGenrePolicy.Family> = RadioGenrePolicy.families(genreTags(meta))
+    fun genreTags(meta: MediaMetadata?): List<String> {
+        if (meta == null || !LocalMetadataCatalog.learningEnabled(context)) return emptyList()
+        val item = read(key(meta)) ?: return emptyList()
+        if (item.optLong("until") < System.currentTimeMillis()) return emptyList()
+        val values = item.optJSONArray("genres") ?: return emptyList()
+        return (0 until values.length()).map { values.optString(it) }
     }
     private fun save(k: String, meta: MediaMetadata, id: String?, genres: List<String>, days: Int) {
         val entry = JSONObject().put("until",System.currentTimeMillis()+days*86400000L)
