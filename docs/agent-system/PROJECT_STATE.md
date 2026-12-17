@@ -25,3 +25,6 @@ Base signed 2.7.2; user rejects nonfunctional inventory. Removed inventory UI an
 
 ## 2.7.4 candidate
 Base 2.7.3: signed run 49901122504; 762 tests. User approved centered synced Flagship lyrics, info and volume, four-state transport cycle and selected upstream performance fixes. See docs/mochi-dj-2.7.4-upstream-performance.md for credits, scope, deferred upstream changes and device tests. Twelve additional policy tests; gate 774. No live Codex execution. CI and device validation pending.
+
+## 2.7.5 candidate
+Base validated 2.7.4, run 49909052966; 774 tests. Cinematic overlay palettes/sizes, bounded lyrics timing checks and background video selection/fallback. 15 new tests; gate 789. Direct lrc.red API adapter and automatic acoustic alignment not implemented; priority works only for installed compatible provider. See docs/mochi-dj-2.7.5-cinematic.md. CI and real device validation pending.
