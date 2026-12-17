@@ -350,7 +350,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     !valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
                 val fits = fitsIntro()
                 val pause = introEnabled && FmAdaptivePolicy.shouldPause(mode, pausePriority, fits, pauseAllowed(player), duration)
-                if (introEnabled && mode == "adaptive" && songDue && !fits && !pause) { updateStatus("FM · sin ventana segura"); return@launch }
+                // Adaptive overlay remains subject to the speech window and transport guards below.
                 if (introEnabled && mode == "intro" && !fits) { updateStatus("Intro inteligente · locución no cabe"); return@launch }
                 // An adaptive song is not dropped just for missing timing metadata; safe overlay is the last fallback.
                 activeIntroEnd = if (!pause && introEnabled && fits && mode != "overlay" && (pausePriority || mode == "intro")) intro.end else null

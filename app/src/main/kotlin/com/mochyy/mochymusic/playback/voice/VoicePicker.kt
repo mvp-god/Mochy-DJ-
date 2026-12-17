@@ -67,7 +67,7 @@ class VoicePicker(
                 if (com.mochyy.mochymusic.utils.OfflineMode.isOn) local?.let { listQueue(it.artist.name,database.artistSongsByCreateDateAsc(it.id).first(),request.shuffle) }
                 else {
                     val results = CatalogBackend.search(request.name, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_ARTIST).getOrNull()?.items.orEmpty().filterIsInstance<ArtistItem>()
-                    results.firstOrNull { VoiceSearch.nameMatch(it.title, request.name) == 3 }?.let { artistQueue(it,request.shuffle) }
+                    results.firstOrNull { VoiceSearch.nameMatch(it.title, request.name) == 3 }?.let { match -> CatalogBackend.artist(match.id).getOrNull()?.let { page -> songsQueue(request.name, topSongs(page).filter { song -> song.artists.any { VoiceSearch.nameMatch(it.name, request.name) == 3 } }, request.shuffle) } }
                         ?: CatalogBackend.search(request.name, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>().filter { song -> song.artists.any { VoiceSearch.nameMatch(it.name, request.name) == 3 } }.let { songsQueue(request.name, it, request.shuffle) }
                         ?: local?.let { listQueue(it.artist.name,database.artistSongsByCreateDateAsc(it.id).first(),request.shuffle) }
                 }

@@ -30,7 +30,9 @@ internal object LyraCommands {
             else -> {
                 val specific = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?)\\s+(?:la canción\\s+|el tema\\s+)?(.+?)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
                 val artist = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?|sorpréndeme con)\\s+(?:algo|una canción|una cancion|canciones|musica|música|alguna canción|alguna cancion|un poco)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
-                if (artist != null) { val entity = artist.groupValues[1].trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
+                if (key.startsWith("solo canciones de ")) LyraRequest.Native(clean.substringAfter(" de ", "").trim(), LyraRequest.Kind.Artist)
+                else if (key.startsWith("sorprendeme con ")) { val entity = clean.substringAfter(" con ", "").trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
+                else if (artist != null) { val entity = artist.groupValues[1].trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
                 else if (specific != null) LyraRequest.Native(specific.groupValues[1].trim() + " " + specific.groupValues[2].trim(), LyraRequest.Kind.Song)
                 else {
                     val query = clean.replace(Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?|play)\\s+", RegexOption.IGNORE_CASE), "").trim()
