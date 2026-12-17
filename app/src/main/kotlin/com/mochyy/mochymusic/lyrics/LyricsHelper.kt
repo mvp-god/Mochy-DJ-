@@ -47,7 +47,8 @@ constructor(
         if (!com.mochyy.mochymusic.modules.graph.AppRoutes.isLive(com.mochyy.mochymusic.modules.graph.Slot.Lyrics)) return emptyList()
         val preferences = context.dataStore.data.first()
         val preferred = preferences[PreferredLyricsProviderKey].toEnum(PreferredLyricsProvider.YOULYPLUS)
-        return LyricsProviderRegistry.effectiveProviderOrder(preferences[LyricsProviderOrderKey].orEmpty(), preferred)
+        val order = LyricsProviderRegistry.effectiveProviderOrder(preferences[LyricsProviderOrderKey].orEmpty(), preferred)
+        return (if (preferences[LyricsOrderOverrideKey] == true) order else order.sortedByDescending { LyricsAccuracyPolicy.preferredProvider(it) || LyricsAccuracyPolicy.preferredProvider(LyricsProviderRegistry.getDisplayName(it)) })
             // a source paused in the app graph keeps its place in the order but isn't asked
             .filterNot { com.mochyy.mochymusic.modules.graph.AppRoutes.isPaused(com.mochyy.mochymusic.modules.graph.Slot.Lyrics, it) }
             .mapNotNull { LyricsProviderRegistry.getProviderByName(it) }
@@ -117,18 +118,22 @@ constructor(
         var candidates = fetchIndexed(mediaMetadata, regular.take(FIRST_WAVE))
         // picking parses every candidate's lyrics, so it runs off the main thread the player calls from
         var best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
-        for ((order, provider) in regular.drop(FIRST_WAVE)) {
-            if (isSettled(mediaMetadata, best)) break
-            val found = fetchCandidate(mediaMetadata, provider, order) ?: continue
-            candidates = candidates + found
-            best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
+        // A line-timed answer is a fallback, not a reason to stop searching.
+        // Bound the extra wave to avoid flooding community services.
+        withTimeoutOrNull(8000L) {
+            for ((order, provider) in regular.drop(FIRST_WAVE).take(3)) {
+                if (isSettled(mediaMetadata, best)) break
+                val found = fetchCandidate(mediaMetadata, provider, order) ?: continue
+                candidates = candidates + found
+                best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
+            }
         }
         if (best == null && lastResort.isNotEmpty()) {
             candidates = candidates + fetchIndexed(mediaMetadata, lastResort)
             best = withContext(Dispatchers.Default) { pickBest(mediaMetadata, candidates, providers.size, orderFirst) }
         }
-        if (best == null) return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
-        val result = LyricsWithProvider(best.lyrics, best.providerName)
+        val selected = best ?: return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
+        val result = LyricsWithProvider(selected.lyrics, selected.providerName)
         bestCache.put(mediaMetadata.id, result)
         return result
     }
@@ -193,10 +198,13 @@ constructor(
             reportException(e)
             null
         }
-        val found = !lyrics.isNullOrBlank() && lyrics != LYRICS_NOT_FOUND
+        val validTiming = if (lyrics.isNullOrBlank() || lyrics == LYRICS_NOT_FOUND) false
+            else if (LyricsUtils.syncKind(lyrics) < LyricsUtils.SyncKind.LINE) true
+            else LyricsAccuracyPolicy.plausible(LyricsUtils.parseLyricsCached(lyrics),mediaMetadata.duration)
+        val found = validTiming
         // what the lyrics slot's smart sort learns from
         com.mochyy.mochymusic.modules.graph.ProviderStats.record(com.mochyy.mochymusic.modules.graph.Slot.Lyrics, provider.name, found)
-        if (lyrics.isNullOrBlank() || lyrics == LYRICS_NOT_FOUND) return null
+        if (!validTiming || lyrics.isNullOrBlank() || lyrics == LYRICS_NOT_FOUND) return null
         return ProviderCandidate(
             providerName = provider.name,
             lyrics = lyrics,
@@ -216,7 +224,7 @@ constructor(
 
     // good enough to stop asking: timed, and in the script the song's own title is written in when that isn't latin (romanised hindi counts for a hindi song)
     private fun isSettled(mediaMetadata: MediaMetadata, best: ProviderCandidate?): Boolean {
-        if (best == null || best.sync < LyricsUtils.SyncKind.LINE) return false
+        if (best == null || best.sync < LyricsUtils.SyncKind.WORD) return false
         val songScript = metadataScript(mediaMetadata)
         return !isNative(songScript) ||
             best.script == songScript ||
@@ -309,7 +317,7 @@ constructor(
                 else -> 1
             }
             val timedScore = if (c.sync >= LyricsUtils.SyncKind.LINE) 1 else 0
-            val base = scriptScore * ScriptWeight + timedScore * TimedWeight
+            val base = scriptScore * ScriptWeight + timedScore * TimedWeight + LyricsAccuracyPolicy.timingScore(c.sync)
 
             // with the override on, the user's sort comes straight after the language and the timing
             if (orderFirst) return@maxByOrNull base + providerCount - c.order
@@ -324,7 +332,8 @@ constructor(
                 providerCount - c.order
             }
 
-            base + preferredBonus + featureScore(c) * FeatureWeight + orderScore
+            base + preferredBonus + featureScore(c) * FeatureWeight + orderScore +
+                if (c.sync == LyricsUtils.SyncKind.WORD && (LyricsAccuracyPolicy.preferredProvider(c.providerName) || LyricsAccuracyPolicy.preferredProvider(LyricsProviderRegistry.getDisplayName(c.providerName)))) 30_000 else 0
         }?.value
     }
 
