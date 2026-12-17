@@ -80,11 +80,11 @@ suspend fun ownMusicVideo(mediaId: String): OfficialMusicVideo? =
     CatalogBackend.resolveVideoStreams(mediaId).getOrNull()?.toVideoStreams()?.let { OfficialMusicVideo(mediaId, it) }
 
 suspend fun findOfficialMusicVideoId(title: String, artist: String): String? =
-    findVideoCandidates(title,artist).firstOrNull()
+    findVideoCandidates(title,artist,allowRelated = false).firstOrNull()
 
-private suspend fun findVideoCandidates(title: String, artist: String): List<String> {
+private suspend fun findVideoCandidates(title: String, artist: String, allowRelated: Boolean = true): List<String> {
     if (title.isBlank() || artist.isBlank() || !CatalogBackend.isAvailable.value) return emptyList()
-    val key = listOf(CatalogBackend.activeModuleId,title,artist).joinToString("|")
+    val key = listOf(CatalogBackend.activeModuleId,title,artist,allowRelated.toString()).joinToString("|")
     OfficialVideoIdCache.get(key)?.let { return it }
     val queries = listOf("$title $artist","$title $artist official music video").distinct()
     val candidates = mutableListOf<Pair<String,Int>>()
@@ -96,7 +96,7 @@ private suspend fun findVideoCandidates(title: String, artist: String): List<Str
             val rank = CinematicVideoPolicy.rank(title,normalizedArtistNames(artist),candidate.title,
                 candidate.artists.flatMap { normalizedArtistNames(it.name) },
                 candidate.musicVideoType == WatchEndpoint.MUSIC_VIDEO_TYPE_OMV) ?: continue
-            candidates += candidate.id to rank
+            if (allowRelated || rank == 2) candidates += candidate.id to rank
         }
         if (candidates.count { it.second == 2 } >= 2) break
     }
