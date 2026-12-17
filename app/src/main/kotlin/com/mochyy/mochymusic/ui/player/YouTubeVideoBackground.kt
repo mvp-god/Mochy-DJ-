@@ -5,6 +5,8 @@ package com.mochyy.mochymusic.ui.player
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -35,6 +37,7 @@ fun YouTubeVideoBackground(
     onShowingChange: ((Boolean) -> Unit)? = null,
     // 0 zooms the video to fill, 1 shows all of it with room round it
     fit: () -> Float = { 0f },
+    onFailure: (() -> Unit)? = null,
 ) {
     if (video == null) return
     // a decoder for every song skipped past ran memory past a gigabyte and got the app killed, so the video waits for the song to stay
@@ -46,6 +49,26 @@ fun YouTubeVideoBackground(
         androidx.compose.runtime.snapshotFlow { session.hasFrame }.collect { currentOnShowing?.invoke(it) }
     }
     androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
+    val currentFailure by rememberUpdatedState(onFailure)
+    // Stop a failed background instead of obscuring the canvas with a frozen frame.
+    androidx.compose.runtime.LaunchedEffect(session,isPlaying) {
+        if (isPlaying && !session.hasFrame && currentFailure != null) {
+            val ready = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                androidx.compose.runtime.snapshotFlow { session.hasFrame }.first { it }
+            }
+            if (ready != true) currentFailure?.invoke()
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(session,isPlaying) {
+        if (isPlaying && currentFailure != null) {
+            androidx.compose.runtime.snapshotFlow { session.isStalled }.collectLatest { stalled ->
+                if (stalled) {
+                    kotlinx.coroutines.delay(12_000L)
+                    if (session.isStalled) currentFailure?.invoke()
+                }
+            }
+        }
+    }
     val playing by rememberUpdatedState(isPlaying)
     DriveYouTubeVideo(session, video, isPlaying, autoCap = BackgroundAutoCap)
     Box(modifier = modifier) {
