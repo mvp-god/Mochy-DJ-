@@ -5,6 +5,9 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,13 +105,13 @@ internal fun LyraHomePanel(
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!heard.isNullOrBlank()) query = heard
+            if (!heard.isNullOrBlank()) { query = heard; submit(heard) }
         }
     }
     Card(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Lyra", style = MaterialTheme.typography.titleMedium)
-            Text(localized("Tu asistente musical", "Your music assistant"), style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.background(Brush.linearGradient(listOf(Color(0xFF075A39), Color(0xFF267C40), Color(0xFF77751E)))).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Text(localized("Tu asistente musical", "Your music assistant"), color = Color.White, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(enabled = !busy, onClick = { submit("sorpréndeme") }) {
                     Text(localized("Sorpréndeme", "Surprise me"))
