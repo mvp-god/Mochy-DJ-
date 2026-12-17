@@ -59,6 +59,32 @@ class VoicePicker(
         }
     }
 
+    /** Lyra refuses weak artist/song matches instead of playing an unrelated first hit. */
+    suspend fun queueForLyra(request: VoiceRequest): Queue? = withContext(Dispatchers.IO) {
+        when (request) {
+            is VoiceRequest.Artist -> {
+                val local = database.searchArtists(request.name).first().firstOrNull { VoiceSearch.nameMatch(it.artist.name, request.name) == 3 }
+                if (com.mochyy.mochymusic.utils.OfflineMode.isOn) local?.let { listQueue(it.artist.name,database.artistSongsByCreateDateAsc(it.id).first(),request.shuffle) }
+                else {
+                    val results = CatalogBackend.search(request.name, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_ARTIST).getOrNull()?.items.orEmpty().filterIsInstance<ArtistItem>()
+                    results.firstOrNull { VoiceSearch.nameMatch(it.title, request.name) == 3 }?.let { artistQueue(it,request.shuffle) }
+                        ?: local?.let { listQueue(it.artist.name,database.artistSongsByCreateDateAsc(it.id).first(),request.shuffle) }
+                }
+            }
+            is VoiceRequest.Song -> {
+                val found = if (com.mochyy.mochymusic.utils.OfflineMode.isOn) emptyList() else CatalogBackend.search(request.text,com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>()
+                found.filterExplicit(hideExplicit).filterVideoSongs(hideVideos).firstOrNull {
+                    VoiceSearch.nameMatch(it.title + " " + it.artists.joinToString(" ") { a -> a.name },request.text) >= 2 ||
+                        VoiceSearch.nameMatch(it.title,request.text) == 3
+                }?.let(::radio) ?: database.searchSongs(request.text).first().filter {
+                    VoiceSearch.nameMatch(it.song.title + " " + it.artists.joinToString(" ") { a -> a.name },request.text) >= 2 ||
+                        VoiceSearch.nameMatch(it.song.title,request.text) == 3
+                }.let { listQueue(request.text,it,false) }
+            }
+            else -> queueFor(request)
+        }
+    }
+
     // "play music" with nothing queued yet: the same quick picks the home screen opens with
     private suspend fun startingPoint(): Queue? {
         val monthAgo = System.currentTimeMillis() - MonthMs

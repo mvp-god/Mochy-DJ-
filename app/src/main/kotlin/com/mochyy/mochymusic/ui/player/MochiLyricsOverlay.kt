@@ -36,6 +36,11 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     val entity by connection.currentLyrics.collectAsState(initial = null)
     val vm: LyricsScreenViewModel = hiltViewModel()
     LaunchedEffect(metadata?.id) { metadata?.let(vm::ensureLyricsLoaded) }
+    val (motionStyle) = rememberEnumPreference(LyricsMotionStyleKey,defaultValue = LyricsMotionStyle.MOTION)
+    val (highBloom) = rememberPreference(LyricsHighBloomKey,defaultValue = true)
+    val (size) = rememberPreference(CinematicLyricsStyle.SizeKey,defaultValue = 17)
+    val (initial) = rememberPreference(CinematicLyricsStyle.InitialKey,defaultValue = CinematicLyricsStyle.initialColors.first())
+    val (sung) = rememberPreference(CinematicLyricsStyle.SungKey,defaultValue = CinematicLyricsStyle.sungColors.first())
     val current = entity?.takeIf { it.id == metadata?.id }
     val lines = remember(current?.lyrics) {
         val raw = current?.lyrics
@@ -51,16 +56,11 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
         }.distinctUntilChanged()
     }.collectAsState(initial = -1)
     val entry = lines.getOrNull(index)?.takeIf { it.text.isNotBlank() } ?: return
-    val (motionStyle) = rememberEnumPreference(LyricsMotionStyleKey,defaultValue = LyricsMotionStyle.MOTION)
-    val (highBloom) = rememberPreference(LyricsHighBloomKey,defaultValue = true)
-    val (size) = rememberPreference(CinematicLyricsStyle.SizeKey,defaultValue = 17)
-    val (initial) = rememberPreference(CinematicLyricsStyle.InitialKey,defaultValue = CinematicLyricsStyle.initialColors.first())
-    val (sung) = rememberPreference(CinematicLyricsStyle.SungKey,defaultValue = CinematicLyricsStyle.sungColors.first())
     val shown = rememberShownLyric(entry)
     Box(modifier.fillMaxWidth().clipToBounds().background(
         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Transparent))
     ),contentAlignment = Alignment.Center) {
-        key(metadata?.id,index) {
+        key(metadata?.id,index,size,initial,sung) {
             LyricsGlowLine(
                 entry = shown.entry,
                 state = LyricsLineState.ACTIVE,

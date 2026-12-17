@@ -264,9 +264,9 @@ fun LyricsGlowLine(
         target = if (compactOverlay) overlayInitial else if (state == LyricsLineState.ACTIVE) Color.White else baseColor,
         spec = tween(durationMillis = 600),
     )
-    val textColor = remember(lineColor) { ColorProducer { lineColor.value } }
+    val textColor = remember(lineColor,compactOverlay,overlayInitial,overlaySung) { ColorProducer { if (compactOverlay) overlaySung else lineColor.value } }
     val unsungAlpha = if (compactOverlay) 1f else if (blend != null) TintedUnsungAlpha else ActiveUnsungAlpha
-    val unsungColor = remember(lineColor, unsungAlpha) { ColorProducer { lineColor.value.copy(alpha = unsungAlpha) } }
+    val unsungColor = remember(lineColor, unsungAlpha,compactOverlay,overlayInitial) { ColorProducer { if (compactOverlay) overlayInitial else lineColor.value.copy(alpha = unsungAlpha) } }
     val readingColor = remember(lineColor) { ColorProducer { lineColor.value.copy(alpha = 0.4f) } }
     val subLineColor = remember(lineColor) { ColorProducer { lineColor.value.copy(alpha = 0.6f) } }
     val translationColor = remember(lineColor) { ColorProducer { lineColor.value.copy(alpha = 0.5f) } }

@@ -79,6 +79,7 @@ fun YouTubeVideoBackground(
             glassActive = { playing },
             onFrameColors = onFrameColors,
             fit = fit,
+            stableBackgroundCrop = true,
             modifier = Modifier.fillMaxSize(),
         )
         // the cover shows until the first picture, so only a picture that froze mid-song gets a loader

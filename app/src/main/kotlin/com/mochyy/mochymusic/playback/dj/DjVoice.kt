@@ -131,7 +131,28 @@ internal object DjVoice {
     private val staged = FmCachedStage()
     private var retryAt = 0L
     private var retryModel = ""
-    private fun cache(context: Context) = FishVoiceCache(File(context.cacheDir, "dj-fish"))
+    private fun cache(context: Context): FishVoiceCache {
+        val dir = File(context.noBackupFilesDir, "dj-fish")
+        dir.mkdirs()
+        val old = File(context.cacheDir, "dj-fish")
+        old.listFiles().orEmpty().filter { it.name.matches(Regex("[0-9a-f]{64}\\.mp3")) }.forEach { file ->
+            val target = File(dir, file.name)
+            if (target.exists()) file.delete()
+            else if (FishCachePolicy.valid(file)) runCatching {
+                if (!file.renameTo(target)) { file.copyTo(target); file.delete() }
+            }
+        }
+        val used = dir.listFiles().orEmpty().sumOf { it.length() }
+        val bytes = LyraCachePolicy.budget(prefs(context).getInt("lyraCacheMiB", 200), used, dir.usableSpace)
+        return FishVoiceCache(dir, bytes, (bytes / LyraCachePolicy.MiB * 16).coerceIn(1L, 16384L).toInt())
+    }
+    private fun connected(context: Context): Boolean {
+        if (OfflineMode.isOn) return false
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }.getOrDefault(false)
+    }
     private fun model(pref: android.content.SharedPreferences) =
         FmVoiceModelPolicy.cloudModel(pref.getString("fish_model", "s3-pro-free"))
 
@@ -147,6 +168,7 @@ internal object DjVoice {
     suspend fun stageCached(context: Context, message: String, personality: FmPersonality) = withContext(Dispatchers.IO) {
         fishMutex.withLock {
             val pref=prefs(context)
+            if (!LyraCachePolicy.reuse(LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")), connected(context))) return@withLock
             val m=model(pref) ?: return@withLock
             val id=pref.getString("fish_voice","").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withLock
             val spoken=FmExpressiveVoice.fishText(m,personality,message,pref.getBoolean("fmExpressiveFish",true),false)
@@ -159,7 +181,7 @@ internal object DjVoice {
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
      * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
      */
-    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false): PreparedDjSpeech {
+    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList()): PreparedDjSpeech {
         if (provider != "fish") return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
         val clips = mutableListOf<File>()
         var delivered = false
@@ -172,32 +194,42 @@ internal object DjVoice {
                     val model = model(pref) ?: throw IllegalStateException("Modelo Fish no compatible; se usa voz local")
                     if (retryModel != model) { retryModel = model; retryAt = 0L }
                     val store = cache(context)
+                    val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
+                    val online = connected(context)
+                    val reuseCache = LyraCachePolicy.reuse(mode, online)
                     val expressive = pref.getBoolean("fmExpressiveFish", true)
                     fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
                     val fishMessage = spoken(message)
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
-                    val stagedBytes=staged.take(fullKey,SystemClock.elapsedRealtime())
+                    val stagedBytes=if (reuseCache) staged.take(fullKey,SystemClock.elapsedRealtime()) else null
                     val stagedFile=stagedBytes?.let { bytes ->
                         val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
                         try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
                     }
-                    val fullHit = stagedFile ?: store.hit(fullKey, context.cacheDir)
+                    val fullHit = stagedFile ?: if (reuseCache) store.hit(fullKey, context.cacheDir) else null
                     if (fullHit != null) {
                         clips += fullHit
                         return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
+                    }
+                    if (reuseCache) {
+                        for (alternative in alternatives.asSequence().distinct().take(100)) {
+                            val alt = store.hit(FishCachePolicy.key(model,id,spoken(alternative)), context.cacheDir) ?: continue
+                            clips += alt
+                            return@withLock "Fish · caché contextual"
+                        }
                     }
                     var requested = false
                     val parts = FishCachePolicy.parts(message, prefix, detail)
                     // Prefer one full request when neither fragment is cached; no speculative requests.
                     val candidates = parts.map { spoken(it) }
                     // Prefer one intact utterance for prosody. Reuse split clips only if every part is cached.
-                    val reuse = FmVoiceModelPolicy.reuseFragments(candidates.size,candidates.all { store.contains(FishCachePolicy.key(model,id,it)) })
+                    val reuse = reuseCache && FmVoiceModelPolicy.reuseFragments(candidates.size,candidates.all { store.contains(FishCachePolicy.key(model,id,it)) })
                     for (part in if (reuse) candidates else listOf(fishMessage)) {
                         currentCoroutineContext().ensureActive()
                         val hash = FishCachePolicy.key(model, id, part)
-                        val hit = store.hit(hash, context.cacheDir)
+                        val hit = if (reuseCache) store.hit(hash, context.cacheDir) else null
                         if (hit != null) { clips += hit; continue }
-                        if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
+                        if (!LyraCachePolicy.cloud(mode, online) || !FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
                             throw IllegalStateException("Fish sin conexión o en espera")
                         val secret = key(context, "fish")
                         require(secret.isNotBlank()) { "Falta la clave API" }

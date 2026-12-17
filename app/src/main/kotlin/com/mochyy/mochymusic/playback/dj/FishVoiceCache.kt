@@ -5,9 +5,9 @@ import java.security.MessageDigest
 
 /** Exact text/model/voice key, compatible with existing Fish prefix audio. */
 internal object FishCachePolicy {
-    const val MaxBytes = 32L * 1024 * 1024
+    const val MaxBytes = 200L * 1024 * 1024
     const val MaxClip = 8L * 1024 * 1024
-    const val MaxEntries = 512
+    const val MaxEntries = 3200
     private const val Hex = "0123456789abcdef"
     fun key(model: String, voice: String, text: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -56,7 +56,7 @@ internal object FishCachePolicy {
 }
 
 /** Accessed under DjVoice's coroutine mutex. Playback always gets an independent temporary copy. */
-internal class FishVoiceCache(private val dir: File) {
+internal class FishVoiceCache(private val dir: File, private val maxBytes: Long = FishCachePolicy.MaxBytes, private val maxEntries: Int = FishCachePolicy.MaxEntries) {
     private companion object { val CacheName = Regex("[0-9a-f]{64}\\.mp3") }
     private fun entries() = dir.listFiles().orEmpty().filter { it.isFile && CacheName.matches(it.name) }
     fun contains(key: String): Boolean = FishCachePolicy.valid(File(dir, "$key.mp3"))
@@ -95,7 +95,7 @@ internal class FishVoiceCache(private val dir: File) {
             if (file.name.startsWith("pending-")) file.delete()
             else if (CacheName.matches(file.name)) files.add(file)
         }
-        FishCachePolicy.evictions(files.map { Triple(it.name, it.length(), it.lastModified()) })
+        FishCachePolicy.evictions(files.map { Triple(it.name, it.length(), it.lastModified()) }, maxBytes, maxEntries)
             .forEach { File(dir, it).delete() }
     }
     fun stats(): Pair<Int, Long> = entries().let { it.size to it.sumOf(File::length) }

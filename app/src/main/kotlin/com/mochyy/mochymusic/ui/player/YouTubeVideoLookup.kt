@@ -86,13 +86,13 @@ private suspend fun findVideoCandidates(title: String, artist: String, allowRela
     if (title.isBlank() || artist.isBlank() || !CatalogBackend.isAvailable.value) return emptyList()
     val key = listOf(CatalogBackend.activeModuleId,title,artist,allowRelated.toString()).joinToString("|")
     OfficialVideoIdCache.get(key)?.let { return it }
-    val queries = listOf("$title $artist","$title $artist official music video").distinct()
+    val queries = listOf("$title $artist","$title $artist video oficial", "$title ${normalizedArtistNames(artist).firstOrNull().orEmpty()} official music video").distinct()
     val candidates = mutableListOf<Pair<String,Int>>()
     for (query in queries) {
         val result = kotlinx.coroutines.withTimeoutOrNull(3500L) {
             CatalogBackend.search(query,SearchFilter.FILTER_VIDEO).getOrNull()
         } ?: continue
-        for (candidate in result.items.filterIsInstance<SongItem>().take(30)) {
+        for (candidate in result.items.filterIsInstance<SongItem>().take(40)) {
             val rank = CinematicVideoPolicy.rank(title,normalizedArtistNames(artist),candidate.title,
                 candidate.artists.flatMap { normalizedArtistNames(it.name) },
                 candidate.musicVideoType == WatchEndpoint.MUSIC_VIDEO_TYPE_OMV) ?: continue
@@ -100,7 +100,7 @@ private suspend fun findVideoCandidates(title: String, artist: String, allowRela
         }
         if (candidates.count { it.second == 2 } >= 2) break
     }
-    val ids = candidates.sortedByDescending { it.second }.map { it.first }.distinct().take(3)
+    val ids = candidates.sortedByDescending { it.second }.map { it.first }.distinct().take(5)
     if (ids.isNotEmpty()) OfficialVideoIdCache.put(key,ids)
     return ids
 }
@@ -136,9 +136,8 @@ fun rememberSongVideoLookup(
 ): SongVideoLookup {
     val edits by SongEdits.all.collectAsState()
     val pick = edits[mediaId]?.let { if (it.noVideo) NoVideoPick else it.videoId }
-    val firstId = remember { mediaId }
-    var found by remember(mediaId, pick) {
-        mutableStateOf(if (enabled && mediaId == firstId) cachedVideo(mediaId, isVideoSong) else null)
+    var found by remember(mediaId, pick, enabled) {
+        mutableStateOf(if (enabled) cachedVideo(mediaId, isVideoSong) else null)
     }
     var searching by remember(mediaId, pick) { mutableStateOf(enabled && found == null) }
     LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick) {

@@ -138,6 +138,7 @@ fun YouTubeVideoSurface(
     onAmbient: ((VideoAmbient) -> Unit)? = null,
     // the flagship's moving backdrop, fed four tones from the same frames the bars are read from
     onFrameColors: ((List<Color>) -> Unit)? = null,
+    stableBackgroundCrop: Boolean = false,
 ) {
     val context = LocalContext.current
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -168,6 +169,7 @@ fun YouTubeVideoSurface(
     // how much of the frame, per side, is black bar the view zooms past
     val barInsetX = remember(session) { Animatable(0f) }
     val barInsetY = remember(session) { Animatable(0f) }
+    val cropLock = remember(session) { com.mochyy.mochymusic.ui.player.BackgroundCropLock() }
 
     val surfaceLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session, surfaceLifecycle) {
@@ -196,8 +198,15 @@ fun YouTubeVideoSurface(
                     Triple(r, e, t)
                 }
                 val now = SystemClock.uptimeMillis()
-                if (vertical.offer(reading.vertical, now)) launch { barInsetY.animateTo(vertical.inset, zoomSpec) }
-                if (horizontal.offer(reading.horizontal, now)) launch { barInsetX.animateTo(horizontal.inset, zoomSpec) }
+                if (stableBackgroundCrop) {
+                    cropLock.offer(reading)?.let { (x,y) ->
+                        launch { barInsetX.animateTo(x, zoomSpec) }
+                        launch { barInsetY.animateTo(y, zoomSpec) }
+                    }
+                } else {
+                    if (vertical.offer(reading.vertical, now)) launch { barInsetY.animateTo(vertical.inset, zoomSpec) }
+                    if (horizontal.offer(reading.horizontal, now)) launch { barInsetX.animateTo(horizontal.inset, zoomSpec) }
+                }
                 currentOnAmbient?.invoke(edges)
                 currentOnFrameColors?.invoke(tones)
             }

@@ -26,11 +26,8 @@ class AudioFxChainProcessor(
     private val silence: SilenceDetectorAudioProcessor,
     private val haptic: HapticAudioProcessor,
     private val crossmix: CrossmixTransitionAudioProcessor,
-    private val karaokeAllowed: () -> Boolean = { false },
 ) : AudioProcessor {
 
-    private val karaoke = LyraKaraokeStage()
-    private var karaokeFormat = AudioProcessor.AudioFormat.NOT_SET
     private var activeMask = 0
     private var pendingMask = 0
     private var configuredOutput = AudioProcessor.AudioFormat.NOT_SET
@@ -151,15 +148,6 @@ class AudioFxChainProcessor(
             }
         }
 
-        // The lightweight optional effect runs only on the regular stereo PCM16 sink.
-        if (karaokeFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT &&
-            karaokeFormat.channelCount == 2 && karaokeAllowed()) {
-            karaoke.process(cur, LyraKaraokeState.reduction.value, karaokeFormat.sampleRate)?.let {
-                cur = it
-                owned = true
-            }
-        } else karaoke.reset()
-
         // never hand back the codec's own input buffer unowned since media3 releases it once consumed
         if (!owned) {
             val size = cur.remaining()
@@ -204,8 +192,6 @@ class AudioFxChainProcessor(
         outputBuffer = EMPTY_BUFFER
         inputEnded = false
         activeMask = pendingMask
-        karaokeFormat = configuredOutput
-        karaoke.reset()
         if ((activeMask and BitEq) != 0) eq.flush()
         if ((activeMask and BitMixer) != 0) mixer.flush()
         if ((activeMask and BitStage) != 0) stage.flush()
@@ -224,8 +210,6 @@ class AudioFxChainProcessor(
         activeMask = 0
         pendingMask = 0
         configuredOutput = AudioProcessor.AudioFormat.NOT_SET
-        karaokeFormat = AudioProcessor.AudioFormat.NOT_SET
-        karaoke.reset()
         eq.reset()
         mixer.reset()
         stage.reset()

@@ -159,7 +159,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             updateStatus(blocked ?: "Esperando reproducción")
             return
         }
-        val introEnabled = prefs.getBoolean("fmSmartIntro", false)
+        val introEnabled = prefs.getBoolean("fmSmartIntro", true)
         val mode = if (introEnabled) FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive")) else "overlay"
         if (introEnabled && id != null) intro.load(key, id) else intro.clear()
         val metadata = item.metadata?.takeIf { it.id == id }
@@ -174,7 +174,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             if (ownedPause && (player.playWhenReady || !pauseAllowed(player))) { cancelForTransport(); return }
             val end = activeIntroEnd
             if (active?.isActive == true && end != null && SmartIntroWindow.stop(end, player.currentPosition)) {
-                if (mode == "intro") {
+                if (mode == "intro" || mode == "adaptive") {
                     generation++; gate.interrupted(now); cancel()
                     updateStatus("Ventana instrumental terminada")
                     return
@@ -189,9 +189,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             return
         }
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
-        val songPending = prefs.getBoolean("announceSongs", true) && title.isNotBlank() &&
-            gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L)
-        val greetingPending = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
+        val lyraKind = LyraSpeechRequests.peek(id)
+        val songPending = title.isNotBlank() && (lyraKind != null || prefs.getBoolean("announceSongs", true) &&
+            gate.canStart(now, prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L))
+        val day = java.time.LocalDate.now().toString()
+        val greetingPending = intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now) &&
+            prefs.getString("lyraGreetingDay", "") != day
         val contextCandidate = if (contextPending && metadata != null) {
             val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
             contextLoader.artistFact(metadata)?.takeIf { FmContextKind.ARTIST in enabledKinds } ?:
@@ -278,15 +281,23 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val genre = metadata?.let { contextLoader.snapshot(it).genre?.value }
         val artistIdentity = metadata?.artists?.singleOrNull()?.id
         val contextualPrefix = if (songDue && phrasesEnabled && historyAllowed()) continuity.prefix(id.orEmpty(),artistIdentity,genre) else null
-        val songPhrase = if (songDue && phrasesEnabled) contextualPrefix ?: choose(FmIntervention.SONG) else null
+        val songPhrase = if (songDue && phrasesEnabled && lyraKind == null) contextualPrefix ?: choose(FmIntervention.SONG) else null
         val artist = item.mediaMetadata.artist?.toString().orEmpty()
         val prefix = songPhrase?.trimEnd(':', '.', '…')?.plus(".")
         val detail = title + if (artist.isBlank()) "." else ", de " + artist + "."
-        val songText = if (songDue) (songPhrase?.trimEnd(':', '.', '…')?.plus(": ") ?: "Suena ") + detail else null
-        val hourText = if (hourDue) FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage()) else null
-        val greeting = if (greetingDue) FmExpressiveVoice.render(choose(FmIntervention.GREETING), greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 0..5 -> "Buena madrugada"; in 6..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches"
-        }) else null
+        val lyraTemplates = if (songDue && lyraKind != null) LyraVoiceComposer.templates(profile,lyraKind) else emptyList()
+        val lyraKey = "lyra_" + profile.id + "_" + lyraKind?.name
+        val lyraTemplate = lyraTemplates.takeIf { it.isNotEmpty() }?.let { it[rotation.peek(lyraKey,it.size,diversity.blocked(it))] }
+        val songText = if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist) }
+            ?: (songPhrase?.trimEnd(':', '.', '…')?.plus(": ") ?: "Suena ") + detail else null
+        val cal = Calendar.getInstance()
+        val shortClock = LyraVoiceComposer.clock(cal.get(Calendar.HOUR).let { if (it == 0) 12 else it },cal.get(Calendar.MINUTE))
+        val hourText = if (hourDue) when (prefs.getString("lyraClockStyle","minimal")) {
+            "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage())
+            "radio" -> "En Mochi DJ, " + shortClock.replaceFirstChar { it.lowercase() }
+            else -> shortClock
+        } else null
+        val greeting = if (greetingDue) LyraVoiceComposer.greeting(cal.get(Calendar.HOUR_OF_DAY)) else null
         val fact = if (factDue) choose(FmIntervention.FACT) else null
         val bulletinText = external?.let { FmExpressiveVoice.render(choose(if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS), data = it.text) }
         val contextText = contextFact?.let { FmExpressiveVoice.render(choose(FmIntervention.CONTEXT), data = it.text) }
@@ -311,7 +322,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 val split = !hourDue && !factDue && !greetingDue && songDue && songPhrase != null
                 // Keep original prefix assets and reuse the title/artist separately, both from Fish.
                 val titleDetail = title + if (artist.isBlank()) "." else ", de " + artist + "."
-                val prepared = DjVoice.prepare(app, provider, message, prefix.takeIf { split }, titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS)
+                val alternatives = if (lyraTemplate != null && !hourDue && !factDue && contextFact == null && external == null)
+                    lyraTemplates.map { listOfNotNull(greeting,LyraVoiceComposer.render(it,artist)).joinToString(" ") } else emptyList()
+                val prepared = DjVoice.prepare(app, provider, message, prefix.takeIf { split }, titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS, alternatives)
                 clips += prepared.files
                 val voiceSource = prepared.source
                 val duration = SmartIntroLoader.speechDuration(clips)
@@ -337,6 +350,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     !valid() || DjVoice.provider(app) != provider && provider == "fish") return@launch
                 val fits = fitsIntro()
                 val pause = introEnabled && FmAdaptivePolicy.shouldPause(mode, pausePriority, fits, pauseAllowed(player), duration)
+                if (introEnabled && mode == "adaptive" && songDue && !fits && !pause) { updateStatus("FM · sin ventana segura"); return@launch }
                 if (introEnabled && mode == "intro" && !fits) { updateStatus("Intro inteligente · locución no cabe"); return@launch }
                 // An adaptive song is not dropped just for missing timing metadata; safe overlay is the last fallback.
                 activeIntroEnd = if (!pause && introEnabled && fits && mode != "overlay" && (pausePriority || mode == "intro")) intro.end else null
@@ -414,6 +428,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             speechInProgress = true
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
+                                if (lyraTemplate != null) { LyraSpeechRequests.consume(id); rotation.consume(lyraKey,lyraTemplates.size); diversity.consume(lyraTemplate) }
                                 gate.started(SystemClock.elapsedRealtime())
                                 if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
                             }
@@ -424,7 +439,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             }
                             prefs.edit().putString("fmActivePersonality",profile.label).apply()
                             if (factDue) facts.consumed()
-                            if (greetingDue) intelligence.consumeGreeting()
+                            if (greetingDue) { intelligence.consumeGreeting(); prefs.edit().putString("lyraGreetingDay",day).apply() }
                             if (external != null) bulletins.consume(external)
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                         }

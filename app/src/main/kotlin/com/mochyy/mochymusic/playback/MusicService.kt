@@ -1851,10 +1851,6 @@ class MusicService :
             silence = silenceProcessor,
             haptic = hapticAudioProcessor,
             crossmix = crossmixProcessor,
-            karaokeAllowed = {
-                audioPass.status.value is AudioPass.Status.Off &&
-                    audioOutputs.mixer.value?.bitPerfect != true
-            },
         )
 
         val player = ExoPlayer.Builder(this)
@@ -2708,6 +2704,7 @@ class MusicService :
         manual: List<MediaItem> = upcomingManualItems(),
     ) {
         currentQueue = queue
+        com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.begin(queue)
         radioByChoice = false
         queueMoodRequest++
         queueMoodJob?.cancel()
@@ -2770,7 +2767,7 @@ class MusicService :
             queueTitle = initialStatus.title
         }
         if (initialStatus.items.isEmpty()) return
-
+        com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.resolve(queue, initialStatus.items.getOrNull(initialStatus.mediaItemIndex)?.mediaId)
         rememberSmartRadio(queue, initialStatus.items)
         originalQueueSize = initialStatus.items.size + manual.size
         if (preloadId != null) {

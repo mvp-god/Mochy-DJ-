@@ -17,9 +17,19 @@ internal object CinematicVideoPolicy {
         val target = key(normalizeCanvasSongTitle(title))
         val actual = key(normalizeCanvasSongTitle(candidate))
             .replace(Regex("""\s+(?:official music video|official visualizer|official visualiser|official video|video oficial)$"""),"").trim()
-        if (target.isBlank() || actual != target) return null
+        if (target.isBlank()) return null
         val wanted = artists.map(::key).filter(String::isNotBlank).toSet()
         if (wanted.isEmpty() || credits.map(::key).none { it in wanted }) return null
+        // Accept artist credits appended or prepended to the exact title, not arbitrary fuzzy words.
+        val cleaned = actual.replace(Regex("""\s+(?:official music video|official video|video oficial|official visualizer)$"""), "").trim()
+        val residual = when {
+            cleaned == target -> ""
+            cleaned.startsWith(target + " ") -> cleaned.removePrefix(target + " ")
+            cleaned.endsWith(" " + target) -> cleaned.removeSuffix(" " + target)
+            else -> return null
+        }
+        val creditWords = (wanted + credits.map(::key)).flatMap { it.split(" ") }.toSet() + setOf("ft","feat","featuring","con","y","x","with")
+        if (residual.isNotBlank() && residual.split(" ").any { it !in creditWords }) return null
         return if (official) 2 else if (related.containsMatchIn(raw)) 1 else null
     }
 }

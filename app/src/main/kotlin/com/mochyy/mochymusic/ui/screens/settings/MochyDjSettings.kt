@@ -54,12 +54,15 @@ internal fun MochyDjSettings() {
     var gain by remember { mutableStateOf(DjVoice.gain(context).toFloat()) }
     var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
-    var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", false)) }
+    var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", true)) }
     var introMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive"))) }
     var expressive by remember { mutableStateOf(prefs.getBoolean("fmExpressiveFish", true)) }
     var phrases by remember { mutableStateOf(prefs.getBoolean("phrasesEnabled", true)) }
     var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
     var cacheBusy by remember { mutableStateOf(false) }
+    var cacheCapacity by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.capacity(prefs.getInt("lyraCacheMiB", 200))) }
+    var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
+    var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "minimal") ?: "minimal") }
     var lastVoice by remember { mutableStateOf(prefs.getString("fmVoiceSource", "Sin locuciones recientes").orEmpty()) }
     var fishBulletins by remember { mutableStateOf(prefs.getBoolean("fishBulletins", true)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
@@ -187,6 +190,13 @@ internal fun MochyDjSettings() {
             }
             Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los boletines y curiosidades pueden intervenir sobre música atenuada aunque no haya una introducción. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
         }
+        Text("Anuncio horario", style = MaterialTheme.typography.titleMedium)
+        listOf("minimal" to "Minimalista", "radio" to "Radio FM", "expressive" to "Expresivo").forEach { (id,label) ->
+            Row {
+                RadioButton(selected = clockStyle == id, onClick = { clockStyle = id; prefs.edit().putString("lyraClockStyle",id).apply() })
+                Text(label)
+            }
+        }
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
         }
@@ -206,8 +216,26 @@ internal fun MochyDjSettings() {
                 } else message = "No se pudo cifrar la clave; no se guardó"
             }) { Text("Guardar configuración") }
             TextButton(onClick = { DjVoice.setKey(context, "fish", null); secret = ""; message = "Clave eliminada" }) { Text("Eliminar clave") }
-            Text("Caché automática Fish · hasta 32 MiB / 512 clips", style = MaterialTheme.typography.titleMedium)
-            Text("Primero reutiliza audio de la misma voz y modelo, incluso una locución próxima ya guardada. No genera voz en la nube por adelantado. Si falla Fish o el modelo no es compatible, usa Android TTS para toda la locución. Android puede liberar esta caché.", style = MaterialTheme.typography.bodySmall)
+            Text("Lyra Voice Cache · biblioteca persistente", style = MaterialTheme.typography.titleMedium)
+            Text("Almacenamiento máximo", style = MaterialTheme.typography.bodyMedium)
+            listOf(32 to "Ahorro · 32 MiB", 100 to "Equilibrado · 100 MiB", 200 to "Recomendado · 200 MiB", 500 to "Uso frecuente · 500 MiB", 1024 to "Biblioteca amplia · 1 GiB", 0 to "Expansión inteligente · hasta 1 GiB").forEach { (id,label) ->
+                Row {
+                    RadioButton(selected = cacheCapacity == id, onClick = {
+                        cacheCapacity = id; prefs.edit().putInt("lyraCacheMiB",id).apply()
+                    })
+                    Text(label)
+                }
+            }
+            Text("Uso de voces", style = MaterialTheme.typography.bodyMedium)
+            listOf("auto" to "Automático · reutilizar primero", "collect" to "Descargar y guardar voces nuevas", "offline" to "Solo biblioteca local · sin Fish").forEach { (id,label) ->
+                Row {
+                    RadioButton(selected = cacheMode == id, onClick = {
+                        cacheMode = id; prefs.edit().putString("lyraCacheMode",id).apply()
+                    })
+                    Text(label)
+                }
+            }
+            Text("Los audios se guardan en disco, no en RAM. El modo descarga genera solo locuciones solicitadas durante el uso. Sin red se prioriza la biblioteca, después TTS local. El modo automático reserva espacio libre.", style = MaterialTheme.typography.bodySmall)
             Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
             cacheInfo?.let { (count, bytes) ->
                 Text("$count clips · " + String.format(java.util.Locale.US, "%.2f MiB", bytes / 1048576.0), style = MaterialTheme.typography.bodySmall)

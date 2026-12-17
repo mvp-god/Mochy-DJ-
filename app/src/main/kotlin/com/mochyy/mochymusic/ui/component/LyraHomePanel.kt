@@ -79,10 +79,13 @@ internal fun LyraHomePanel(
                         }
                     }
                     is LyraRequest.Native -> withTimeoutOrNull(15_000L) {
-                        VoicePicker(context.applicationContext, database).queueFor(LyraCommands.native(request))
+                        VoicePicker(context.applicationContext, database).queueForLyra(LyraCommands.native(request))
                     }
                 }
-                if (queue != null) player.playQueue(queue)
+                if (queue != null) {
+                    com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(queue, LyraCommands.speechKind(request))
+                    player.playQueue(queue)
+                }
                 message = if (queue != null || request == LyraRequest.Resume)
                     localized("Petición recibida", "Request received")
                 else localized("No encontré canciones disponibles", "No available songs found")
