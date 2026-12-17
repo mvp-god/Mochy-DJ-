@@ -5,7 +5,7 @@ import java.util.Locale
 
 internal object CinematicVideoPolicy {
     private val rejected = Regex("""\b(?:lyrics?|letra[s]?|karaoke|cover|nightcore|sped[ -]?up|slowed|remix|reaction|tutorial|live|en vivo|subtitulado|subtitulos)\b""")
-    private val related = Regex("""\b(?:official visualizer|official visualiser|official performance video|official video|video oficial)\b""")
+    private val related = Regex("""\b(?:official visualizer|official visualiser|official performance video|official music video|official video|video oficial)\b""")
     fun key(raw: String): String = Normalizer.normalize(raw,Normalizer.Form.NFD)
         .replace(Regex("""\p{M}+"""),"").lowercase(Locale.ROOT)
         .replace(Regex("""[^\p{L}\p{N}]+""")," ").trim()
@@ -16,7 +16,7 @@ internal object CinematicVideoPolicy {
         if (rejected.containsMatchIn(raw)) return null
         val target = key(normalizeCanvasSongTitle(title))
         val actual = key(normalizeCanvasSongTitle(candidate))
-            .replace(Regex("""\s+(?:official music video|official visualizer|official visualiser|official video|video oficial)$"""),"").trim()
+            .replace(Regex("""\s+(?:official music video|official visualizer|official visualiser|official performance video|official video|video oficial)$"""),"").trim()
         if (target.isBlank()) return null
         val wanted = artists.map(::key).filter(String::isNotBlank).toSet()
         if (wanted.isEmpty() || credits.map(::key).none { it in wanted }) return null

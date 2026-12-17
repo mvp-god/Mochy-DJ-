@@ -29,4 +29,9 @@ class Lyra279Test {
             for (draw in -3..3) assertNotEquals(style, LyraVoiceComposer.clockStyle("adaptive", style, draw))
         }
     }
+    @Test fun relatedArtistRequiresUniqueDominantGenre() {
+        assertEquals("bachata", LyraContextPolicy.dominantGenre(listOf(listOf("bachata"), listOf("bachata", "pop"), listOf("salsa"))))
+        assertNull(LyraContextPolicy.dominantGenre(listOf(listOf("bachata"), listOf("salsa"))))
+        assertNull(LyraContextPolicy.dominantGenre(listOf(listOf("latin"), emptyList())))
+    }
 }

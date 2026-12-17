@@ -13,7 +13,7 @@ internal sealed interface LyraRequest {
 }
 
 internal object LyraCommands {
-    private val genres = setOf("chicha", "chicha peruana", "tecnocumbia", "huayno", "cumbia amazonica", "cumbia peruana", "vallenato", "bachata", "salsa", "rock", "reggaeton", "regueton", "cumbia", "pop", "jazz", "merengue", "metal", "hip hop", "electronica")
+    internal val genres = setOf("chicha", "chicha peruana", "tecnocumbia", "huayno", "cumbia amazonica", "cumbia peruana", "vallenato", "bachata", "salsa", "rock", "reggaeton", "regueton", "cumbia", "pop", "jazz", "merengue", "metal", "hip hop", "electronica")
     private fun normalized(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[¿?¡!.,]"), "").trim()
         .replace(Regex("\\s+"), " ")

@@ -22,4 +22,10 @@ class FmTransitionPolicyTest {
         assertFalse(FmTransitionPolicy.canPrepare(true, null, null))
         assertFalse(FmTransitionPolicy.canPrepare(false, "1:next", "1:next"))
     }
+    @Test fun onlyStrictIntroCutsSpeechAtLyricBoundary() {
+        assertTrue(FmTransitionPolicy.stopsAtIntroEnd("intro"))
+        assertFalse(FmTransitionPolicy.stopsAtIntroEnd("adaptive"))
+        assertFalse(FmTransitionPolicy.stopsAtIntroEnd("overlay"))
+        assertFalse(FmTransitionPolicy.stopsAtIntroEnd("pause"))
+    }
 }

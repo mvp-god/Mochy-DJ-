@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -170,6 +171,13 @@ fun YouTubeVideoSurface(
     val barInsetX = remember(session) { Animatable(0f) }
     val barInsetY = remember(session) { Animatable(0f) }
     val cropLock = remember(session) { com.mochyy.mochymusic.ui.player.BackgroundCropLock() }
+    var fixedAspect by remember(session) { mutableFloatStateOf(0f) }
+    LaunchedEffect(session, stableBackgroundCrop) {
+        if (stableBackgroundCrop) {
+            val aspect = snapshotFlow { session.aspect }.first { it.isFinite() && it > 0f }
+            fixedAspect = com.mochyy.mochymusic.ui.player.BackgroundAspectLock.choose(fixedAspect, aspect)
+        }
+    }
 
     val surfaceLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session, surfaceLifecycle) {
@@ -183,7 +191,8 @@ fun YouTubeVideoSurface(
         // pause PixelCopy GPU readbacks and pixel scanning whenever the app leaves the screen
         surfaceLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
-                delay(SampleIntervalMs)
+                delay(if (stableBackgroundCrop && cropLock.isLocked) 1200L else SampleIntervalMs)
+                if (stableBackgroundCrop && cropLock.isLocked && currentOnAmbient == null && currentOnFrameColors == null) continue
                 // a paused frame never changes, so it's read once and then left alone
                 if ((read && !playing) || !textureView.isAvailable) continue
                 if (!sampler.read(session.frameSurface, textureView)) continue
@@ -220,7 +229,7 @@ fun YouTubeVideoSurface(
             fun transform(maxLoss: Float) = videoCropTransform(
                 viewWidth = viewSize.width.toFloat(),
                 viewHeight = viewSize.height.toFloat(),
-                videoAspect = session.aspect,
+                videoAspect = if (stableBackgroundCrop && fixedAspect > 0f) fixedAspect else session.aspect,
                 insetX = barInsetX.value,
                 insetY = barInsetY.value,
                 maxLoss = maxLoss,

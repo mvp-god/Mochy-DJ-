@@ -50,11 +50,13 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     if (lines.isEmpty()) return
     LyricsReadings(lines,metadata?.id,LocalDatabase.current,current)
     val clock = remember(connection) { PlaybackClock(connection) { connection.lyricsOffsetMs.value.toLong() } }
-    val index by remember(lines,connection) {
-        combine(connection.progressState,connection.lyricsOffsetMs) { progress, offset ->
-            MochiOverlayPolicy.activeIndex(lines,progress.position + offset)
-        }.distinctUntilChanged()
-    }.collectAsState(initial = -1)
+    val index by key(metadata?.id, lines) {
+        remember(lines,connection) {
+            combine(connection.progressState,connection.lyricsOffsetMs) { progress, offset ->
+                MochiOverlayPolicy.activeIndex(lines,progress.position + offset)
+            }.distinctUntilChanged()
+        }.collectAsState(initial = -1)
+    }
     val entry = lines.getOrNull(index)?.takeIf { it.text.isNotBlank() } ?: return
     val shown = rememberShownLyric(entry)
     Box(modifier.fillMaxWidth().clipToBounds().background(

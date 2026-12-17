@@ -98,7 +98,7 @@ internal fun LyraHomePanel(
                         val picks = LyraHomePicks.select(cached.shuffled(), player.mediaMetadata.value?.id,
                             context.dataStore.get(HideExplicitKey, false), context.dataStore.get(HideVideoSongsKey, false), NotRecommended::blocks)
                         if (picks.isNotEmpty()) ListQueue(title = request.query, items = picks.map(MediaMetadata::toMediaItem), restrictAutoplay = true)
-                        else VoicePicker(context.applicationContext, database).queueForLyra(request)
+                        else VoicePicker(context.applicationContext, database).queueForLyra(request, familiar + recommendations)
                     }
                 }
                 if (queue != null) {

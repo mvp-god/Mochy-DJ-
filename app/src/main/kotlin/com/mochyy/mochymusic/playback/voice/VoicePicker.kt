@@ -20,6 +20,8 @@ import com.mochyy.mochymusic.constants.SongSortType
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.extensions.toMediaItem
+import com.mochyy.mochymusic.extensions.metadata
+import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.models.toMediaMetadata
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.playback.queues.Queue
@@ -59,7 +61,7 @@ class VoicePicker(
         }
     }
 
-    internal suspend fun queueForLyra(request: LyraRequest.Native): Queue? = withContext(Dispatchers.IO) {
+    internal suspend fun queueForLyra(request: LyraRequest.Native, contextualCandidates: List<MediaMetadata> = emptyList()): Queue? = withContext(Dispatchers.IO) {
         if (request.kind == LyraRequest.Kind.Genre) {
             if (com.mochyy.mochymusic.utils.OfflineMode.isOn) return@withContext null
             val cache = com.mochyy.mochymusic.catalog.AdaptiveGenreCache(context)
@@ -77,7 +79,18 @@ class VoicePicker(
         val resolved = queueForLyra(LyraCommands.native(request))
         if (request.kind == LyraRequest.Kind.Artist && resolved is ListQueue) {
             val items = resolved.items.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }.distinctBy { it.mediaId }
-            items.takeIf { it.isNotEmpty() }?.let { ListQueue(title = resolved.title, items = it, restrictAutoplay = true) }
+            if (items.isEmpty()) return@withContext null
+            val related = if (!request.exclusive && !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+                val cache = com.mochyy.mochymusic.catalog.AdaptiveGenreCache(context)
+                val genre = LyraContextPolicy.dominantGenre(items.take(20).map { cache.genreTags(it.metadata) })
+                val seedIds = items.map { it.mediaId }.toHashSet()
+                val matching = if (genre == null) emptyList() else contextualCandidates.take(80).filter {
+                    it.id !in seedIds && LyraContextPolicy.matchesGenre(genre, cache.genreTags(it))
+                }
+                LyraHomePicks.select(matching.shuffled(), null, hideExplicit, hideVideos,
+                    com.mochyy.mochymusic.utils.NotRecommended::blocks, limit = 10).map(MediaMetadata::toMediaItem)
+            } else emptyList()
+            ListQueue(title = resolved.title, items = items + related, restrictAutoplay = true)
         } else resolved
     }
 

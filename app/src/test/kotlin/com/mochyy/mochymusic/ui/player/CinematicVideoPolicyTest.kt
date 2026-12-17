@@ -18,4 +18,8 @@ class CinematicVideoPolicyTest {
         assertNull(rank("Example Song",credit="Other Artist"))
     }
     @Test fun unknownVideoNotAutomaticallyAccepted() { assertNull(rank("Example Song",false)) }
+    @Test fun officialTitleWithMissingProviderFlagStillRecognized() {
+        assertEquals(1, rank("Example Song (Official Music Video)", false))
+        assertEquals(1, rank("Example Song (Official Performance Video)", false))
+    }
 }

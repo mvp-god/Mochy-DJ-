@@ -154,7 +154,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         if (!isTransition) transitionKey = null
         val allowTransitionPreparation = FmTransitionPolicy.canPrepare(isTransition, transitionKey, key)
-        if ((blocked != null && !allowTransitionPreparation) || !playing || player == null || item == null || key == null) {
+        if ((blocked != null && !allowTransitionPreparation) || (!playing && !(allowTransitionPreparation && sessionPlaying)) || player == null || item == null || key == null) {
             contextLoader.stop()
             if (active?.isActive == true) { generation++; gate.interrupted(now); pausedDeck = null; cancel() }
             updateStatus(blocked ?: "Esperando reproducción")
@@ -175,7 +175,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             if (ownedPause && (player.playWhenReady || !pauseAllowed(player))) { cancelForTransport(); return }
             val end = activeIntroEnd
             if (active?.isActive == true && end != null && SmartIntroWindow.stop(end, player.currentPosition)) {
-                if (mode == "intro" || mode == "adaptive") {
+                if (FmTransitionPolicy.stopsAtIntroEnd(mode)) {
                     generation++; gate.interrupted(now); cancel()
                     updateStatus("Ventana instrumental terminada")
                     return
@@ -219,7 +219,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         fun speechFitsWindow(durationMs: Long, attackMs: Long): Boolean =
             FmSpeechWindow.fits(player.currentPosition, player.duration, transitionBoundaryMs(player),
                 player.playbackParameters.speed, durationMs, attackMs, DjVoice.release(app).toLong())
-        if (readyKinds.isNotEmpty() && !allowTransitionPreparation && !speechFitsWindow(6000L, DjVoice.attack(app).toLong())) {
+        val mayPauseForPending = introEnabled && mode in setOf("adaptive", "pause") && pauseAllowed(player) &&
+            readyKinds.any { it == FmIntervention.SONG || it == FmIntervention.GREETING || it == FmIntervention.HOUR }
+        if (readyKinds.isNotEmpty() && !allowTransitionPreparation && !mayPauseForPending && !speechFitsWindow(6000L, DjVoice.attack(app).toLong())) {
             updateStatus("FM · esperando ventana antes de la transición")
             return
         }

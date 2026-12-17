@@ -143,7 +143,7 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 807 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
+          assert total >= 819 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
