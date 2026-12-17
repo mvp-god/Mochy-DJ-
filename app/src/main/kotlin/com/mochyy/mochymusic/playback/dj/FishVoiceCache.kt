@@ -56,27 +56,60 @@ internal object FishCachePolicy {
 }
 
 /** Accessed under DjVoice's coroutine mutex. Playback always gets an independent temporary copy. */
-internal class FishVoiceCache(private val dir: File, private val maxBytes: Long = FishCachePolicy.MaxBytes, private val maxEntries: Int = FishCachePolicy.MaxEntries) {
+internal class FishVoiceCache(private val dir: File, private var maxBytes: Long = FishCachePolicy.MaxBytes, private var maxEntries: Int = FishCachePolicy.MaxEntries) {
     private companion object { val CacheName = Regex("[0-9a-f]{64}\\.mp3") }
-    private fun entries() = dir.listFiles().orEmpty().filter { it.isFile && CacheName.matches(it.name) }
-    fun contains(key: String): Boolean = FishCachePolicy.valid(File(dir, "$key.mp3"))
+    private data class Entry(val size: Long, val touched: Long)
+    private val index = LinkedHashMap<String, Entry>()
+    private var bytes = 0L
+    init { rescan() }
+    private fun remove(name: String) { index.remove(name)?.let { bytes -= it.size } }
+    private fun record(file: File) {
+        remove(file.name)
+        val size = file.length()
+        index[file.name] = Entry(size, file.lastModified())
+        bytes += size
+    }
+    /** A single startup scan; explicit diagnostics can reconcile external disk changes. */
+    fun rescan() {
+        index.clear(); bytes = 0
+        dir.listFiles().orEmpty().forEach { file ->
+            if (file.isFile && file.name.startsWith("pending-")) file.delete()
+            else if (file.isFile && CacheName.matches(file.name)) record(file)
+        }
+    }
+    fun updateLimits(bytes: Long, count: Int) {
+        maxBytes = bytes.coerceAtLeast(0L)
+        maxEntries = count.coerceAtLeast(0)
+        prune()
+    }
+    private fun verified(key: String): File? {
+        val name = "$key.mp3"
+        if (!CacheName.matches(name) || name !in index) return null
+        val file = File(dir, name)
+        if (!FishCachePolicy.valid(file)) {
+            if (file.delete() || !file.exists()) remove(name)
+            return null
+        }
+        return file
+    }
+    fun contains(key: String): Boolean = verified(key) != null
     fun readForStage(key: String): ByteArray? {
-        val file=File(dir,"$key.mp3")
-        if(!FishCachePolicy.valid(file) || file.length()>FmCachedStage.MaxBytes) return null
+        val file = verified(key) ?: return null
+        if (file.length() > FmCachedStage.MaxBytes) return null
         return file.readBytes().takeIf { it.size in 4..FmCachedStage.MaxBytes }
     }
     fun hit(key: String, targetDir: File): File? {
-        val file = File(dir, "$key.mp3")
-        if (!FishCachePolicy.valid(file)) { file.delete(); return null }
+        val file = verified(key) ?: return null
         val copy = File.createTempFile("dj-api-", ".mp3", targetDir)
         return try {
             file.copyTo(copy, overwrite = true)
             file.setLastModified(System.currentTimeMillis())
+            record(file)
             copy
         } catch (e: Exception) { copy.delete(); throw e }
     }
     fun put(key: String, clip: File) {
-        if (!FishCachePolicy.valid(clip)) return
+        if (!CacheName.matches("$key.mp3") || !FishCachePolicy.valid(clip)) return
         dir.mkdirs()
         val temporary = File.createTempFile("pending-", ".tmp", dir)
         try {
@@ -84,22 +117,23 @@ internal class FishVoiceCache(private val dir: File, private val maxBytes: Long 
             val target = File(dir, "$key.mp3")
             if (!temporary.renameTo(target)) return
             target.setLastModified(System.currentTimeMillis())
+            record(target)
         } finally { temporary.delete() }
         prune()
     }
     fun prune() {
-        val snapshot = dir.listFiles().orEmpty()
-        val files = ArrayList<File>()
-        for (file in snapshot) {
-            if (!file.isFile) continue
-            if (file.name.startsWith("pending-")) file.delete()
-            else if (CacheName.matches(file.name)) files.add(file)
+        if (bytes <= maxBytes && index.size <= maxEntries) return
+        val evict = FishCachePolicy.evictions(index.map { (name, e) -> Triple(name, e.size, e.touched) }, maxBytes, maxEntries)
+        evict.forEach { name ->
+            val file = File(dir, name)
+            if (file.delete() || !file.exists()) remove(name)
         }
-        FishCachePolicy.evictions(files.map { Triple(it.name, it.length(), it.lastModified()) }, maxBytes, maxEntries)
-            .forEach { File(dir, it).delete() }
     }
-    fun stats(): Pair<Int, Long> = entries().let { it.size to it.sumOf(File::length) }
-    fun clear() { dir.listFiles().orEmpty().filter { it.isFile }.forEach { it.delete() } }
+    fun stats(): Pair<Int, Long> = index.size to bytes
+    fun clear() {
+        dir.listFiles().orEmpty().filter { it.isFile && (CacheName.matches(it.name) || it.name.startsWith("pending-")) }.forEach { it.delete() }
+        rescan()
+    }
 }
 
 internal data class PreparedDjSpeech(val files: List<File>, val source: String)

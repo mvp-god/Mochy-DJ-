@@ -5952,8 +5952,9 @@ class MusicService :
     private fun prefetchNeighbours() {
         updateHifiPlaylistPreload()
         prefetchJob?.cancel()
-        if (player.mediaItemCount == 0) return
+        if (player.mediaItemCount == 0 || !player.playWhenReady || player.playbackState != Player.STATE_READY) return
         val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this)
+        if (budget.studioSearches == 0) return
         // Keep one next-track warmup; avoid extra speculative transfers in saver/thermal pressure.
         val ahead = if (!skipBlend || !budget.extraPrefetch || com.mochyy.mochymusic.utils.DataSaver.isActive(this)) 1 else blendAhead
         val upcoming = upcomingIndices(ahead)
@@ -5971,7 +5972,7 @@ class MusicService :
             // the playing song's own start gets the network first
             delay(PrefetchDelayMs)
             for (id in ids) {
-                if (!isActive) break
+                if (!isActive || com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this@MusicService).studioSearches == 0) break
                 if (onThePhone(id)) continue
                 runCatching { warmStart(id) }.onFailure { Timber.tag(TAG).d(it, "Couldn't fetch the start of $id ahead") }
             }

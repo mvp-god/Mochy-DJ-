@@ -130,7 +130,7 @@ private val PillText: TextStyle get() = PillTextCache.current()
 @Composable
 internal fun flagshipBarFootprint(info: Boolean = false): Dp =
     WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() +
-        FlagshipBarBottomGap + FlagshipBarHeight + if (info) 46.dp else 0.dp
+        FlagshipBarBottomGap + FlagshipBarHeight + if (info) 52.dp else 0.dp
 
 // the new flagship's bottom bar: the phone's volume, then where the music plays and the lyrics and queue
 @Composable
@@ -154,7 +154,7 @@ internal fun FlagshipBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlagshipBarHeight + if (onSongInfo != null) 46.dp else 0.dp)
+            .height(FlagshipBarHeight + if (onSongInfo != null) 52.dp else 0.dp)
             .padding(horizontal = BarInset),
     ) {
         if (onSongInfo != null) {
@@ -397,7 +397,7 @@ private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean) {
         (com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
             ?: it.wiki?.about?.takeIf(String::isNotBlank))?.let { fact -> "Wikipedia · $fact" }
     } ?: song?.let { listOfNotNull(it.artists.joinToString(", ") { a -> a.name }.takeIf(String::isNotBlank),it.album?.title).joinToString(" · ") }.orEmpty()
-    Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(horizontal = 2.dp, vertical = 3.dp)) {
             Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
             Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)

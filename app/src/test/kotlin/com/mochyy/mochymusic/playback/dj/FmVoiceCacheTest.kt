@@ -73,4 +73,39 @@ class FmVoiceCacheTest {
         assertTrue(FishCachePolicy.evictions(entries, 10, 2).isEmpty())
         assertEquals(listOf("a"), FishCachePolicy.evictions(entries, 5, 2))
     }
+    @Test fun indexTracksReplacementAndClear() {
+        val root = java.nio.file.Files.createTempDirectory("fish-index").toFile()
+        try {
+            val input = File(root, "voice.mp3").apply { writeBytes(byteArrayOf(73,68,51,4,0,0,0,0,0,1,1,2,3,4)) }
+            val cache = FishVoiceCache(File(root, "cache"))
+            val key = FishCachePolicy.key("m","v","a")
+            cache.put(key, input); cache.put(key, input)
+            assertEquals(1 to 14L, cache.stats())
+            cache.clear()
+            assertEquals(0 to 0L, cache.stats())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun capacityChangeEvictsWithoutNewStore() {
+        val root = java.nio.file.Files.createTempDirectory("fish-limit").toFile()
+        try {
+            val input = File(root, "voice.mp3").apply { writeBytes(byteArrayOf(73,68,51,4,0,0,0,0,0,1,1,2,3,4)) }
+            val cache = FishVoiceCache(File(root, "cache"))
+            cache.put(FishCachePolicy.key("m","v","a"), input)
+            cache.updateLimits(0, 0)
+            assertEquals(0 to 0L, cache.stats())
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun removedFilesAreReconciled() {
+        val root = java.nio.file.Files.createTempDirectory("fish-reconcile").toFile()
+        try {
+            val input = File(root, "voice.mp3").apply { writeBytes(byteArrayOf(73,68,51,4,0,0,0,0,0,1,1,2,3,4)) }
+            val dir = File(root, "cache")
+            val key = FishCachePolicy.key("m","v","a")
+            val cache = FishVoiceCache(dir)
+            cache.put(key, input)
+            File(dir, "$key.mp3").delete()
+            assertNull(cache.hit(key, root))
+            assertEquals(0 to 0L, cache.stats())
+        } finally { root.deleteRecursively() }
+    }
 }

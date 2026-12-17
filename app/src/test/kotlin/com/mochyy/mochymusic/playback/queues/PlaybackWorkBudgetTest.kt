@@ -9,4 +9,9 @@ class PlaybackWorkBudgetTest {
     @Test fun moderateThermal() { val b=PlaybackWorkBudget.policy(2,false); assertEquals(2,b.studioSearches); assertEquals(15000L,b.scanIntervalMs) }
     @Test fun severeThermal() { val b=PlaybackWorkBudget.policy(3,false); assertEquals(0,b.studioSearches); assertFalse(PlaybackWorkBudget.scanAllowed(true,true,b)) }
     @Test fun pausedAndBuffering() { val b=PlaybackWorkBudget.policy(0,false); assertFalse(PlaybackWorkBudget.scanAllowed(false,true,b)); assertFalse(PlaybackWorkBudget.scanAllowed(true,false,b)); assertTrue(PlaybackWorkBudget.scanAllowed(true,true,b)) }
+    @org.junit.Test fun optionalBudgetSnapshotExpiresAndHandlesClockReset() {
+        org.junit.Assert.assertFalse(PlaybackWorkBudget.refreshDue(1999, 1000))
+        org.junit.Assert.assertTrue(PlaybackWorkBudget.refreshDue(2000, 1000))
+        org.junit.Assert.assertTrue(PlaybackWorkBudget.refreshDue(10, 1000))
+    }
 }

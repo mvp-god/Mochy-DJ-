@@ -38,12 +38,13 @@ internal class FmContextLoader(
 
     fun refresh(current: MediaMetadata, next: MediaMetadata?, artistEnabled: Boolean = true) {
         if (!artistEnabled) artistKnowledge.stop()
-        val mayFetch = !OfflineMode.isOn &&
-            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).metadataReserve
-        val artistDue = artistEnabled && artistKnowledge.needsRefresh(current)
         val now = SystemClock.elapsedRealtime()
         if (!FmEfficiencyPolicy.contextCheckDue(now, lastCheckAt,
                 lastCurrentId == current.id && lastNextId == next?.id)) return
+        val mayFetch = !OfflineMode.isOn &&
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).metadataReserve
+        val artistDue = artistEnabled && mayFetch && artistKnowledge.needsRefresh(current)
+        if (!mayFetch) artistKnowledge.stop()
         val songs = listOfNotNull(current, next).distinctBy(::key)
         val keys = songs.map(::key)
         val alreadyCurrent = keys == wanted && (job?.isActive == true ||

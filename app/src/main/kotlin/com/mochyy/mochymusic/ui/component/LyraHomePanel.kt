@@ -25,6 +25,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.mochyy.mochymusic.extensions.metadata
+import com.mochyy.mochymusic.extensions.isManualQueued
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.models.QueueData
 import com.mochyy.mochymusic.playback.voice.LyraRefinementPolicy
 import com.mochyy.mochymusic.playback.dj.DjVoice
@@ -102,7 +106,7 @@ internal fun LyraHomePanel(
         val refinement = LyraRefinementPolicy.parse(raw)
         val request = if (refinement != null) LyraRequest.Native(raw, LyraRequest.Kind.Mood) else LyraCommands.parse(raw) ?: return
         val previousContext = player.service.lyraQueueContext()
-        val currentItems = if (compact || refinement != null) player.queueWindows.value.take(100).mapNotNull { it.mediaItem.metadata } else emptyList()
+        val currentItems = if (compact || refinement != null) player.queueWindows.value.take(100).filterNot { refinement != null && it.mediaItem.isManualQueued }.mapNotNull { it.mediaItem.metadata } else emptyList()
         val available = (familiar + recommendations + currentItems).distinctBy { it.id }
         if (refinement != null && previousContext == null) {
             message = localized("Primero pide un artista o género", "First request an artist or genre")
@@ -243,13 +247,20 @@ internal fun LyraHomePanel(
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
-    DisposableEffect(Unit) { onDispose { stopVoice() } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && recognizer != null) stopVoice()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); stopVoice() }
+    }
     LaunchedEffect(open) { if (!open) stopVoice() }
     val state = when {
         listening -> LyraVisualState.Listening
         busy -> LyraVisualState.Thinking
         speaking && fmEnabled -> LyraVisualState.Speaking
-        !fmEnabled -> LyraVisualState.Silent
+        !fmEnabled && compact -> LyraVisualState.Silent
         else -> LyraVisualState.Idle
     }
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }

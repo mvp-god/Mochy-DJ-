@@ -179,6 +179,7 @@ fun YouTubeVideoSurface(
         }
     }
 
+    val lyraVideoContext = androidx.compose.ui.platform.LocalContext.current
     val surfaceLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session, surfaceLifecycle) {
         snapshotFlow { session.hasFrame }.first { it }
@@ -191,7 +192,9 @@ fun YouTubeVideoSurface(
         // pause PixelCopy GPU readbacks and pixel scanning whenever the app leaves the screen
         surfaceLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
-                delay(if (stableBackgroundCrop && cropLock.isLocked) 1200L else SampleIntervalMs)
+                val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(lyraVideoContext)
+                delay(if (!budget.extraPrefetch || (stableBackgroundCrop && cropLock.isLocked)) 1200L else SampleIntervalMs)
+                if (budget.studioSearches == 0 && (!stableBackgroundCrop || cropLock.isLocked)) continue
                 if (stableBackgroundCrop && cropLock.isLocked && currentOnAmbient == null && currentOnFrameColors == null) continue
                 // a paused frame never changes, so it's read once and then left alone
                 if ((read && !playing) || !textureView.isAvailable) continue

@@ -131,9 +131,17 @@ internal object DjVoice {
     private val staged = FmCachedStage()
     private var retryAt = 0L
     private var retryModel = ""
+    private var indexedFishCache: FishVoiceCache? = null
+    private var indexedFishDir: File? = null
     private fun cache(context: Context): FishVoiceCache {
         val dir = File(context.noBackupFilesDir, "dj-fish")
         dir.mkdirs()
+        val existing = indexedFishCache?.takeIf { indexedFishDir == dir }
+        if (existing != null) {
+            val bytes = LyraCachePolicy.budget(prefs(context).getInt("lyraCacheMiB", 200), existing.stats().second, dir.usableSpace)
+            existing.updateLimits(bytes, (bytes / LyraCachePolicy.MiB * 16).coerceIn(1L, 16384L).toInt())
+            return existing
+        }
         val old = File(context.cacheDir, "dj-fish")
         old.listFiles().orEmpty().filter { it.name.matches(Regex("[0-9a-f]{64}\\.mp3")) }.forEach { file ->
             val target = File(dir, file.name)
@@ -142,9 +150,12 @@ internal object DjVoice {
                 if (!file.renameTo(target)) { file.copyTo(target); file.delete() }
             }
         }
-        val used = dir.listFiles().orEmpty().sumOf { it.length() }
-        val bytes = LyraCachePolicy.budget(prefs(context).getInt("lyraCacheMiB", 200), used, dir.usableSpace)
-        return FishVoiceCache(dir, bytes, (bytes / LyraCachePolicy.MiB * 16).coerceIn(1L, 16384L).toInt())
+        val store = FishVoiceCache(dir)
+        val bytes = LyraCachePolicy.budget(prefs(context).getInt("lyraCacheMiB", 200), store.stats().second, dir.usableSpace)
+        store.updateLimits(bytes, (bytes / LyraCachePolicy.MiB * 16).coerceIn(1L, 16384L).toInt())
+        indexedFishCache = store
+        indexedFishDir = dir
+        return store
     }
     private fun connected(context: Context): Boolean {
         if (OfflineMode.isOn) return false
@@ -157,7 +168,7 @@ internal object DjVoice {
         FmVoiceModelPolicy.cloudModel(pref.getString("fish_model", "s3-pro-free"))
 
     suspend fun cacheStats(context: Context): Pair<Int, Long> = withContext(Dispatchers.IO) {
-        fishMutex.withLock { cache(context).prune(); cache(context).stats() }
+        fishMutex.withLock { cache(context).rescan(); cache(context).prune(); cache(context).stats() }
     }
     suspend fun clearFishCache(context: Context) = withContext(Dispatchers.IO) {
         fishMutex.withLock { staged.clear(); cache(context).clear() }

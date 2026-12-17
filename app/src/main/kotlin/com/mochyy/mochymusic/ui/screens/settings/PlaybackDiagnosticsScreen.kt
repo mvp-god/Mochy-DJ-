@@ -16,6 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +55,10 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
 
     val lastValidated = remember(logs) { logs.lastOrNull { it.message == "Stream validated" } }
     val hasPoToken = CatalogBackend.hasSessionToken
+    val connection = com.mochyy.mochymusic.LocalPlayerConnection.current
+    val scope = rememberCoroutineScope()
+    var snapshot by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var measuring by remember { mutableStateOf(false) }
 
     SubSettingsScaffold(
         title = stringResource(R.string.playback_diagnostics_title),
@@ -85,6 +96,27 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
 
                 DiagnosticsRow(stringResource(R.string.playback_last_stream), lastValidated?.details ?: "—")
+                TextButton(enabled = !measuring, onClick = {
+                    measuring = true
+                    scope.launch {
+                        try {
+                            val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
+                            val work = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context)
+                            val fm = com.mochyy.mochymusic.playback.dj.DjVoice.prefs(context)
+                            val extra = withContext(Dispatchers.IO) {
+                                val cache = com.mochyy.mochymusic.playback.dj.DjVoice.cacheStats(context)
+                                listOf("RAM PSS (MiB)" to (android.os.Debug.getPss() / 1024).toString(),
+                                    "Voice cache" to ("${cache.first} clips · ${cache.second / 1048576} MiB"))
+                            }
+                            snapshot = listOf("Optional work" to if (work.extraPrefetch) "Normal" else "Limited",
+                                "Audio source (Hz)" to (stream?.sampleRate?.toString() ?: "—"),
+                                "Audio sink (Hz)" to (stream?.outputSampleRate?.toString() ?: "—"),
+                                "Audio underruns" to (stream?.underruns?.toString() ?: "—"),
+                                "FM" to (fm.getString("automaticStatus", "—") ?: "—")) + extra
+                        } finally { measuring = false }
+                    }
+                }) { Text(if (measuring) "…" else if (context.resources.configuration.locales[0].language == "es") "Medir rendimiento" else "Measure performance") }
+                snapshot.forEach { (name, value) -> DiagnosticsRow(name, value) }
             }
         }
 
