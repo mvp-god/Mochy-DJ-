@@ -36,8 +36,8 @@ fun YouTubeVideoBackground(
     // told when the video's picture is up over the cover, and when it's gone again
     onShowingChange: ((Boolean) -> Unit)? = null,
     // 0 zooms the video to fill, 1 shows all of it with room round it
-    fit: () -> Float = { 0f },
     onFailure: (() -> Unit)? = null,
+    fit: () -> Float = { 0f },
 ) {
     if (video == null) return
     // a decoder for every song skipped past ran memory past a gigabyte and got the app killed, so the video waits for the song to stay
