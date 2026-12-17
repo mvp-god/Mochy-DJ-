@@ -53,6 +53,9 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     val entry = lines.getOrNull(index)?.takeIf { it.text.isNotBlank() } ?: return
     val (motionStyle) = rememberEnumPreference(LyricsMotionStyleKey,defaultValue = LyricsMotionStyle.MOTION)
     val (highBloom) = rememberPreference(LyricsHighBloomKey,defaultValue = true)
+    val (size) = rememberPreference(CinematicLyricsStyle.SizeKey,defaultValue = 17)
+    val (initial) = rememberPreference(CinematicLyricsStyle.InitialKey,defaultValue = CinematicLyricsStyle.initialColors.first())
+    val (sung) = rememberPreference(CinematicLyricsStyle.SungKey,defaultValue = CinematicLyricsStyle.sungColors.first())
     val shown = rememberShownLyric(entry)
     Box(modifier.fillMaxWidth().clipToBounds().background(
         Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Transparent))
@@ -73,6 +76,9 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
                 highBloom = highBloom,
                 waveEnabled = motionStyle.shaded,
                 compactOverlay = true,
+                overlaySize = CinematicLyricsStyle.size(size),
+                overlayInitial = CinematicLyricsStyle.color(initial,CinematicLyricsStyle.initialColors),
+                overlaySung = CinematicLyricsStyle.color(sung,CinematicLyricsStyle.sungColors),
             )
         }
     }
