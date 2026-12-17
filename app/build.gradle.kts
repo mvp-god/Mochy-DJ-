@@ -35,8 +35,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mvpgod.mochydj"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20708
-        versionName = "2.7.8"
+        versionCode = 20709
+        versionName = "2.7.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
