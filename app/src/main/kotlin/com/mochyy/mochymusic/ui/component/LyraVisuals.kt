@@ -41,8 +41,8 @@ internal object LyraPalette {
     val ink = Color(0xFF102D22)
     val pale = Color(0xFFE1F6D0)
     val lime = Color(0xFFC5EF79)
-    val panel = Brush.linearGradient(listOf(Color(0xFF103C29), Color(0xFF13643A), Color(0xFF666322)))
-    val rim = Brush.linearGradient(listOf(Color(0xFF54DD88), Color(0xFF306A43), Color(0xFFF2D46F)))
+    val panel = Brush.linearGradient(listOf(Color(0xE6103C29), Color(0xD413643A), Color(0xDF56531D)))
+    val rim = Brush.linearGradient(listOf(Color(0xBDE3FFEB), Color(0x40306A43), Color(0xB8F2D46F)))
 }
 internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Silent }
 

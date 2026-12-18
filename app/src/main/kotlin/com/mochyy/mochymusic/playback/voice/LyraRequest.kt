@@ -14,24 +14,37 @@ internal sealed interface LyraRequest {
 
 internal object LyraCommands {
     internal val genres = setOf("chicha", "chicha peruana", "tecnocumbia", "huayno", "cumbia amazonica", "cumbia peruana", "vallenato", "bachata", "salsa", "rock", "reggaeton", "regueton", "cumbia", "pop", "jazz", "merengue", "metal", "hip hop", "electronica")
-    private fun normalized(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    internal fun normalized(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[¿?¡!.,]"), "").trim()
         .replace(Regex("\\s+"), " ")
 
+    internal fun cleanInput(input: String): String = input.take(200).trim()
+        .trim('¿', '¡', '?', '!', '.').trim()
+        .replace(Regex("^(?:lyra|lira)[,: ]+", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^(?:por favor|puedes|podr[ií]as)[, ]+", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("[, ]+por favor$", RegexOption.IGNORE_CASE), "")
+        .trim()
+
     fun parse(input: String): LyraRequest? {
-        val clean = input.trim().replace(Regex("^lyra[,: ]+", RegexOption.IGNORE_CASE), "").trim().take(200)
+        val clean = cleanInput(input).replace(
+            Regex("^(?:quiero (?:escuchar|o[ií]r)|me gustar[ií]a escuchar|toca|reproducir|reprod[uú]ceme|p[oó]nme|escuchar|play)\\s+", RegexOption.IGNORE_CASE),
+            "Reproduce ",
+        )
         if (clean.isBlank()) return null
         val key = normalized(clean)
         return when {
-            key in setOf("sorprendeme", "pon algo aleatorio", "pon musica aleatoria", "surprise me", "shuffle my music") -> LyraRequest.Surprise
-            key in setOf("recomiendame algo nuevo", "descubre musica", "recomiendame musica", "discover music", "recommend something new") -> LyraRequest.Discover
-            key in setOf("continua", "reanuda", "sigue reproduciendo", "resume", "continue") -> LyraRequest.Resume
-            key in setOf("pon mis favoritas", "pon mis canciones favoritas", "reproduce mis favoritas", "mis favoritas", "play my favorites") -> LyraRequest.Native("", LyraRequest.Kind.Favorites)
+            key in setOf("sorprendeme", "reproduce algo aleatorio", "reproduce musica aleatoria", "pon algo aleatorio", "pon musica aleatoria", "surprise me", "shuffle my music") -> LyraRequest.Surprise
+            key in setOf("recomiendame algo nuevo", "descubre algo nuevo", "recomiendame canciones", "quiero descubrir musica", "descubre musica", "recomiendame musica", "discover music", "recommend something new") -> LyraRequest.Discover
+            key in setOf("continua", "reanuda", "sigue reproduciendo", "continua con la reproduccion", "reanuda la musica", "continua la reproduccion", "sigue con la musica", "resume", "continue") -> LyraRequest.Resume
+            key in setOf("pon mis favoritas", "pon mis canciones favoritas", "reproduce mis favoritas", "reproduce mis canciones favoritas", "reproduce mis favoritos", "mis canciones favoritas", "reproduce my favorites", "mis favoritas", "play my favorites") -> LyraRequest.Native("", LyraRequest.Kind.Favorites)
             else -> {
-                val specific = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?)\\s+(?:la canción\\s+|el tema\\s+)?(.+?)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
-                val artist = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?|sorpréndeme con)\\s+(?:algo|una canción|una cancion|canciones|musica|música|alguna canción|alguna cancion|un poco)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
-                if (key.startsWith("solo canciones de ")) LyraRequest.Native(clean.replace(Regex("^solo\\s+canciones\\s+de\\s+", RegexOption.IGNORE_CASE), "").trim(), LyraRequest.Kind.Artist, exclusive = true)
-                else if (key.startsWith("sorprendeme con ")) { val entity = clean.replace(Regex("^sorpr[eé]ndeme\\s+con\\s+", RegexOption.IGNORE_CASE), "").trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
+                val specific = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?)\\s+(?:la canci[oó]n\\s+|el tema\\s+|the song\\s+)?(.+?)\\s+(?:de|by)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
+                val artist = Regex("^(?:pon(?:me)?|reproduce(?:me)?|busca(?:me)?|sorpréndeme con)\\s+(?:algo|las canciones|la música|la musica|una canción|una cancion|canciones|musica|música|alguna canción|alguna cancion|un poco|songs|music|a song)\\s+(?:de|by)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
+                val exclusive = Regex("^(?:(?:reproduce|pon)\\s+)?s[oó]lo\\s+(?:canciones|m[uú]sica)\\s+de\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)
+                if (exclusive != null) {
+                    val entity = exclusive.groupValues[1].trim()
+                    LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist, exclusive = true)
+                } else if (key.startsWith("sorprendeme con ")) { val entity = clean.replace(Regex("^sorpr[eé]ndeme\\s+con\\s+", RegexOption.IGNORE_CASE), "").trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
                 else if (artist != null) { val entity = artist.groupValues[1].trim(); LyraRequest.Native(entity, if (normalized(entity) in genres) LyraRequest.Kind.Genre else LyraRequest.Kind.Artist) }
                 else if (specific != null) LyraRequest.Native(specific.groupValues[1].trim() + " " + specific.groupValues[2].trim(), LyraRequest.Kind.Song)
                 else {

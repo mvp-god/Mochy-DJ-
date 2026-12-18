@@ -1,8 +1,43 @@
 package com.mochyy.mochymusic.playback.dj
 
+import com.mochyy.mochymusic.utils.MusicKnowledge
+import java.util.concurrent.atomic.AtomicInteger
+
 internal enum class LyraSpeechKind { ARTIST, GENRE, SONG, SURPRISE, DISCOVER, MOOD, ACTIVITY, ERA, FAVORITES, CHANGE, AMBIGUOUS, MISSING }
 
 internal object LyraVoiceComposer {
+    private val openingIndex = AtomicInteger()
+
+    /** A local, brief introduction for a new Lyra session. Never fetch data on the audio path. */
+    fun opening(kind: LyraSpeechKind, title: String, artist: String, album: String?): String {
+        val song = spokenName(title, 100)
+        val performer = spokenName(artist, 80)
+        val record = spokenName(album, 50)?.takeUnless {
+            it.equals(song, ignoreCase = true) || it.equals(performer, ignoreCase = true)
+        }
+        val subject = when {
+            song != null && performer != null -> "$song, de $performer"
+            else -> song ?: performer ?: "esta selección"
+        }
+        val index = Math.floorMod(openingIndex.getAndIncrement(), 4)
+        val intro = when (index) {
+            0 -> when (kind) {
+                LyraSpeechKind.SURPRISE -> "Hoy te propongo $subject."
+                LyraSpeechKind.FAVORITES -> "De tus favoritas, $subject."
+                LyraSpeechKind.DISCOVER -> "Vamos a descubrir $subject."
+                else -> "Abrimos con $subject."
+            }
+            1 -> if (song != null && performer != null) "Para empezar, $performer con $song." else "Para empezar, $subject."
+            2 -> "La primera canción de esta sesión es $subject."
+            else -> if (song != null && performer != null) "Escuchemos a $performer en $song." else "Escuchemos $subject."
+        }
+        return if (index == 2 && song != null && record != null && intro.length + record.length <= 108)
+            "$intro Forma parte de $record." else intro
+    }
+
+    private fun spokenName(raw: String?, limit: Int): String? =
+        MusicKnowledge.clean(raw, limit)?.takeIf { '[' !in it && ']' !in it }
+
     // Original Spanish fragments: independent short clauses, not third-party scripts.
     private val leads = listOf(
         listOf("Mira.", "Oye.", "Va.", "Aquí vamos.", "Sin vueltas.", "Atención.", "A ver.", "Listo.", "Qué tal.", "Vamos."),

@@ -2,6 +2,7 @@ package com.mochyy.mochymusic.playback.dj
 
 import android.content.Context
 import android.os.SystemClock
+import com.mochyy.mochymusic.catalog.AdaptiveGenreCache
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.ui.player.info.SongAbout
@@ -15,9 +16,10 @@ internal class FmContextLoader(
     private val app: Context,
     private val database: MusicDatabase,
     private val scope: CoroutineScope,
-    historyAllowed: () -> Boolean = { true }
+    private val historyAllowed: () -> Boolean = { true }
 ) {
     private val artistKnowledge = FmArtistKnowledge(app,database,historyAllowed)
+    private val recordings by lazy { AdaptiveGenreCache(app) }
     fun artistFact(song: MediaMetadata) = artistKnowledge.select(song)
     fun consumeArtistFact(fact: FmContextFact) = artistKnowledge.consume(fact)
     private data class Key(val id: String, val title: String, val artists: List<String>, val album: String?)
@@ -33,8 +35,10 @@ internal class FmContextLoader(
     private fun cached(song: MediaMetadata): FmContextSnapshot? =
         cache[key(song)]?.takeIf { SystemClock.elapsedRealtime() - it.at in 0L..(if (it.complete) 900_000L else 60_000L) }?.snapshot
 
-    fun snapshot(song: MediaMetadata): FmContextSnapshot =
-        if (OfflineMode.isOn) local(song) else cached(song) ?: local(song)
+    fun snapshot(song: MediaMetadata): FmContextSnapshot {
+        val result = if (OfflineMode.isOn) local(song) else cached(song) ?: local(song)
+        return if (result.genre?.source == "MusicBrainz" && !historyAllowed()) result.copy(genre = null) else result
+    }
 
     fun refresh(current: MediaMetadata, next: MediaMetadata?, artistEnabled: Boolean = true) {
         if (!artistEnabled) artistKnowledge.stop()
@@ -80,7 +84,20 @@ internal class FmContextLoader(
                 ensureActive()
                 if (OfflineMode.isOn) break
                 val k = key(song)
-                cache[k] = Entry(merge(song, partial), SystemClock.elapsedRealtime(), partial?.factsDone == true)
+                val snapshot = merge(song, partial)
+                // Cache-only fallback. The learner already matched title, credits and duration.
+                val tags = if (snapshot.genre == null && historyAllowed()) {
+                    withContext(Dispatchers.IO) {
+                        try { recordings.genreTags(song) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { emptyList<String>() }
+                    }
+                } else emptyList()
+                ensureActive()
+                if (OfflineMode.isOn) break
+                val enriched = if (tags.isNotEmpty() && historyAllowed())
+                    snapshot.withRecordingGenres(tags) else snapshot
+                cache[k] = Entry(enriched, SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
             }
         }

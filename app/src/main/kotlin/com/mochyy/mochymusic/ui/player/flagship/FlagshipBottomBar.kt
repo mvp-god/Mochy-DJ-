@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -101,6 +102,10 @@ internal val PillWidth = 99.dp
 
 // the bar from the top of the volume line to the bottom of its pills' touch room
 internal val FlagshipBarHeight = VolumeRowHeight + PillGap + PillTouchHeight
+private val SongInfoHeight = 48.dp
+
+// The portrait player uses just the track details and Lyra, with no space reserved for the old controls.
+private fun barHeight(info: Boolean) = if (info) SongInfoHeight else FlagshipBarHeight
 
 // the room under the bar, above where the navigation bar comes back
 private val FlagshipBarBottomGap = 8.dp
@@ -130,7 +135,7 @@ private val PillText: TextStyle get() = PillTextCache.current()
 @Composable
 internal fun flagshipBarFootprint(info: Boolean = false): Dp =
     WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() +
-        FlagshipBarBottomGap + FlagshipBarHeight + if (info) 52.dp else 0.dp
+        FlagshipBarBottomGap + barHeight(info)
 
 // the new flagship's bottom bar: the phone's volume, then where the music plays and the lyrics and queue
 @Composable
@@ -154,12 +159,12 @@ internal fun FlagshipBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlagshipBarHeight + if (onSongInfo != null) 52.dp else 0.dp)
+            .height(barHeight(onSongInfo != null))
             .padding(horizontal = BarInset),
     ) {
         if (onSongInfo != null) {
-            MochiSongInfoRow(onSongInfo, showLyra = !preview)
-            Spacer(Modifier.height(4.dp))
+            MochiSongInfoRow(onSongInfo, showLyra = !preview, onQueue = { onAction(PlayerMenuAction.QUEUE) })
+            return@Column
         }
         AppleVolume(listening = !preview)
         Spacer(Modifier.height(PillGap))
@@ -389,7 +394,7 @@ private fun AudioOutputs.Kind.icon() = when (this) {
 
 
 @Composable
-private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean) {
+private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean, onQueue: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val song by connection.mediaMetadata.collectAsState()
     val about = song?.let(com.mochyy.mochymusic.ui.player.info.SongAboutLoader::peek)
@@ -397,15 +402,26 @@ private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean) {
         (com.mochyy.mochymusic.ui.player.info.localizedSourceSummary(it,com.mochyy.mochymusic.ui.player.info.AboutSource.Wikipedia)
             ?: it.wiki?.about?.takeIf(String::isNotBlank))?.let { fact -> "Wikipedia · $fact" }
     } ?: song?.let { listOfNotNull(it.artists.joinToString(", ") { a -> a.name }.takeIf(String::isNotBlank),it.album?.title).joinToString(" · ") }.orEmpty()
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(horizontal = 2.dp, vertical = 3.dp)) {
+    Row(Modifier.fillMaxWidth().height(SongInfoHeight), verticalAlignment = Alignment.CenterVertically) {
+        // Keep a direct queue shortcut even in transport layouts without a queue button.
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onOpen,
+                    onLongClickLabel = stringResource(R.string.flagship_queue),
+                    onLongClick = onQueue,
+                )
+                .padding(horizontal = 2.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
             Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
         }
         if (showLyra) com.mochyy.mochymusic.ui.component.LyraHomePanel(
             database = connection.database, player = connection,
             familiar = emptyList(), recommendations = emptyList(), compact = true,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(SongInfoHeight),
         )
     }
 }

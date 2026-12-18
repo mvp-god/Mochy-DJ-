@@ -12,6 +12,7 @@ internal object LyraSpeechRequests {
     private var id: String? = null
     private var until = 0L
     @Synchronized fun register(queue: Queue, kind: LyraSpeechKind) { pending[queue] = kind }
+    @Synchronized fun registered(queue: Queue): Boolean = pending.containsKey(queue)
     @Synchronized fun begin(queue: Queue) {
         activeKind = pending.remove(queue)
         activeQueue = if (activeKind != null) queue else null

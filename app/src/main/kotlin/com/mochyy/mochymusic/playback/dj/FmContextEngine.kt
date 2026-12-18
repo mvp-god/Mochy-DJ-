@@ -26,6 +26,16 @@ internal data class FmContextSnapshot(
 )
 internal data class FmContextFact(val kind: FmContextKind, val key: String, val text: String, val source: String)
 
+/** Prefer an existing structured source. Only read recording tags, never guess a genre from the artist. */
+internal fun FmContextSnapshot.withRecordingGenres(tags: List<String>): FmContextSnapshot {
+    if (genre != null) return this
+    val safe = tags.filter { it.length <= 40 && it.all { c ->
+        c.isLetterOrDigit() || c in " -&'./"
+    } && it.any(Char::isLetter) }
+    val names = MusicKnowledge.genreList(safe.take(2)) ?: return this
+    return copy(genre = FmValue(names, "MusicBrainz"))
+}
+
 /** Factual templates only. No free-text provider content or inferred biographical claims. */
 internal class FmContextEngine(
     private val alreadySpoken: (String) -> Boolean = { false },
@@ -33,11 +43,14 @@ internal class FmContextEngine(
 ) {
     private val used = LinkedHashSet<String>()
     private var cursor = 0
+    private val voices = IntArray(FmContextKind.values().size)
 
     fun select(snapshot: FmContextSnapshot, enabled: Set<FmContextKind>): FmContextFact? {
         val title = clean(snapshot.title) ?: return null
         val artist = clean(snapshot.artist)
         val candidates = mutableListOf<FmContextFact>()
+        fun editorial(kind: FmContextKind, first: String, second: String, third: String) =
+            when (voices[kind.ordinal]) { 0 -> first; 1 -> second; else -> third }
         fun add(kind: FmContextKind, key: String, text: String, source: String) {
             if (kind in enabled && key !in used && !alreadySpoken(key)) candidates += FmContextFact(kind, key, text, clean(source) ?: "Metadatos")
         }
@@ -47,18 +60,32 @@ internal class FmContextEngine(
         snapshot.year?.let { field ->
             val year = clean(field.value)?.takeIf { it.length == 4 && it.toIntOrNull() in 1000..2099 }
             val date = snapshot.releaseDate?.takeIf { it.source == field.source && it.value.take(4) == year }?.value?.let(MusicKnowledge::date)
-            if (year != null) add(FmContextKind.TRACK, "year:$track:$year",
-                if (date != null && date != year) "La ficha musical de $title indica su lanzamiento en $date." else "La ficha musical de $title indica el año $year.", field.source)
+            if (year != null) {
+                val whenText = when {
+                    date == null || date == year -> "en $year"
+                    date.first().isDigit() -> "el $date"
+                    else -> "en $date"
+                }
+                val text = if (date == null) "La ficha musical de $title indica el año $year."
+                    else editorial(FmContextKind.TRACK, "$title se publicó $whenText.",
+                        "El lanzamiento de $title fue $whenText.", "Esta canción salió $whenText.")
+                add(FmContextKind.TRACK, "year:$track:$year", text, field.source)
+            }
         }
         snapshot.album?.let { field ->
             clean(field.value)?.let { album ->
-                add(FmContextKind.ALBUM, "album:$artistKey:${norm(album)}", "Esta canción, $title, figura en el álbum $album.", field.source)
+                add(FmContextKind.ALBUM, "album:$artistKey:${norm(album)}",
+                    editorial(FmContextKind.ALBUM, "$title forma parte del álbum $album.",
+                        "Puedes encontrar $title en el disco $album.", "Esta pista aparece en $album."), field.source)
             }
         }
         // Artist biographies are supplied by FmArtistKnowledge, not by repeating the song introduction.
         snapshot.genre?.let { field ->
-            MusicKnowledge.genreList(field.value.split(", "))?.let { genre ->
-                add(FmContextKind.GENRE, "genre:${norm(genre)}", "El catálogo clasifica esta canción dentro de $genre.", field.source)
+            MusicKnowledge.genreList(field.value.split(", "))?.let(::clean)?.let { genre ->
+                val text = if (field.source == "MusicBrainz") "En MusicBrainz, esta grabación lleva la etiqueta de $genre."
+                    else editorial(FmContextKind.GENRE, "El catálogo clasifica esta canción dentro de $genre.",
+                        "$title figura en la categoría de $genre.", "En la ficha de esta canción aparece el género $genre.")
+                add(FmContextKind.GENRE, "genre:${norm(genre)}", text, field.source)
             }
         }
         snapshot.writers?.let { field ->
@@ -87,17 +114,14 @@ internal class FmContextEngine(
     fun consume(fact: FmContextFact) {
         used += fact.key
         rememberSpoken(fact.key)
+        voices[fact.kind.ordinal] = (voices[fact.kind.ordinal] + 1) % 3
         if (used.size > 128) used.remove(used.first())
         cursor = (fact.kind.ordinal + 1) % FmContextKind.values().size
     }
 
-    fun reset() { used.clear(); cursor = 0 }
+    fun reset() { used.clear(); cursor = 0; voices.fill(0) }
 
     private fun clean(raw: String?): String? {
-        val value = raw?.trim()?.replace(Regex("\\s+"), " ") ?: return null
-        return value.takeIf {
-            it.isNotEmpty() && it.length <= 110 && !it.contains("://") &&
-                !it.contains('<') && !it.contains('>') && it.none { c -> c.isISOControl() }
-        }
+        return MusicKnowledge.clean(raw, 110)?.takeIf { '[' !in it && ']' !in it }
     }
 }

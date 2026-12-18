@@ -12,10 +12,15 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import com.mochyy.mochymusic.playback.voice.LyraQueueEdits
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -32,11 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.models.QueueData
 import com.mochyy.mochymusic.playback.voice.LyraRefinementPolicy
 import com.mochyy.mochymusic.playback.dj.DjVoice
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.res.painterResource
-import com.mochyy.mochymusic.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +92,18 @@ internal fun LyraHomePanel(
     var busy by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    var microphonePause by remember(player) { mutableStateOf<Boolean?>(null) }
+    fun finishCapture() {
+        val resume = microphonePause ?: return
+        microphonePause = null
+        player.service.endLyraListening(resume)
+    }
+    fun startPlayback(action: () -> Unit) {
+        val resume = microphonePause
+        microphonePause = null
+        if (resume != null) player.service.handOffLyraListening(resume, action) else action()
+    }
+    val preparing by player.service.lyraPreparing.collectAsState()
     val prefs = remember(context) { DjVoice.prefs(context) }
     var fmEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean("enabled", false)) }
     val speaking by player.service.lyraSpeaking.collectAsState()
@@ -103,12 +116,36 @@ internal fun LyraHomePanel(
     }
     fun submit(raw: String) {
         if (busy) return
+        val edit = LyraQueueEdits.parse(raw)
+        if (edit != null) {
+            message = ""
+            busy = true
+            scope.launch {
+                try {
+                    if (LyraQueueEdits.apply(edit, player, context, database, familiar + recommendations)) {
+                        message = localized("Cola actualizada", "Queue updated")
+                        open = false
+                    } else {
+                        message = localized("No encontré coincidencias para cambiar la cola", "No matching queue changes")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    message = localized("No pude actualizar la cola", "Could not update the queue")
+                } finally {
+                    finishCapture()
+                    busy = false
+                }
+            }
+            return
+        }
         val refinement = LyraRefinementPolicy.parse(raw)
-        val request = if (refinement != null) LyraRequest.Native(raw, LyraRequest.Kind.Mood) else LyraCommands.parse(raw) ?: return
+        val request = if (refinement != null) LyraRequest.Native(raw, LyraRequest.Kind.Mood) else LyraCommands.parse(raw) ?: run { finishCapture(); return }
         val previousContext = player.service.lyraQueueContext()
         val currentItems = if (compact || refinement != null) player.queueWindows.value.take(100).filterNot { refinement != null && it.mediaItem.isManualQueued }.mapNotNull { it.mediaItem.metadata } else emptyList()
         val available = (familiar + recommendations + currentItems).distinctBy { it.id }
         if (refinement != null && previousContext == null) {
+            finishCapture()
             message = localized("Primero pide un artista o género", "First request an artist or genre")
             return
         }
@@ -127,14 +164,16 @@ internal fun LyraHomePanel(
                         restrictAutoplay = true, lyraContext = previousContext.copy(refinement = refinement))
                 } else when (request) {
                     LyraRequest.Resume -> {
-                        player.play()
+                        startPlayback { player.play() }
                         null
                     }
                     LyraRequest.Surprise, LyraRequest.Discover -> {
                         val candidates = if (request == LyraRequest.Surprise) (if (compact) currentItems else familiar).shuffled() + recommendations.shuffled()
+                            else if (compact && recommendations.isEmpty()) currentItems.shuffled()
                             else recommendations.filterNot { song -> familiar.any { it.id == song.id } }.shuffled() + recommendations.shuffled()
                         val picks = LyraHomePicks.select(
-                            candidates, player.mediaMetadata.value?.id,
+                            if (request == LyraRequest.Surprise) LyraHomePicks.personalize(candidates, database, context) else candidates,
+                            player.mediaMetadata.value?.id,
                             context.dataStore.get(HideExplicitKey, false),
                             context.dataStore.get(HideVideoSongsKey, false),
                             NotRecommended::blocks,
@@ -161,8 +200,8 @@ internal fun LyraHomePanel(
                         ListQueue(queue.title, queue.items, queue.startIndex, queue.position, queue.playlistId, queue.disableShuffle,
                             restrictAutoplay = true, lyraContext = QueueData.LyraData(request.query, request.kind.name, request.exclusive))
                     else queue
-                    com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(resolved, LyraCommands.speechKind(request))
-                    player.playQueue(resolved)
+                    if (refinement == null) com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(resolved, LyraCommands.speechKind(request))
+                    startPlayback { player.playQueue(resolved) }
                 }
                 message = if (queue != null || request == LyraRequest.Resume)
                     localized("Petición recibida", "Request received")
@@ -174,21 +213,28 @@ internal fun LyraHomePanel(
             } catch (_: Exception) {
                 message = localized("No pude completar la petición", "Could not complete the request")
             } finally {
+                finishCapture()
                 busy = false
             }
         }
     }
     val latestSubmit by rememberUpdatedState<(String) -> Unit> { heard -> query = heard; submit(heard) }
-    fun stopVoice() {
+    fun stopVoice(release: Boolean = true) {
         val old = recognizer
         recognizer = null
         listening = false
-        old?.let { runCatching { it.cancel(); it.destroy() } }
+        old?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
+        if (release) finishCapture()
+    }
+    fun acceptVoice(heard: String?) {
+        val accepted = open && !busy && !heard.isNullOrBlank()
+        stopVoice(release = !accepted)
+        if (accepted) latestSubmit(heard.orEmpty())
     }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        listening = false
-        if (open && result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(latestSubmit)
+        if (listening && recognizer == null) {
+            acceptVoice(if (result.resultCode == Activity.RESULT_OK)
+                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
         }
     }
     fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -207,33 +253,36 @@ internal fun LyraHomePanel(
         }.getOrNull()
         if (engine == null) {
             if (offline) { message = localized("Reconocimiento local no disponible", "On-device recognition unavailable"); return }
+            microphonePause = player.service.beginLyraListening()
             try { listening = true; voiceLauncher.launch(speechIntent()) }
-            catch (_: Exception) { listening = false; message = localized("Reconocimiento de voz no disponible", "Speech recognition unavailable") }
+            catch (_: Exception) { stopVoice(); message = localized("Reconocimiento de voz no disponible", "Speech recognition unavailable") }
             return
         }
+        microphonePause = player.service.beginLyraListening()
         recognizer = engine
         listening = true
-        engine.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onError(error: Int) {
-                if (recognizer !== engine) return
-                stopVoice()
-                message = localized("No pude reconocer la voz. Intenta de nuevo o escribe.", "Voice recognition failed. Try again or type.")
-            }
-            override fun onResults(results: Bundle?) {
-                if (recognizer !== engine) return
-                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                stopVoice()
-                if (open && !heard.isNullOrBlank()) latestSubmit(heard)
-            }
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        try { engine.startListening(speechIntent().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline)) }
+        try {
+            engine.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    if (recognizer !== engine) return
+                    stopVoice()
+                    message = localized("No pude reconocer la voz. Intenta de nuevo o escribe.", "Voice recognition failed. Try again or type.")
+                }
+                override fun onResults(results: Bundle?) {
+                    if (recognizer !== engine) return
+                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    acceptVoice(heard)
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            engine.startListening(speechIntent().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline))
+        }
         catch (_: Exception) { stopVoice(); message = localized("Reconocimiento no disponible", "Recognition unavailable") }
     }
     val latestStartVoice by rememberUpdatedState<() -> Unit> { startVoice() }
@@ -243,12 +292,23 @@ internal fun LyraHomePanel(
     }
     fun requestVoice() {
         if (busy) return
-        if (listening) { recognizer?.stopListening(); return }
+        if (listening) {
+            try { recognizer?.stopListening() } catch (_: Exception) { stopVoice() }
+            return
+        }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
+    LaunchedEffect(recognizer) {
+        val current = recognizer ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(25_000L)
+        if (recognizer === current) {
+            stopVoice()
+            message = localized("Se agotó el tiempo de escucha", "Listening timed out")
+        }
+    }
+    DisposableEffect(lifecycle, player) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && recognizer != null) stopVoice()
         }
@@ -258,7 +318,7 @@ internal fun LyraHomePanel(
     LaunchedEffect(open) { if (!open) stopVoice() }
     val state = when {
         listening -> LyraVisualState.Listening
-        busy -> LyraVisualState.Thinking
+        busy || preparing -> LyraVisualState.Thinking
         speaking && fmEnabled -> LyraVisualState.Speaking
         !fmEnabled && compact -> LyraVisualState.Silent
         else -> LyraVisualState.Idle
@@ -268,30 +328,76 @@ internal fun LyraHomePanel(
         LyraHoldButton(state, fmEnabled, { query = ""; message = ""; open = true }, { toggleFm() }, modifier)
     } else {
         val shape = RoundedCornerShape(22.dp)
+        val pages = rememberPagerState(pageCount = { 2 })
+        val examples = remember(es) {
+            if (es) listOf("Reproduce One Dance de Drake", "Agrega canciones de Shakira",
+                "Conserva solo bachata", "Quita las canciones de Drake", "Descubre música", "Reanuda")
+            else listOf("Play One Dance by Drake", "Add songs by Shakira", "Keep only bachata", "Remove songs by Drake", "Discover music", "Resume")
+        }
+        var sample by remember { mutableIntStateOf(0) }
+        val status = when {
+            busy -> localized("Buscando…", "Searching…")
+            preparing -> localized("Preparando tu sesión…", "Preparing your session…")
+            message.isNotBlank() -> message
+            else -> localized("Tu asistente musical", "Your music assistant")
+        }
+        val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+        val sheen = remember { Brush.verticalGradient(listOf(Color.White.copy(alpha = .11f), Color.Transparent, Color.Black.copy(alpha = .09f))) }
         Card(modifier = modifier.fillMaxWidth(), shape = shape, colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-            Column(Modifier.fillMaxWidth().clip(shape).background(LyraPalette.panel)
-                .border(1.dp, LyraPalette.rim, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LyraEmblem(state, Modifier.size(58.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                        Text(localized("Tu asistente musical", "Your music assistant"), color = LyraPalette.pale, style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.fillMaxWidth().clip(shape).background(LyraPalette.panel).background(sheen)
+                .border(1.dp, LyraPalette.rim, shape).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                // The same glass surface fits both pages, including the taller text at large font scales.
+                HorizontalPager(state = pages, beyondViewportPageCount = 1, pageSpacing = 16.dp,
+                    modifier = Modifier.fillMaxWidth()) { page ->
+                    val guide = page == 1
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(54.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(if (guide) localized("Comandos", "Commands") else "Lyra", color = Color.White,
+                                    style = MaterialTheme.typography.titleLarge)
+                                Text(if (guide) "«${examples[sample]}»" else status, color = LyraPalette.pale,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
+                                colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
+                                onClick = {
+                                    if (guide) { query = examples[sample]; message = ""; open = true }
+                                    else submit("sorpréndeme")
+                                }) {
+                                Text(if (guide) localized("Probar", "Try it") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
+                            }
+                            Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
+                                colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink.copy(alpha = .82f), contentColor = LyraPalette.pale),
+                                onClick = {
+                                    if (guide) sample = (sample + 1) % examples.size
+                                    else { query = ""; message = ""; open = true }
+                                }) {
+                                Text(if (guide) localized("Otro ejemplo", "Next example") else localized("Pedir música", "Request music"), maxLines = 1)
+                            }
+                        }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
-                        onClick = { submit("sorpréndeme") }) { Text(localized("Sorpréndeme", "Surprise me"), maxLines = 1) }
-                    Button(enabled = !busy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink, contentColor = LyraPalette.pale),
-                        onClick = { query = ""; message = ""; open = true }) { Text(localized("Pedir música", "Request music"), maxLines = 1) }
+                Row(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
+                    .clickable(onClickLabel = if (pages.currentPage == 0) localized("Ver comandos", "Show commands") else localized("Volver a Lyra", "Back to Lyra")) {
+                        scope.launch { pages.animateScrollToPage(1 - pages.currentPage) }
+                    }.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(2) { index ->
+                        val selected = index == pages.currentPage
+                        Box(Modifier.size(if (selected) 17.dp else 5.dp, 5.dp).clip(CircleShape)
+                            .background(if (selected) LyraPalette.lime else Color.White.copy(alpha = .45f)))
+                    }
                 }
-                if (message.isNotBlank() || busy) Text(if (busy) localized("Buscando…", "Searching…") else message,
-                    color = LyraPalette.pale, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
     if (open) AlertDialog(
         onDismissRequest = { if (!busy) { stopVoice(); open = false } },
-        containerColor = LyraPalette.ink,
+        modifier = Modifier.border(1.dp, LyraPalette.rim, RoundedCornerShape(26.dp)),
+        containerColor = LyraPalette.ink.copy(alpha = .94f),
         titleContentColor = Color.White,
         textContentColor = LyraPalette.pale,
         shape = RoundedCornerShape(26.dp),
@@ -320,7 +426,7 @@ internal fun LyraHomePanel(
             }
         },
         confirmButton = { TextButton(enabled = !busy && !listening && query.isNotBlank(), onClick = { submit(query) }) {
-            Text(localized("Reproducir", "Play"), color = LyraPalette.lime)
+            Text(localized("Enviar", "Send"), color = LyraPalette.lime)
         } },
         dismissButton = { TextButton(enabled = !busy, onClick = { stopVoice(); open = false }) { Text(localized("Cerrar", "Close"), color = LyraPalette.pale) } },
     )

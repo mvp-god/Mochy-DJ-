@@ -470,6 +470,54 @@ class MusicService :
     internal fun lyraQueueContext() = (currentQueue as? ListQueue)?.lyraContext
     private val lyraIdleSpeechState = kotlinx.coroutines.flow.MutableStateFlow(false)
     internal val lyraSpeaking get() = radioDj?.speechState ?: lyraIdleSpeechState
+    internal val lyraPreparing: kotlinx.coroutines.flow.StateFlow<Boolean>
+        get() = radioDj?.preparingOpening ?: lyraIdleSpeechState
+    private var lyraListening = false
+    private var lyraResumeGuard: (() -> Boolean)? = null
+
+    /** Main thread. A recording must never release a previous manual pause. */
+    internal fun beginLyraListening(): Boolean {
+        if (lyraListening) return false
+        lyraListening = true
+        if (!playerInitialized.value || castConnectionHandler?.isCasting?.value == true) return false
+        val deck = player
+        val playing = deck.playWhenReady || radioDj?.ownsPause(deck) == true
+        transport.cancel()
+        val route = audioOutputs.activeDevice()?.id
+        val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
+        val request = queueGeneration
+        if (playing) deck.pause()
+        if (playing && entry != null) lyraResumeGuard = {
+            com.mochyy.mochymusic.playback.dj.LyraPreRoll.mayResume(
+                requested = playerInitialized.value && player === deck,
+                sameEntry = request == queueGeneration && entry == fmPlaybackEntry.key(deck.currentMediaItem?.mediaId),
+                sameOutput = route == audioOutputs.activeDevice()?.id,
+                paused = !deck.playWhenReady && deck.playbackState in setOf(Player.STATE_BUFFERING, Player.STATE_READY),
+                safe = castConnectionHandler?.isCasting?.value != true && !isMuted.value
+            )
+        }
+        return lyraResumeGuard != null
+    }
+
+    internal fun handOffLyraListening(resumeOnFailure: Boolean, submit: () -> Unit) {
+        // Allow the new queue to reserve its opening while still guarding a failed handoff.
+        lyraListening = false
+        try {
+            submit()
+            lyraResumeGuard = null
+        } catch (error: Exception) {
+            endLyraListening(resumeOnFailure)
+            throw error
+        }
+    }
+
+    internal fun endLyraListening(resume: Boolean) {
+        val guard = lyraResumeGuard
+        lyraResumeGuard = null
+        lyraListening = false
+        if (resume && playerInitialized.value && guard?.invoke() == true && requestAudioFocus()) player.play()
+    }
+
     internal fun setLyraAnnouncements(enabled: Boolean) {
         com.mochyy.mochymusic.playback.dj.DjVoice.prefs(this).edit().putBoolean("enabled", enabled).apply()
         if (!enabled) radioDj?.disableByUser()
@@ -1159,6 +1207,7 @@ class MusicService :
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
                     val blocked = when {
+                        lyraListening -> "Escuchando tu solicitud"
                         castConnectionHandler?.isCasting?.value == true -> "Salida remota (Cast)"
                         audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "Salida BitPerfect: mezcla de voz suspendida"
                         isMuted.value || baseMusicVolume() <= 0f -> "Salida silenciada"
@@ -1986,6 +2035,7 @@ class MusicService :
     }
 
     private fun handleAudioFocusChange(focusChange: Int) {
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) lyraResumeGuard = null
         if (focusChange < 0) radioDj?.cancelForTransport()
         // a callback still on its way after mixing let go of focus, it would pause us for the other app
         if (mixWithOtherApps) return
@@ -2056,6 +2106,7 @@ class MusicService :
 
     // headphones or a speaker went away, so nothing waiting to come back (after a call, a short focus loss, a mute) may start the song on the phone's own speaker
     private fun forgetPendingResumes() {
+        lyraResumeGuard = null
         radioDj?.cancelForTransport()
         wasPlayingBeforeAudioFocusLoss = false
         wasPlayingBeforeCall = false
@@ -2159,6 +2210,7 @@ class MusicService :
 
     // while mixing nothing else pauses us for a call, so do it here and pick the song back up after
     private fun onCallChanged(inCall: Boolean) {
+        if (inCall) lyraResumeGuard = null
         if (inCall) radioDj?.cancelForTransport()
         if (inCall) {
             wasPlayingBeforeCall = player.playWhenReady
@@ -2579,6 +2631,16 @@ class MusicService :
             return
         }
 
+        // Only a new Lyra request may bypass the normal blend. Search and transport
+        // actions retain their existing fade; active Crossmix always takes priority.
+        if (playWhenReady && !lyraListening && castConnectionHandler?.isCasting?.value != true &&
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.registered(queue) &&
+            requestAudioFocus() && radioDj?.openingAllowed(player, (queue as? ListQueue)?.position ?: 0L) == true) {
+            transport.cancel()
+            startQueue(queue, playWhenReady = true)
+            return
+        }
+
         // a song picked while another plays crosses over with blend skips on; otherwise the old one dips while the new one is read and fetched, then makes way
         if (playWhenReady) {
             var status: Queue.Status? = null
@@ -2705,6 +2767,19 @@ class MusicService :
             if (filtered.items.isEmpty() && raw.items.isNotEmpty()) raw else filtered
         }
 
+    private fun preparePickedItem(play: Boolean, opening: Boolean) {
+        player.prepare()
+        val owned = opening && radioDj?.startOpening(player, fmPlaybackEntry.key(player.currentMediaItem?.mediaId)) == true
+        if (!owned) player.playWhenReady = play
+    }
+
+    private fun reserveOpening(play: Boolean, id: String?, position: Long): Boolean {
+        if (lyraListening || radioDj?.openingAllowed(player, position,
+                com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(id) != null, play) != true) return false
+        player.pause()
+        return true
+    }
+
     // blend means the old song still plays, read is the queue already read, and manual is the user's queue carried over
     private fun startQueue(
         queue: Queue,
@@ -2740,9 +2815,9 @@ class MusicService :
         originalQueueSize = 0
         if (queue.preloadItem != null && !blend) {
             // the songs the user queued stay: they follow the song picked, and the rest of its queue lands behind them
+            val opening = reserveOpening(playWhenReady, queue.preloadItem!!.id, 0L)
             player.setMediaItems(listOf(queue.preloadItem!!.toMediaItem()) + manual)
-            player.prepare()
-            player.playWhenReady = playWhenReady
+            preparePickedItem(playWhenReady, opening)
         }
         scope.launch(SilentHandler) {
             try {
@@ -2808,9 +2883,9 @@ class MusicService :
                 }
                 player.shuffleModeEnabled = shuffle
             } else {
+                val opening = !blend && reserveOpening(playWhenReady, items.getOrNull(startIndex)?.mediaId, initialStatus.position)
                 player.setMediaItems(items, startIndex, initialStatus.position)
-                player.prepare()
-                player.playWhenReady = playWhenReady
+                preparePickedItem(playWhenReady, opening)
             }
         }
 
@@ -3892,6 +3967,7 @@ class MusicService :
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 
+        if (playWhenReady) lyraResumeGuard = null
         if (playWhenReady && castConnectionHandler?.isCasting?.value == true) {
             radioDj?.cancelForTransport()
             player.pause()
@@ -5487,6 +5563,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        lyraResumeGuard = null
         studioScanJob?.cancel()
         radioDjJob?.cancel()
         radioDj?.close()
@@ -5573,6 +5650,7 @@ class MusicService :
     override fun onBind(intent: Intent?) = super.onBind(intent) ?: binder
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        lyraResumeGuard = null
         radioDj?.cancelForTransport()
         if (dataStore.get(StopPlaybackOnTaskRemovedKey, false)) {
             radioDj?.cancelForTransport()
@@ -5787,6 +5865,7 @@ class MusicService :
                 reason == Player.DISCONTINUITY_REASON_SEEK,
                 reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) radioDj?.cancelForTransport()
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            lyraResumeGuard = null
             crossmixDirector.onUserSeek()
             scheduleCrossfade()
         }
@@ -6646,7 +6725,10 @@ class MusicService :
 
         override fun processorFor(player: ExoPlayer): CrossmixTransitionAudioProcessor? = playerCrossmixProcessors[player]
 
-        override fun onTransportIntent() { radioDj?.cancelForTransport() }
+        override fun onTransportIntent() {
+            lyraResumeGuard = null
+            radioDj?.cancelForTransport()
+        }
 
         override fun targetVolume(): Float = this@MusicService.targetVolume()
 
