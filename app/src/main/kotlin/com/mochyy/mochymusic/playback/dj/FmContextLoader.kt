@@ -43,7 +43,7 @@ internal class FmContextLoader(
     /** Reuse the live native query and its partial cache. No parallel provider requests. */
     suspend fun opening(song: MediaMetadata, contextual: Boolean, artistEnabled: Boolean, genreEnabled: Boolean):
         Pair<FmContextSnapshot, FmContextFact?> {
-        fun openingBio() = if (contextual && artistEnabled && historyAllowed())
+        suspend fun openingBio() = if (contextual && artistEnabled && historyAllowed())
             artistKnowledge.cachedOpening(song) ?: artistKnowledge.select(song) else null
         var bio = openingBio()
         val stored = cached(song)
