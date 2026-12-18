@@ -188,7 +188,22 @@ internal class FmArtistKnowledge(private val app: Context, private val database:
         val id=song.artists.singleOrNull()?.id ?: return null
         val r=ready?.takeIf { it.localId==id && FmArtistPolicy.maySpeak(it.plays,it.distinct) } ?: return null
         val d=r.data ?: return null
-        for((kind,text) in d.facts) {
+        return selectStored(d)
+    }
+
+    suspend fun cachedOpening(song: MediaMetadata): FmContextFact? {
+        if (!historyAllowed()) return null
+        val artist = song.artists.singleOrNull() ?: return null
+        val id = artist.id?.takeIf { it.isNotBlank() && it.length <= 180 } ?: return null
+        val data = withContext(Dispatchers.IO) { read(id) } ?: return null
+        if (!historyAllowed() || System.currentTimeMillis() - data.updated !in 0L..(12 * month) ||
+            FmArtistPolicy.normalized(data.artistName) != FmArtistPolicy.normalized(artist.name)) return null
+        return selectStored(data, preferMilestones = true)
+    }
+
+    private fun selectStored(d: Stored, preferMilestones: Boolean = false): FmContextFact? {
+        val rows = if (preferMilestones) d.facts.sortedBy { if (it.first.startsWith("wd:")) 0 else 1 } else d.facts
+        for((kind,text) in rows) {
             val factKey="artistbio:"+d.canonical+":"+kind
             val at=prefs.getLong("spoken_"+factKey,0)
             if(factKey !in spoken && (at==0L || System.currentTimeMillis()-at>=month)) {

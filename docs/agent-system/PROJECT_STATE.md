@@ -49,3 +49,15 @@ The signed 2.9 baseline is a8185b4, run 50114424909, 829 tests passed with none 
 - Verify offline recognition, failed requests, Fish/TTS interruption, focus loss, Crossmix, Bluetooth, USB and BitPerfect on real hardware. No claim of measured fidelity, thermal or battery improvements.
 
 References reviewed for this change include https://developer.android.com/reference/android/speech/SpeechRecognizer , https://developer.android.com/develop/ui/compose/layouts/pager , https://developer.android.com/media/media3/exoplayer/listening-to-player-events , https://support.google.com/gemini/answer/15237118?hl=es_PE , https://support.apple.com/es-mx/105053 and https://musicbrainz.org/doc/Genre . The Spanish assistants document examples, not usage rankings.
+
+## 2.9.2 Lyra Sessions
+
+Base 6fd2761, verified 2.9.1 ARM64 run 50198723506, 849 tests. The user requested the missing session flow in a separate build. Keep existing certificate, package, playback, recommendations, queue edits and provider permissions. New floor 863 including 14 LyraSessionTest cases. The local checkout has no Gradle wrapper. Verify CI results on the exact head and separately validate on Android.
+
+A single service-owned session is displayed over Home or the player. Stages follow actual selection, metadata, synthesis, file availability and voice progress. Hide leaves audio alone. Skip releases only an owned pause. Opening is limited to fresh Lyra requests in adaptive/pause mode with FM and smart intro enabled. Direct songs get a brief introduction. Other sessions use one matched structured fact when available, gated by categories and recent facts. Reuse SongAboutLoader including partial Wikipedia, Genius, Musixmatch and module facts, album data, matching MusicBrainz recording tags, and existing MusicBrainz/Wikidata artist knowledge. Fresh provider queries use the existing optional FM context loader. No article text, Gemini or new network provider. No invented anecdotes. The script is revealed progressively, with no artificial delay. Eight seconds is the preparation deadline. A six to eight second speech duration is a soft target, with 10 percent maximum rate correction and no truncation.
+
+Verify on device with Fish slow/offline, Android TTS, cached voice, skipped/hidden intro, direct song, queue edit, same track, lost focus, USB, Bluetooth, Cast, BitPerfect, Crossmix, rotation, playback controls and power limits. No claim of measured device latency. References checked for effects, playback states, cooperative timeouts and service etiquette
+- https://developer.android.com/develop/ui/compose/side-effects
+- https://developer.android.com/media/media3/exoplayer/listening-to-player-events
+- https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/with-timeout-or-null.html
+- https://musicbrainz.org/doc/MusicBrainz_API

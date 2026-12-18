@@ -16,11 +16,11 @@ internal object LyraSpeechRequests {
     @Synchronized fun begin(queue: Queue) {
         activeKind = pending.remove(queue)
         activeQueue = if (activeKind != null) queue else null
-        id = queue.firstSongId
+        id = queue.preloadItem?.id ?: queue.firstSongId
         until = SystemClock.elapsedRealtime() + 35_000L
     }
     @Synchronized fun resolve(queue: Queue, first: String?) {
-        if (activeQueue === queue && id == null) id = first
+        if (activeQueue === queue && (queue.preloadItem == null || id == null)) id = first
     }
     @Synchronized fun peek(mediaId: String?): LyraSpeechKind? =
         activeKind?.takeIf { mediaId != null && id == mediaId && SystemClock.elapsedRealtime() <= until }

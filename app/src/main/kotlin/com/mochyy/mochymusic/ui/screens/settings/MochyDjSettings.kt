@@ -183,6 +183,7 @@ internal fun MochyDjSettings() {
         Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Intro inteligente y transiciones (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
         if (smartIntro) {
+            Text("Sesiones de Lyra · Elige Adaptativo o Pausa y locución y pulsa Sorpréndeme en Inicio. Puedes ver el texto y omitir la presentación. Activa Contexto musical inteligente para consultar los módulos de información y los datos del artista.", style = MaterialTheme.typography.bodySmall)
             listOf("adaptive" to "Adaptativo: intro, pausa segura o superpuesta", "intro" to "Solo introducciones", "overlay" to "Superpuesta", "pause" to "Pausa y locución").forEach { (id, label) ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = introMode == id, onClick = { introMode = id; prefs.edit().putString("fmIntroMode", id).apply() })

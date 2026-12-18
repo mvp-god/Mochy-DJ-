@@ -152,6 +152,9 @@ internal fun LyraHomePanel(
         busy = true
         message = ""
         scope.launch {
+            val selection = if (fmEnabled && refinement == null && request != LyraRequest.Resume &&
+                prefs.getBoolean("fmSmartIntro", true) && prefs.getString("fmIntroMode", "adaptive") in setOf("adaptive", "pause"))
+                player.service.selectingLyraSession() else null
             try {
                 val queue = if (refinement != null && previousContext != null) {
                     val selected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -213,6 +216,7 @@ internal fun LyraHomePanel(
             } catch (_: Exception) {
                 message = localized("No pude completar la petición", "Could not complete the request")
             } finally {
+                selection?.let { player.service.finishLyraSelection(it) }
                 finishCapture()
                 busy = false
             }

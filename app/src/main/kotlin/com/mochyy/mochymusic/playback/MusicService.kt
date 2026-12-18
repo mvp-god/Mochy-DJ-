@@ -472,6 +472,11 @@ class MusicService :
     internal val lyraSpeaking get() = radioDj?.speechState ?: lyraIdleSpeechState
     internal val lyraPreparing: kotlinx.coroutines.flow.StateFlow<Boolean>
         get() = radioDj?.preparingOpening ?: lyraIdleSpeechState
+    private val lyraSessions = com.mochyy.mochymusic.playback.dj.LyraSession()
+    internal val lyraSession get() = lyraSessions.state
+    internal fun selectingLyraSession() = lyraSessions.selecting()
+    internal fun finishLyraSelection(id: Long) = lyraSessions.finishSelection(id)
+    internal fun skipLyraSession(id: Long) { radioDj?.skipOpening(id) }
     private var lyraListening = false
     private var lyraResumeGuard: (() -> Boolean)? = null
 
@@ -1198,7 +1203,7 @@ class MusicService :
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
-        }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }) {
+        }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }, session = lyraSessions) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true
             reconcileFmVolume()
@@ -2852,7 +2857,7 @@ class MusicService :
             queueTitle = initialStatus.title
         }
         if (initialStatus.items.isEmpty()) return
-        com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.resolve(queue, initialStatus.items.getOrNull(initialStatus.mediaItemIndex)?.mediaId)
+        com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.resolve(queue, initialStatus.items.getOrNull(initialStatus.mediaItemIndex.coerceAtLeast(0))?.mediaId)
         rememberSmartRadio(queue, initialStatus.items)
         originalQueueSize = initialStatus.items.size + manual.size
         if (preloadId != null) {

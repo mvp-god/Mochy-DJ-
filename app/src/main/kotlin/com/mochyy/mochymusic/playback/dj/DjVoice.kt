@@ -192,7 +192,7 @@ internal object DjVoice {
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
      * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
      */
-    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList()): PreparedDjSpeech {
+    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList(), opening: Boolean = false): PreparedDjSpeech {
         if (provider != "fish") return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
         val clips = mutableListOf<File>()
         var delivered = false
@@ -245,7 +245,7 @@ internal object DjVoice {
                         val secret = key(context, "fish")
                         require(secret.isNotBlank()) { "Falta la clave API" }
                         val file = try {
-                            requestFish(context, model, id, part, secret)
+                            requestFish(context, model, id, part, secret, opening)
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             val http = e as? FishHttp
@@ -272,15 +272,15 @@ internal object DjVoice {
     }
 
     /** Only official HTTPS endpoint; no credential redirects, automatic retries or pre-generation. */
-    private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String): File {
+    private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String, opening: Boolean): File {
         val payload = JSONObject().put("text", message).put("reference_id", voice).put("format", "mp3")
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
         val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 8000
+            conn.connectTimeout = if (opening) 1500 else 5000
+            conn.readTimeout = if (opening) 3800 else 8000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "audio/mpeg")
@@ -324,7 +324,7 @@ internal object DjVoice {
     @androidx.media3.common.util.UnstableApi
     suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
                         onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
-                        masterGain: () -> Float = { 1f }) =
+                        masterGain: () -> Float = { 1f }, timeOpening: Boolean = false) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context))
@@ -353,6 +353,10 @@ internal object DjVoice {
                         check(player.playbackState != androidx.media3.common.Player.STATE_ENDED) { "Audio de voz vacío" }
                         kotlinx.coroutines.delay(50L)
                     }
+                }
+                if (timeOpening && files.size == 1) {
+                    val rate = LyraEditorial.playbackRate(player.duration, speed(context))
+                    player.playbackParameters = androidx.media3.common.PlaybackParameters(rate, 1f)
                 }
                 beforeStart()
                 player.playerError?.let { throw it }

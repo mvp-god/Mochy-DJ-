@@ -1458,6 +1458,7 @@ class MainActivity : ComponentActivity() {
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()
+                    playerConnection?.let { com.mochyy.mochymusic.ui.component.LyraSessionHost(it.service) }
 
                     HomeUpdatePrompt(currentRoute = currentRoute)
 

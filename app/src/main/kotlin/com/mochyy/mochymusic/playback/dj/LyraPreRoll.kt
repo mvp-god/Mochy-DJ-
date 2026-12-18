@@ -2,7 +2,7 @@ package com.mochyy.mochymusic.playback.dj
 
 /** Only a freshly registered Lyra queue can reserve the first sample. */
 internal object LyraPreRoll {
-    const val PREPARATION_LIMIT_MS = 2_000L
+    const val PREPARATION_LIMIT_MS = 8_000L
 
     fun allowed(registered: Boolean, play: Boolean, positionMs: Long, mode: String, safe: Boolean): Boolean =
         registered && play && positionMs == 0L && safe && (mode == "adaptive" || mode == "pause")
