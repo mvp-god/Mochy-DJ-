@@ -46,8 +46,9 @@ internal class FmSmartScheduler {
         kinds.forEach { since.remove(it); retry.remove(it) }
         nextSpeechAt = now + 8_000L
     }
-    fun reset() {
-        since.clear(); retry.clear(); nextSpeechAt = 0L; idleAt = null
+    fun reset(preserveIdle: Boolean = false) {
+        since.clear(); retry.clear(); nextSpeechAt = 0L
+        if (!preserveIdle) idleAt = null
     }
 }
 

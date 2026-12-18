@@ -1489,11 +1489,12 @@ fun HomeScreen(
 
                 if (!launchHold && !isFirstLoad) {
                     item(key = "lyra_assistant", contentType = "lyra_assistant") {
-                        val recommendations = remember(gachaPool, userRecommendedSongs, homeCategories) {
+                        val recommendations = remember(userRecommendedSongs, homeCategories, dailyDiscover) {
+                            // Lyra's native seed pool contains recommended tracks, not the mixed history reel.
                             (userRecommendedSongs.map { it.toMediaMetadata() } +
                                 homeCategories.orEmpty().flatMap { category ->
                                     category.items.filterIsInstance<SongItem>().map { it.toMediaMetadata() }
-                                } + gachaPool).distinctBy { it.id }
+                                } + dailyDiscover.orEmpty().mapNotNull { (it.recommendation as? SongItem)?.toMediaMetadata() }).distinctBy { it.id }
                         }
                         com.mochyy.mochymusic.ui.component.LyraHomePanel(
                             database = viewModel.database,

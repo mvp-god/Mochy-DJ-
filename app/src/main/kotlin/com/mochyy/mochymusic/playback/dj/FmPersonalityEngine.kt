@@ -7,6 +7,7 @@ internal enum class FmPersonality(val id: String, val label: String, val directi
     HUMOR("humor", "Humorístico", listOf("amused", "lightly sarcastic", "playful")),
     ENERGY("energy", "Enérgico", listOf("excited", "enthusiastic", "happy")),
     RELAX("relax", "Relajado", listOf("calm", "gentle", "warm"));
+    val ordinarySongCount: Int get() = if (this == ORIGINAL) 200 else 160
     companion object {
         fun from(id: String?) = values().firstOrNull { it.id == id } ?: ORIGINAL
     }
@@ -14,7 +15,8 @@ internal enum class FmPersonality(val id: String, val label: String, val directi
 
 internal enum class FmIntervention(val id: String, val count: Int) {
     SONG("song", 200), GREETING("greeting", 50), HOUR("hour", 50), FACT("fact", 50),
-    WEATHER("weather", 50), NEWS("news", 50), CONTEXT("context", 50)
+    WEATHER("weather", 50), NEWS("news", 50), CONTEXT("context", 50);
+    fun countFor(profile: FmPersonality): Int = if (this == SONG) profile.ordinarySongCount else count
 }
 
 internal class FmProfileBank private constructor(private val data: Map<FmIntervention, List<String>>) {
@@ -30,7 +32,8 @@ internal class FmProfileBank private constructor(private val data: Map<FmInterve
             if (profile == FmPersonality.ORIGINAL) groups[FmIntervention.SONG] = original
             FmIntervention.values().forEach { kind ->
                 val values = groups.getValue(kind)
-                require(values.size == kind.count && values.distinct().size == kind.count && values.none { it.isBlank() || it.length > 420 })
+                val expected = kind.countFor(profile)
+                require(values.size == expected && values.distinct().size == expected && values.none { it.isBlank() || it.length > 420 })
                 if (kind in listOf(FmIntervention.WEATHER,FmIntervention.NEWS,FmIntervention.CONTEXT))
                     require(values.all { it.split("{data}").size == 2 })
             }
@@ -41,6 +44,7 @@ internal class FmProfileBank private constructor(private val data: Map<FmInterve
 
 internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
     private val banks = mutableMapOf<FmPersonality, FmProfileBank>()
+    val temporal: FmTemporalBank by lazy { FmTemporalBank.parse(readAsset("fm_personality/temporal.tsv")) }
     fun bank(profile: FmPersonality): FmProfileBank = banks.getOrPut(profile) {
         val original = if (profile == FmPersonality.ORIGINAL)
             readAsset("radio_dj_phrases.txt").lineSequence().map(String::trim).filter(String::isNotBlank).toList() else emptyList()
@@ -50,6 +54,8 @@ internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
     // Changing delivery style must not make those same facts eligible again.
     fun rotationKey(profile: FmPersonality, kind: FmIntervention) =
         if (kind == FmIntervention.FACT) "personality_v2_common_facts"
+        else if (kind == FmIntervention.SONG && profile != FmPersonality.ORIGINAL)
+            "personality_v3_" + profile.id + "_" + kind.id
         else "personality_v2_" + profile.id + "_" + kind.id
 }
 

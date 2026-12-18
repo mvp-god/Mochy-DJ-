@@ -170,12 +170,17 @@ internal fun LyraHomePanel(
                         startPlayback { player.play() }
                         null
                     }
-                    LyraRequest.Surprise, LyraRequest.Discover -> {
-                        val candidates = if (request == LyraRequest.Surprise) (if (compact) currentItems else familiar).shuffled() + recommendations.shuffled()
-                            else if (compact && recommendations.isEmpty()) currentItems.shuffled()
+                    LyraRequest.Surprise -> withTimeoutOrNull(4_000L) {
+                        VoicePicker(context.applicationContext, database).surpriseRadio(
+                            if (compact) emptyList() else recommendations,
+                            player.mediaMetadata.value?.id,
+                        )
+                    }
+                    LyraRequest.Discover -> {
+                        val candidates = if (compact && recommendations.isEmpty()) currentItems.shuffled()
                             else recommendations.filterNot { song -> familiar.any { it.id == song.id } }.shuffled() + recommendations.shuffled()
                         val picks = LyraHomePicks.select(
-                            if (request == LyraRequest.Surprise) LyraHomePicks.personalize(candidates, database, context) else candidates,
+                            candidates,
                             player.mediaMetadata.value?.id,
                             context.dataStore.get(HideExplicitKey, false),
                             context.dataStore.get(HideVideoSongsKey, false),

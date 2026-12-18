@@ -205,6 +205,14 @@ class YouTubeQueue(
         }
     }
 
+    /** Apply the diversity bound only after native anchored radio ranking and filters. */
+    internal fun diversifyRanked(rows: List<MediaItem>): List<MediaItem> {
+        val anchor = smartRadioSeedMetadata?.artists.orEmpty().map { SmartRadioPolicy.ArtistIdentity(it.id, it.name) }
+        return SmartRadioPolicy.diversify(rows, anchor) { row ->
+            row.metadata?.artists.orEmpty().map { SmartRadioPolicy.ArtistIdentity(it.id, it.name) }
+        }
+    }
+
     internal fun canRefreshAnchor(): Boolean = smartRadioAnchor != null &&
         SmartRadioPolicy.canRestart(anchorRestarts, smartRadioProvider, CatalogBackend.activeModuleId)
 

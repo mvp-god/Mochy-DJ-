@@ -34,6 +34,38 @@ internal object SmartRadioPolicy {
             }.thenBy { it.index }
         ).map { it.value }
     }
+    data class ArtistIdentity(val id: String?, val name: String)
+
+    private fun sameArtist(a: ArtistIdentity, b: ArtistIdentity): Boolean =
+        if (!a.id.isNullOrBlank() && !b.id.isNullOrBlank()) a.id == b.id
+        else a.name.isNotBlank() && a.name.trim().equals(b.name.trim(), ignoreCase = true)
+
+    /** Keep native ranking within each group, cap repeated anchor artists if enough alternatives
+     * exist, and keep a small runway if this provider page lacks alternatives. Unknown artists
+     * are never classified as the anchor by guess. Does not add new recommendations. */
+    fun <T> diversify(rows: List<T>, anchor: List<ArtistIdentity>, artists: (T) -> List<ArtistIdentity>): List<T> {
+        if (anchor.isEmpty() || rows.size < 2) return rows
+        val (same, other) = rows.partition { row ->
+            artists(row).any { candidate -> anchor.any { sameArtist(it, candidate) } }
+        }
+        if (same.isEmpty() || other.isEmpty()) return rows
+        // 17 related tracks + 3 anchor tracks = 85/15. A sparse page can retain more
+        // (up to a minimum eight-track runway) without fetching arbitrary padding.
+        val targetSame = other.size * 15 / 85
+        val sameCount = maxOf(targetSame, minOf(rows.size, 8) - other.size).coerceIn(0, same.size)
+        if (sameCount == 0) return other
+        val total = other.size + sameCount
+        return buildList {
+            var sameIndex = 0
+            var otherIndex = 0
+            repeat(total) { index ->
+                if (sameIndex < sameCount && (otherIndex == other.size ||
+                        (index + 1) * sameCount / total > sameIndex)) add(same[sameIndex++])
+                else add(other[otherIndex++])
+            }
+        }
+    }
+
     fun remember(previous: List<String>, shown: List<String>): List<String> =
         (shown + previous).distinct().take(MEMORY_LIMIT)
 

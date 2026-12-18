@@ -50,6 +50,15 @@ internal object LyraHomePicks {
         }
     }
 
+    /** Select one eligible native recommendation. Never use the current queue or local history as a fallback. */
+    fun surpriseSeed(
+        recommendations: List<MediaMetadata>, currentId: String?, hideExplicit: Boolean,
+        hideVideos: Boolean, blocked: (MediaMetadata) -> Boolean,
+    ): MediaMetadata? = select(
+        recommendations.filterNot { it.id.startsWith("LOCAL_") || it.id.startsWith("svc:") },
+        currentId, hideExplicit, hideVideos, blocked, limit = 1,
+    ).firstOrNull()
+
     fun select(
         candidates: List<MediaMetadata>,
         currentId: String?,

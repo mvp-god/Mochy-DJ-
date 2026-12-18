@@ -10,8 +10,11 @@ class FmPersonalityTest {
         assertEquals(FmPersonality.HUMOR,FmPersonality.from("humor"))
     }
     @Test fun bankCounts() {
-        assertEquals(500,FmIntervention.values().sumOf { it.count })
-        assertEquals(3000,FmIntervention.values().sumOf { it.count }*FmPersonality.values().size)
+        val stored = FmPersonality.values().sumOf { profile ->
+            FmIntervention.values().sumOf { kind -> kind.countFor(profile) }
+        }
+        assertEquals(2800, stored)
+        assertEquals(3000, stored + FmTemporalBank.TOTAL)
     }
     @Test fun independentRotationKeys() {
         val e = FmPersonalityEngine { error("no assets") }

@@ -22,6 +22,7 @@ import android.media.audiofx.PresetReverb
 import android.net.ConnectivityManager
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -2738,7 +2739,7 @@ class MusicService :
         }
         Timber.tag(TAG).d("SmartRadio: native=%d ranked=%d popularityOverlap=%d", rows.size, result.size,
             result.count { it.mediaId in queue.popularIds })
-        return result
+        return queue.diversifyRanked(result)
     }
 
     private fun rememberSmartRadio(queue: Queue, rows: List<MediaItem>) {
@@ -3004,7 +3005,7 @@ class MusicService :
             index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, shuffle)
             if (index == C.INDEX_UNSET) break
             val item = player.getMediaItemAt(index)
-            if (!item.isManualQueued || item.isAutoplay) break
+            if (!item.isManualQueued || item.isAutoplay || item.isLyraMixed) break
             anchor = index
         }
         return anchor
@@ -3425,7 +3426,8 @@ class MusicService :
             showBanner(getString(R.string.radio_failed))
             return
         }
-        val radioQueue = YouTubeQueue(WatchEndpoint(videoId = currentMediaId, playlistId = "RDAMVM$currentMediaId"))
+        val radioQueue = player.currentMetadata?.takeIf { it.id == currentMediaId }?.let { YouTubeQueue.radio(it) }
+            ?: YouTubeQueue(WatchEndpoint(videoId = currentMediaId, playlistId = "RDAMVM$currentMediaId"))
         val radioItems = try {
             val status = readQueue(radioQueue)
             status.items.filter { it.mediaId != currentMediaId && !NotRecommended.blocks(it) }
@@ -3614,7 +3616,65 @@ class MusicService :
         insertManualQueued(queued, afterIndex = manualQueueAnchor())
     }
 
-    private fun List<MediaItem>.asManualQueue() = map { it.withAutoplay(false).withManualQueued(true) }
+    /** User-requested Lyra additions remain manual (and survive radio refresh) but not play-next priority. */
+    private val MediaItem.isLyraMixed: Boolean
+        get() = mediaMetadata.extras?.getBoolean("mochi.lyra.mixed", false) == true
+
+    private fun MediaItem.withLyraMixed(value: Boolean): MediaItem {
+        if (isLyraMixed == value) return this
+        val extras = mediaMetadata.extras?.let { Bundle(it) } ?: Bundle()
+        if (value) extras.putBoolean("mochi.lyra.mixed", true) else extras.remove("mochi.lyra.mixed")
+        return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
+
+    internal fun addLyraMixed(items: List<MediaItem>): Boolean {
+        val count = player.mediaItemCount
+        val existing = (0 until count).mapTo(hashSetOf()) { player.getMediaItemAt(it).mediaId }
+        val additions = items.filter { existing.add(it.mediaId) }.take(20)
+            .map { it.withAutoplay(false).withManualQueued(true).withLyraMixed(true) }
+        if (additions.isEmpty()) return false
+        if (count == 0) {
+            player.addMediaItems(additions)
+            player.prepare()
+            return true
+        }
+        val current = player.currentMediaItemIndex
+        if (current !in 0 until count) return false
+        val additionsIds = (count until count + additions.size).toList()
+        val priority = (0 until count).filterTo(hashSetOf()) {
+            val item = player.getMediaItemAt(it)
+            item.isManualQueued && !item.isAutoplay && !item.isLyraMixed
+        }
+        val physical = com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(
+            (0 until count).toList(), current, priority, additionsIds)
+        val shuffle = if (player.shuffleModeEnabled) {
+            val timeline = player.currentTimeline
+            val order = ArrayList<Int>(count)
+            var index = timeline.getFirstWindowIndex(true)
+            while (index != C.INDEX_UNSET && order.size < count) {
+                order += index
+                index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, true)
+            }
+            if (order.size != count || order.toSet().size != count || current !in order) return false
+            com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(order, current, priority, additionsIds)
+        } else null
+        // Insert back to front so old positions and the playing item's UID stay intact.
+        val groups = linkedMapOf<Int, MutableList<MediaItem>>()
+        var index = 0
+        for (id in physical) {
+            if (id < count) index = id + 1
+            else groups.getOrPut(index) { mutableListOf() }.add(additions[id - count])
+        }
+        groups.entries.toList().asReversed().forEach { (position, queued) -> player.addMediaItems(position, queued) }
+        if (shuffle != null) {
+            val newIndices = physical.withIndex().associate { it.value to it.index }
+            player.setShuffleOrder(DefaultShuffleOrder(shuffle.map { newIndices.getValue(it) }.toIntArray(), System.currentTimeMillis()))
+        }
+        if (player.playbackState == STATE_IDLE) player.prepare()
+        return true
+    }
+
+    private fun List<MediaItem>.asManualQueue() = map { it.withAutoplay(false).withManualQueued(true).withLyraMixed(false) }
 
     private fun insertManualQueued(queued: List<MediaItem>, afterIndex: Int) {
         val insertAt = (afterIndex + 1).coerceIn(0, player.mediaItemCount)
@@ -4194,7 +4254,7 @@ class MusicService :
         for (i in 0 until player.mediaItemCount) {
             if (i == first) continue
             val item = player.getMediaItemAt(i)
-            if (item.isAutoplay) autoplay += i else if (i > currentIndex && item.isManualQueued) manual += i
+            if (item.isAutoplay) autoplay += i else if (i > currentIndex && item.isManualQueued && !item.isLyraMixed) manual += i
         }
         if (manual.isEmpty() && autoplay.isEmpty()) return order
         val pinned = HashSet<Int>(manual.size + autoplay.size).apply { addAll(manual); addAll(autoplay) }

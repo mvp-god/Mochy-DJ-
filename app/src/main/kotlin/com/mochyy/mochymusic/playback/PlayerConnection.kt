@@ -690,6 +690,19 @@ class PlayerConnection(
         )
     }
 
+    /** Lyra's Add means a mixed session, not a block of songs to play next. */
+    internal fun addLyraMixed(items: List<MediaItem>): Boolean {
+        if (items.isEmpty()) return false
+        // Remote steering only exposes append/next; keep the remote queue and never alter this device.
+        if (remote?.takeQueueEnd(items) == true) return true
+        return try {
+            service.addLyraMixed(items)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error in addLyraMixed")
+            false
+        }
+    }
+
     // queue page operations, items are addressed by the uid the list was built from and looked up again at call time so a timeline change between the tap and the call cant land the action on the wrong song
 
     private fun mediaIndexOf(uid: Int): Int {

@@ -61,6 +61,31 @@ class VoicePicker(
         }
     }
 
+    /** Draw a single seed from the native home recommendations, then use the same
+     * anchored radio as a standalone song selection. Home cache is shared with the compact player. */
+    internal suspend fun surpriseRadio(recommendations: List<MediaMetadata>, currentId: String?): Queue? =
+        withContext(Dispatchers.IO) {
+            if (com.mochyy.mochymusic.utils.OfflineMode.isOn) return@withContext null
+            fun pick(rows: List<MediaMetadata>) = LyraHomePicks.surpriseSeed(
+                rows.shuffled(), currentId, hideExplicit, hideVideos,
+                { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) ||
+                    (com.mochyy.mochymusic.utils.AiMusicFilter.isOn &&
+                        com.mochyy.mochymusic.utils.AiMusicFilter.looksAi(it)) },
+            )
+            // Prefer the active native home shelf; it is already used by the app's recommendations.
+            val cached = com.mochyy.mochymusic.viewmodels.UserRecommendationsCache.songs.value.map { it.toMediaMetadata() }
+            val seed = pick((recommendations + cached).distinctBy { it.id }) ?: run {
+                val fresh = withTimeoutOrNull(2_500L) {
+                    CatalogBackend.home().getOrNull()?.sections.orEmpty()
+                        .filterNot { it.isSpeedDial }.flatMap { it.items.filterIsInstance<SongItem>() }
+                        .take(100).map { it.toMediaMetadata() }
+                }.orEmpty()
+                pick(fresh)
+            }
+            seed?.let { YouTubeQueue.radio(it) }
+        }
+
+    @Suppress("UNUSED_PARAMETER")
     internal suspend fun queueForLyra(request: LyraRequest.Native, contextualCandidates: List<MediaMetadata> = emptyList()): Queue? = withContext(Dispatchers.IO) {
         if (request.kind == LyraRequest.Kind.Genre) {
             if (com.mochyy.mochymusic.utils.OfflineMode.isOn) return@withContext null
@@ -80,17 +105,8 @@ class VoicePicker(
         if (request.kind == LyraRequest.Kind.Artist && resolved is ListQueue) {
             val items = resolved.items.filterNot { com.mochyy.mochymusic.utils.NotRecommended.blocks(it) }.distinctBy { it.mediaId }
             if (items.isEmpty()) return@withContext null
-            val related = if (!request.exclusive && !com.mochyy.mochymusic.utils.OfflineMode.isOn) {
-                val cache = com.mochyy.mochymusic.catalog.AdaptiveGenreCache(context)
-                val genre = LyraContextPolicy.dominantGenre(items.take(20).map { cache.genreTags(it.metadata) })
-                val seedIds = items.map { it.mediaId }.toHashSet()
-                val matching = if (genre == null) emptyList() else contextualCandidates.take(80).filter {
-                    it.id !in seedIds && LyraContextPolicy.matchesGenre(genre, cache.genreTags(it))
-                }
-                LyraHomePicks.select(matching.shuffled(), null, hideExplicit, hideVideos,
-                    com.mochyy.mochymusic.utils.NotRecommended::blocks, limit = 10).map(MediaMetadata::toMediaItem)
-            } else emptyList()
-            ListQueue(title = resolved.title, items = items + related, restrictAutoplay = true)
+            // Explicit artist sessions remain artist-only until the user adds something else.
+            ListQueue(title = resolved.title, items = items, restrictAutoplay = true)
         } else resolved
     }
 
@@ -112,10 +128,15 @@ class VoicePicker(
                 found.filterExplicit(hideExplicit).filterVideoSongs(hideVideos).firstOrNull {
                     VoiceSearch.nameMatch(it.title + " " + it.artists.joinToString(" ") { a -> a.name },request.text) >= 2 ||
                         VoiceSearch.nameMatch(it.title,request.text) == 3
-                }?.let(::radio) ?: database.searchSongs(request.text).first().filter {
+                }?.let { YouTubeQueue.radio(it.toMediaMetadata()) } ?: database.searchSongs(request.text).first().firstOrNull {
                     VoiceSearch.nameMatch(it.song.title + " " + it.artists.joinToString(" ") { a -> a.name },request.text) >= 2 ||
                         VoiceSearch.nameMatch(it.song.title,request.text) == 3
-                }.let { listQueue(request.text,it,false) }
+                }?.let { match ->
+                    val chosen = match.toMediaMetadata()
+                    if (!com.mochyy.mochymusic.utils.OfflineMode.isOn && !chosen.id.startsWith("LOCAL_") &&
+                        !chosen.id.startsWith("svc:")) YouTubeQueue.radio(chosen)
+                    else listQueue(request.text, listOf(match), false)
+                }
             }
             else -> queueFor(request)
         }
