@@ -61,3 +61,7 @@ Verify on device with Fish slow/offline, Android TTS, cached voice, skipped/hidd
 - https://developer.android.com/media/media3/exoplayer/listening-to-player-events
 - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/with-timeout-or-null.html
 - https://musicbrainz.org/doc/MusicBrainz_API
+
+
+## 2.9.3 Lyra Session Playback candidate
+Base: 2.9.2 commit 8d8fa962c60fb76c1ce5746ccd1506081e958a9b, successful release run 50224406201; user reported the session features were not visible on device. The UI no longer closes selection on queue submission: the queue carries its selection ID to the service, which closes abandoned selections and retains the same window through context, voice, ready and speaking. Stage ring animates within power and motion preferences. Fresh Lyra sessions use a pre-play pause independent of ordinary intro mode, with existing route/focus/active-transition guards; an armed but not executing mix is discarded for the old queue. Surprise alone receives one verified contextual fact, with a time-of-day welcome for fresh non-song sessions when phrases are enabled. Local cache and existing metadata providers only, short metadata budget, Fish cache first and local TTS on provider errors. Ten-second preparation deadline, never an intentional wait. Search, resume, queue edits and periodic FM settings retain their usual paths. Four additional unit tests, minimum 867. Signed release CI and actual Android playback verification pending.

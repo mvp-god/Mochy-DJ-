@@ -23,8 +23,11 @@ internal class LyraSession {
         frames.value = LyraSessionFrame(id, LyraSessionStage.SELECTING, "", "")
         return id
     }
-    fun open(title: String, artist: String): Long {
-        val id = frames.value?.takeIf { it.stage == LyraSessionStage.SELECTING }?.id ?: ++sequence
+    fun open(title: String, artist: String, selectionId: Long? = null): Long {
+        val pending = frames.value?.takeIf { it.stage == LyraSessionStage.SELECTING }
+        // A late queue may not overwrite a newer command's preparation window.
+        if (selectionId != null && pending != null && pending.id != selectionId) return selectionId
+        val id = pending?.id ?: ++sequence
         frames.value = LyraSessionFrame(id, LyraSessionStage.CONTEXT, title, artist)
         return id
     }
@@ -48,15 +51,12 @@ internal object LyraEditorial {
     private fun clean(value: String?, limit: Int = 72) = MusicKnowledge.clean(value, limit)
         ?.takeUnless { '[' in it || ']' in it || "www." in it.lowercase(Locale.ROOT) }
 
-    fun editorial(kind: LyraSpeechKind) = kind in setOf(
-        LyraSpeechKind.SURPRISE, LyraSpeechKind.DISCOVER, LyraSpeechKind.FAVORITES,
-        LyraSpeechKind.ARTIST, LyraSpeechKind.GENRE, LyraSpeechKind.ACTIVITY, LyraSpeechKind.MOOD, LyraSpeechKind.ERA
-    )
+    fun editorial(kind: LyraSpeechKind) = kind == LyraSpeechKind.SURPRISE
 
     fun opening(
         id: String, kind: LyraSpeechKind, title: String, artist: String, profile: FmPersonality,
         snapshot: FmContextSnapshot?, biography: FmContextFact?, enabled: Set<FmContextKind>,
-        speed: Float, variant: Int, spoken: (String) -> Boolean
+        speed: Float, variant: Int, greeting: String? = null, spoken: (String) -> Boolean
     ): LyraOpening {
         val song = clean(title, 100)
         val who = clean(artist, 90)
@@ -64,7 +64,11 @@ internal object LyraEditorial {
             song != null && who != null -> "$song, de $who"
             else -> song ?: who ?: "esta selección"
         }
-        if (!editorial(kind)) return LyraOpening("Aquí tienes $subject.")
+        val welcome = greeting?.takeIf { it.isNotBlank() }?.let { "$it " }.orEmpty()
+        if (!editorial(kind)) {
+            val line = if (kind == LyraSpeechKind.SONG) "Aquí tienes $subject." else "Abrimos esta sesión con $subject."
+            return LyraOpening(welcome + line)
+        }
         val first = when (profile) {
             FmPersonality.PROFESSIONAL -> "Abrimos esta sesión con"
             FmPersonality.RELAX -> "Vamos con calma. Para empezar,"
@@ -114,12 +118,12 @@ internal object LyraEditorial {
         // Prefer a single useful detail, with enough room to pronounce names uncut.
         for (fact in facts.sortedBy { if (it.source.startsWith("Wikidata") || it.source == "Wikipedia") 0 else 1 }) {
             val head = if (fact.kind == FmContextKind.ARTIST && song != null) song else subject
-            val candidates = (leads + "Empezamos con").map { "$it $head. ${fact.text}" }
+            val candidates = (leads + "Empezamos con").map { "$welcome$it $head. ${fact.text}" }
             val line = candidates.filter { words(it) <= target + 4 && it.length <= 155 }
                 .minByOrNull { abs(words(it) - target) }
             if (line != null) return LyraOpening(line, fact)
         }
-        val intro = "${leads.first()} $subject."
+        val intro = "$welcome${leads.first()} $subject."
         val extra = if (variant % 2 == 0) " Que disfrutes la música." else " Ponte cómodo y disfruta la sesión."
         return LyraOpening(if (words(intro) < target - 3) intro + extra else intro)
     }

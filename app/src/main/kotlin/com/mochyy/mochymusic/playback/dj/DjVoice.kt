@@ -279,8 +279,8 @@ internal object DjVoice {
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = if (opening) 1500 else 5000
-            conn.readTimeout = if (opening) 3800 else 8000
+            conn.connectTimeout = if (opening) 1200 else 5000
+            conn.readTimeout = if (opening) 2400 else 8000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "audio/mpeg")
@@ -298,7 +298,7 @@ internal object DjVoice {
                     val expectedBytes = conn.contentLengthLong.takeIf { conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true) }
                     while (true) {
                         job.ensureActive()
-                        check(SystemClock.elapsedRealtime() - started < 20_000L) { "Tiempo de descarga de voz" }
+                        check(SystemClock.elapsedRealtime() - started < (if (opening) 3_500L else 20_000L)) { "Tiempo de descarga de voz" }
                         val count = input.read(buffer)
                         if (count == -1) break
                         total += count

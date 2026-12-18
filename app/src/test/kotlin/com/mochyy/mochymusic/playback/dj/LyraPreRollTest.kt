@@ -6,7 +6,7 @@ import org.junit.Test
 
 class LyraPreRollTest {
     @Test fun freshRequestMayReserveTheFirstSample() {
-        for (mode in listOf("adaptive", "pause")) {
+        for (mode in listOf("adaptive", "pause", "intro", "overlay")) {
             assertTrue(LyraPreRoll.allowed(true, true, 0L, mode, true))
         }
     }
@@ -22,8 +22,8 @@ class LyraPreRollTest {
         }
     }
 
-    @Test fun strictOverlayAndBlockedRoutesNeverForceAPause() {
-        for (mode in listOf("intro", "overlay", "unknown")) {
+    @Test fun unknownModeAndBlockedRoutesNeverForceAPause() {
+        for (mode in listOf("unknown")) {
             assertFalse(LyraPreRoll.allowed(true, true, 0L, mode, true))
         }
         assertFalse(LyraPreRoll.allowed(true, true, 0L, "pause", false))

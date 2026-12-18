@@ -474,7 +474,12 @@ class MusicService :
         get() = radioDj?.preparingOpening ?: lyraIdleSpeechState
     private val lyraSessions = com.mochyy.mochymusic.playback.dj.LyraSession()
     internal val lyraSession get() = lyraSessions.state
-    internal fun selectingLyraSession() = lyraSessions.selecting()
+    internal fun selectingLyraSession(): Long {
+        val id = lyraSessions.selecting()
+        // The UI can disappear during queue construction; a failed or remote handoff must not strand the window.
+        scope.launch { delay(25_000L); lyraSessions.finishSelection(id) }
+        return id
+    }
     internal fun finishLyraSelection(id: Long) = lyraSessions.finishSelection(id)
     internal fun skipLyraSession(id: Long) { radioDj?.skipOpening(id) }
     private var lyraListening = false
@@ -2640,10 +2645,15 @@ class MusicService :
         // actions retain their existing fade; active Crossmix always takes priority.
         if (playWhenReady && !lyraListening && castConnectionHandler?.isCasting?.value != true &&
             com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.registered(queue) &&
-            requestAudioFocus() && radioDj?.openingAllowed(player, (queue as? ListQueue)?.position ?: 0L) == true) {
-            transport.cancel()
-            startQueue(queue, playWhenReady = true)
-            return
+            radioDj?.openingEnabled() == true && requestAudioFocus() && !transport.isFading &&
+            !isCrossfading && !(crossmixDirectorInit && crossmixDirector.isTransitioning)) {
+            // An armed (not running) mix belongs to the prior song, not this explicit session.
+            if (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) crossmixDirector.onItemChanged()
+            if (radioDj?.openingAllowed(player, (queue as? ListQueue)?.position ?: 0L) == true) {
+                transport.cancel()
+                startQueue(queue, playWhenReady = true)
+                return
+            }
         }
 
         // a song picked while another plays crosses over with blend skips on; otherwise the old one dips while the new one is read and fetched, then makes way
@@ -2779,8 +2789,14 @@ class MusicService :
     }
 
     private fun reserveOpening(play: Boolean, id: String?, position: Long): Boolean {
-        if (lyraListening || radioDj?.openingAllowed(player, position,
-                com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(id) != null, play) != true) return false
+        val registered = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(id) != null
+        if (lyraListening || !registered || !play || radioDj?.openingEnabled() != true) return false
+        // A plan can re-arm while the native provider loads the queue. Only discard an unstarted plan.
+        if (crossmixDirectorInit && crossmixDirector.isArmingOrRunning && !crossmixDirector.isTransitioning &&
+            !isCrossfading && !transport.isFading && castConnectionHandler?.isCasting?.value != true &&
+            audioPass.status.value is AudioPass.Status.Off && audioOutputs.mixer.value?.bitPerfect != true)
+            crossmixDirector.onItemChanged()
+        if (radioDj?.openingAllowed(player, position, registered, play) != true) return false
         player.pause()
         return true
     }
@@ -2794,7 +2810,7 @@ class MusicService :
         manual: List<MediaItem> = upcomingManualItems(),
     ) {
         currentQueue = queue
-        com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.begin(queue)
+        val lyraSelection = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.begin(queue)
         radioByChoice = false
         queueMoodRequest++
         queueMoodJob?.cancel()
@@ -2828,6 +2844,7 @@ class MusicService :
             try {
                 loadInitialQueue(queue, generation, playWhenReady, blend, read, manual)
             } finally {
+                lyraSelection?.let { lyraSessions.finishSelection(it) }
                 if (generation == queueGeneration) {
                     initialQueueLoading = false
                     // Even if the initial load failed or came back short, make sure there's something next.

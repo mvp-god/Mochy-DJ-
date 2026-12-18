@@ -11,7 +11,7 @@ class LyraSessionTest {
         fields: Set<FmContextKind> = FmContextKind.values().toSet(), fact: FmContextFact? = null,
         spoken: (String) -> Boolean = { false }) =
         LyraEditorial.opening("a", kind, "Sol", "Río", FmPersonality.PROFESSIONAL,
-            data, fact, fields, 1f, 0, spoken)
+            data, fact, fields, 1f, 0, spoken = spoken)
 
     @Test fun handingOffDoesNotCloseTheOpening() {
         val session = LyraSession()
@@ -88,10 +88,42 @@ class LyraSessionTest {
         val data = track.copy(genre = null, producers = null).withRecordingGenres(listOf("latin pop"))
         assertEquals("MusicBrainz", compose(data).fact?.source)
     }
-    @Test fun eightSecondsIsADeadlineAndNotASleep() {
-        assertEquals(8000L, LyraPreRoll.PREPARATION_LIMIT_MS)
+    @Test fun tenSecondsIsADeadlineAndNotASleep() {
+        assertEquals(10000L, LyraPreRoll.PREPARATION_LIMIT_MS)
         assertEquals(1f, LyraEditorial.playbackRate(7100, 1f), .001f)
         assertEquals(1f, LyraEditorial.playbackRate(-1, 1f), .001f)
+    }
+    @Test fun queueHandoffPreservesTheVisibleSelectionIdentity() {
+        val s = LyraSession()
+        val selection = s.selecting()
+        assertEquals(LyraSessionStage.SELECTING, s.state.value?.stage)
+        assertEquals(selection, s.open("Sol", "Río", selection))
+        s.finishSelection(selection)
+        assertEquals(LyraSessionStage.CONTEXT, s.state.value?.stage)
+    }
+    @Test fun replacedQueueCannotStealNewSelection() {
+        val s = LyraSession()
+        val old = s.selecting()
+        val current = s.selecting()
+        s.open("Sol", "Río", old)
+        s.finishSelection(old)
+        assertEquals(current, s.state.value?.id)
+        assertEquals(LyraSessionStage.SELECTING, s.state.value?.stage)
+    }
+    @Test fun onlySurpriseUsesAnEditorialFact() {
+        for (kind in LyraSpeechKind.values().filterNot { it == LyraSpeechKind.SURPRISE }) {
+            assertFalse(LyraEditorial.editorial(kind))
+            assertNull(compose(kind = kind).fact)
+        }
+        assertTrue(LyraEditorial.editorial(LyraSpeechKind.SURPRISE))
+    }
+    @Test fun openingHasTheActualGreetingAndVerifiedSubject() {
+        val line = LyraEditorial.opening("a", LyraSpeechKind.SURPRISE, "Sol", "Río", FmPersonality.PROFESSIONAL,
+            track, null, FmContextKind.values().toSet(), 1f, 0, LyraVoiceComposer.greeting(10)) { false }
+        assertTrue(line.text.startsWith("Buenos días."))
+        assertTrue(line.text.contains("Sol"))
+        assertTrue(line.text.contains("Río"))
+        assertNotNull(line.fact)
     }
     @Test fun measuredRateNudgesWithoutClipping() {
         assertEquals(1.05f, LyraEditorial.playbackRate(8400, 1f), .001f)

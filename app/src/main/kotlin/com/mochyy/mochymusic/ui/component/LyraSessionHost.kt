@@ -1,5 +1,8 @@
 package com.mochyy.mochymusic.ui.component
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -19,6 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,7 +62,7 @@ internal fun LyraSessionHost(service: MusicService) {
     fun label(spanish: String, english: String) = if (es) spanish else english
     val status = when (frame.stage) {
         LyraSessionStage.SELECTING -> label("Seleccionando canciones…", "Selecting songs…")
-        LyraSessionStage.CONTEXT -> label("Preparando tu sesión…", "Preparing your session…")
+        LyraSessionStage.CONTEXT -> label("Consultando información musical…", "Gathering music context…")
         LyraSessionStage.VOICE -> label("Generando la voz…", "Generating the voice…")
         LyraSessionStage.READY -> label("Tu sesión está lista", "Your session is ready")
         LyraSessionStage.SPEAKING -> label("Lyra presenta", "Lyra introduces")
@@ -83,7 +90,7 @@ internal fun LyraSessionHost(service: MusicService) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    LyraEmblem(visual, Modifier.size(if (config.screenHeightDp < 420) 48.dp else 72.dp))
+                    SessionEmblem(frame.stage, visual, motion, Modifier.size(if (config.screenHeightDp < 420) 48.dp else 76.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.semantics { heading() })
@@ -106,7 +113,7 @@ internal fun LyraSessionHost(service: MusicService) {
                     }
                 }
                 if (frame.script.isNotBlank()) {
-                    SessionScript(frame.script, motion)
+                    SessionScript(frame.script, if (frame.stage == LyraSessionStage.SPEAKING) 0f else motion)
                     if (frame.source.isNotBlank()) {
                         Text(label("Fuente · ", "Source · ") + frame.source, style = MaterialTheme.typography.labelMedium,
                             color = LyraPalette.pale, textAlign = TextAlign.Center)
@@ -122,6 +129,47 @@ internal fun LyraSessionHost(service: MusicService) {
                     Text(label("Ocultar", "Hide"), color = Color.White)
                 }
             }
+        }
+    }
+}
+
+/** One lightweight, stage-driven ring. No guessed percentage and no delay of real audio. */
+@Composable
+private fun SessionEmblem(stage: LyraSessionStage, visual: LyraVisualState, motion: Float, modifier: Modifier) {
+    val context = LocalContext.current
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(stage, motion) {
+        turn.snapTo(0f)
+        if (stage != LyraSessionStage.READY && motion > 0f && PlaybackWorkBudget.current(context).extraPrefetch) {
+            val period = when (stage) {
+                LyraSessionStage.SELECTING -> 1500
+                LyraSessionStage.CONTEXT -> 2100
+                LyraSessionStage.VOICE -> 1000
+                else -> 700
+            }
+            while (PlaybackWorkBudget.current(context).extraPrefetch) {
+                turn.animateTo(360f, tween(period))
+                turn.snapTo(0f)
+            }
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        LyraEmblem(visual, Modifier.fillMaxSize(.84f))
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(LyraPalette.lime.copy(alpha = .15f), radius = size.minDimension / 2f - 2.dp.toPx(),
+                style = Stroke(2.dp.toPx()))
+            val sweep = when (stage) {
+                LyraSessionStage.SELECTING -> 78f
+                LyraSessionStage.CONTEXT -> 145f
+                LyraSessionStage.VOICE -> 220f
+                LyraSessionStage.READY -> 360f
+                LyraSessionStage.SPEAKING -> 300f
+            }
+            val inset = 2.dp.toPx()
+            drawArc(LyraPalette.lime, startAngle = -90f + turn.value, sweepAngle = sweep, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }

@@ -43,8 +43,9 @@ internal class FmContextLoader(
     /** Reuse the live native query and its partial cache. No parallel provider requests. */
     suspend fun opening(song: MediaMetadata, contextual: Boolean, artistEnabled: Boolean, genreEnabled: Boolean):
         Pair<FmContextSnapshot, FmContextFact?> {
-        val bio = if (contextual && artistEnabled && historyAllowed())
+        fun openingBio() = if (contextual && artistEnabled && historyAllowed())
             artistKnowledge.cachedOpening(song) ?: artistKnowledge.select(song) else null
+        var bio = openingBio()
         val stored = cached(song)
         fun native() = SongAboutLoader.peek(song)
         var about = native()
@@ -54,7 +55,8 @@ internal class FmContextLoader(
                 while (job?.isActive == true && !OfflineMode.isOn && cached(song) == null) {
                     delay(70L)
                     about = native()
-                    if (about?.factsDone == true || about?.wiki != null || about?.genius != null ||
+                    bio = openingBio()
+                    if (bio != null || about?.factsDone == true || about?.wiki != null || about?.genius != null ||
                         about?.musixmatch != null || about?.module != null) break
                 }
             }
@@ -69,7 +71,7 @@ internal class FmContextLoader(
             if (historyAllowed()) result = result.withRecordingGenres(tags)
         }
         if (!historyAllowed() && result.genre?.source == "MusicBrainz") result = result.copy(genre = null)
-        return result to bio?.takeIf { historyAllowed() }
+        return result to (openingBio() ?: bio)?.takeIf { historyAllowed() }
     }
 
     fun refresh(current: MediaMetadata, next: MediaMetadata?, artistEnabled: Boolean = true, forOpening: Boolean = false) {
@@ -93,8 +95,11 @@ internal class FmContextLoader(
         wanted = keys
         job = scope.launch {
             // Current artist information is useful now; speculative next-track metadata is lower priority.
-            if (!forOpening && artistEnabled && artistDue) {
-                try { artistKnowledge.refresh(current) }
+            if (artistEnabled && artistDue) {
+                try {
+                    if (forOpening) withTimeoutOrNull(950L) { artistKnowledge.refresh(current) }
+                    else artistKnowledge.refresh(current)
+                }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { /* unavailable history or metadata must never stop FM */ }
             }
@@ -131,11 +136,6 @@ internal class FmContextLoader(
                     snapshot.withRecordingGenres(tags) else snapshot
                 cache[k] = Entry(enriched, SystemClock.elapsedRealtime(), partial?.factsDone == true)
                 while (cache.size > 12) cache.remove(cache.keys.first())
-                if (forOpening && song.id == current.id && artistEnabled && artistDue && !OfflineMode.isOn) {
-                    try { artistKnowledge.refresh(current) }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { /* only enrich future sessions */ }
-                }
             }
         }
     }

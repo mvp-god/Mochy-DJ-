@@ -152,9 +152,9 @@ internal fun LyraHomePanel(
         busy = true
         message = ""
         scope.launch {
-            val selection = if (fmEnabled && refinement == null && request != LyraRequest.Resume &&
-                prefs.getBoolean("fmSmartIntro", true) && prefs.getString("fmIntroMode", "adaptive") in setOf("adaptive", "pause"))
+            val selection = if (refinement == null && request != LyraRequest.Resume)
                 player.service.selectingLyraSession() else null
+            var handedOff = false
             try {
                 val queue = if (refinement != null && previousContext != null) {
                     val selected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -203,8 +203,9 @@ internal fun LyraHomePanel(
                         ListQueue(queue.title, queue.items, queue.startIndex, queue.position, queue.playlistId, queue.disableShuffle,
                             restrictAutoplay = true, lyraContext = QueueData.LyraData(request.query, request.kind.name, request.exclusive))
                     else queue
-                    if (refinement == null) com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(resolved, LyraCommands.speechKind(request))
+                    if (refinement == null) com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(resolved, LyraCommands.speechKind(request), selection)
                     startPlayback { player.playQueue(resolved) }
+                    handedOff = true
                 }
                 message = if (queue != null || request == LyraRequest.Resume)
                     localized("Petición recibida", "Request received")
@@ -216,7 +217,7 @@ internal fun LyraHomePanel(
             } catch (_: Exception) {
                 message = localized("No pude completar la petición", "Could not complete the request")
             } finally {
-                selection?.let { player.service.finishLyraSelection(it) }
+                if (!handedOff) selection?.let { player.service.finishLyraSelection(it) }
                 finishCapture()
                 busy = false
             }
