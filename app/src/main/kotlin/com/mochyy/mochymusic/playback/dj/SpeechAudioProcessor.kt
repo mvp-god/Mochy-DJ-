@@ -14,6 +14,8 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
     private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var ended = false
     private var frame = ShortArray(0)
+    @Volatile var hasSignal = false
+        private set
     private var limiter = SpeechLimiter(gainDb, 48000, balance = true)
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -33,6 +35,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
         while (inputBuffer.hasRemaining()) {
             for (i in frame.indices) frame[i] = inputBuffer.short
             limiter.apply(frame)
+            if (!hasSignal && FmLyraReliability.audibleSignal(frame)) hasSignal = true
             for (sample in frame) buffer.putShort(sample)
         }
         buffer.flip()
@@ -53,6 +56,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
     @Deprecated("Deprecated in AudioProcessor")
     override fun reset() {
         pending = AudioProcessor.AudioFormat.NOT_SET
+        hasSignal = false
         flush()
         buffer = AudioProcessor.EMPTY_BUFFER
         frame = ShortArray(0)
