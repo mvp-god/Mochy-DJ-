@@ -361,6 +361,12 @@ class CrossmixDirector(
 
                 val outText = outLyrics?.await()
                 val inText = inLyrics?.await()
+                // Give completed neural features a small chance to join the native plan; never wait indefinitely.
+                coroutineScope {
+                    val outgoingEvidence = async { analyses.settleNeural(item.mediaId) }
+                    val incomingEvidence = async { analyses.settleNeural(next.mediaId) }
+                    outgoingEvidence.await(); incomingEvidence.await()
+                }
                 val settings = plannerSettings()
                 android.util.Log.i(
                     Tag,
@@ -369,8 +375,8 @@ class CrossmixDirector(
                 // a few thousand candidate mixes are scored, so off the main thread
                 withContext(Dispatchers.Default) {
                     CrossmixPlanner.plan(
-                        outgoing = CrossmixTrackInput(item.mediaId, durationMs, outAnalysis, outText),
-                        incoming = CrossmixTrackInput(next.mediaId, 0L, inAnalysis, inText),
+                        outgoing = CrossmixTrackInput(item.mediaId, durationMs, analyses.enhance(item.mediaId, outAnalysis), outText),
+                        incoming = CrossmixTrackInput(next.mediaId, 0L, analyses.enhance(next.mediaId, inAnalysis), inText),
                         settings = settings,
                     )
                 }
