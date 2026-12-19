@@ -34,6 +34,8 @@ data class TrackAnalysis(
     val vocal: FloatArray = FloatArray(0),
     /** 32 Hz (~31 ms bucket) high-resolution amplitude envelope (0..1) for crisp real waveform rendering in Mix It. */
     val waveform: FloatArray = FloatArray(0),
+    /** Optional per-second neural vocal evidence; negative means unmeasured. Not part of native disk format. */
+    val neuralVocal: FloatArray = FloatArray(0),
 ) {
     val beatMs: Float? get() = bpm?.let { 60_000f / it }
 
