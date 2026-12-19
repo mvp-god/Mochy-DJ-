@@ -411,6 +411,7 @@ class MusicService :
     private var crossmixMode = CrossmixMode.OFF
     private var crossmixSettings = CrossmixSettings.Default
     private var crossfadeTriggerJob: Job? = null
+    private var adaptiveFallbackJob: Job? = null
 
     private val secondaryPlayerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
@@ -5948,6 +5949,7 @@ class MusicService :
                 reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) radioDj?.cancelForTransport()
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             lyraResumeGuard = null
+            adaptiveFallbackJob?.cancel()
             crossmixDirector.onUserSeek()
             scheduleCrossfade()
         }
@@ -6018,6 +6020,61 @@ class MusicService :
         if (nextIndex == C.INDEX_UNSET) return false
         val next = player.getMediaItemAt(nextIndex).mediaMetadata
         return current.albumTitle != null && current.albumTitle == next.albumTitle
+    }
+
+    /** Only after an explicit automatic CrossMix failure. Never promote an unready deck. */
+    private fun scheduleAdaptiveFallback(outgoing: ExoPlayer, index: Int) {
+        val previousId = outgoing.currentMediaItem?.mediaId ?: return
+        if (index !in 0 until outgoing.mediaItemCount) return
+        val nextId = outgoing.getMediaItemAt(index).mediaId
+        adaptiveFallbackJob?.cancel()
+        adaptiveFallbackJob = scope.launch {
+            // Give the failed CrossMix coroutine time to disarm and restore its speed.
+            delay(40)
+            val host = CrossmixHost()
+            fun samePair(): Boolean = player === outgoing &&
+                outgoing.currentMediaItem?.mediaId == previousId &&
+                outgoing.nextMediaItemIndex == index && index in 0 until outgoing.mediaItemCount &&
+                outgoing.getMediaItemAt(index).mediaId == nextId &&
+                host.crossmixBlocker(false) == null &&
+                host.customTransition(previousId, nextId) == null &&
+                !crossmixDirector.isArmingOrRunning && !transport.isFading &&
+                secondaryPlayer == null && outgoing.playWhenReady &&
+                audioPass.status.value is AudioPass.Status.Off &&
+                audioOutputs.mixer.value?.bitPerfect != true &&
+                outgoing.duration > 0 && outgoing.duration - outgoing.currentPosition > 1000L
+            if (!samePair()) return@launch
+            val candidate = runCatching { host.createIncoming(index, 0L, outgoing.playbackParameters) }.getOrNull()
+                ?: return@launch
+            var promoted = false
+            try {
+                candidate.volume = 0f
+                candidate.prepare()
+                val ready = withTimeoutOrNull(8_000L) {
+                    while (samePair() && candidate.playbackState != Player.STATE_READY &&
+                        candidate.playerError == null) delay(50)
+                    samePair() && candidate.playbackState == Player.STATE_READY && candidate.playerError == null
+                } == true
+                if (!ready) return@launch
+                while (samePair() && outgoing.duration - outgoing.currentPosition >
+                    5_000L * outgoing.playbackParameters.speed) delay(100)
+                if (!samePair() || !outgoing.isPlaying) return@launch
+                val available = ((outgoing.duration - outgoing.currentPosition) /
+                    outgoing.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
+                val duration = available.coerceAtMost(5_000L)
+                if (duration < 1_000L) return@launch
+                // Stop speech and release attenuation before the crossfade owns both gains.
+                radioDj?.cancelForTransport()
+                outgoing.volume = targetVolume()
+                secondaryPlayer = candidate
+                promoted = true
+                crossmixStatus.tryEmit("CrossMix · fundido automático de respaldo")
+                performCrossfadeSwap(duration)
+                candidate.play()
+            } finally {
+                if (!promoted) runCatching { host.discard(candidate) }
+            }
+        }
     }
 
     /** the plain fixed-length crossfade (Auto and Manual): two equal-power volume ramps */
@@ -6328,7 +6385,6 @@ class MusicService :
 
     // the two volume ramps of a crossfade, stepped every frame by the time the new song has really played; [incomingFx] is the new song's layered effect, armed before it started
     private suspend fun rampCrossfade(durationMs: Long, skipCurve: Boolean, incomingFx: CrossmixTransitionAudioProcessor?) {
-        val startVolume = runCatching { fadingPlayer?.volume ?: 1f }.getOrDefault(1f)
         // the old song carries on until the new one is really heard, and a new song that never starts only gets so long
         val started = withTimeoutOrNull(CrossfadeStartWaitMs) {
             while (currentCoroutineContext().isActive && !player.isPlaying) delay(CrossfadeFrameMs)
@@ -6378,7 +6434,7 @@ class MusicService :
             try {
                 // the new song fades up to the volume it should have now, starting from the old one's ended at 0 or a fifth when muted or ducked
                 player.volume = targetVolume() * inGain.toFloat()
-                fadingPlayer?.volume = startVolume * outGain.toFloat()
+                fadingPlayer?.volume = targetVolume() * outGain.toFloat()
             } catch (e: Exception) {
                 break
             }
@@ -6988,6 +7044,10 @@ class MusicService :
 
         override fun onStatus(status: String) {
             crossmixStatus.tryEmit(status)
+        }
+
+        override fun onAutomaticMixUnavailable(outgoing: ExoPlayer, nextIndex: Int) {
+            scheduleAdaptiveFallback(outgoing, nextIndex)
         }
 
         override fun nextIndex(): Int =
