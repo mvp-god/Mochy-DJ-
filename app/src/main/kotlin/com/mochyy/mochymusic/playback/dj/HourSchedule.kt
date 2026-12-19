@@ -7,13 +7,14 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     private var config: Pair<Int, Boolean>? = null
     private var previousNow: Long? = null
     private var previousPlaying = false
+    private var previousIntent = false
     private var slot: Long? = null
     private var elapsed = 0L
     private var dueAt: Long? = null
     private var retryAt = 0L
     private var failures = 0
 
-    fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean): Boolean {
+    fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean, keepPending: Boolean = playing): Boolean {
         if (!enabled) { reset(); return false }
         val interval = minutes.takeIf { it in intervals } ?: 30
         val newConfig = interval to clock
@@ -24,6 +25,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
             slot = nextSlot
             previousNow = now
             previousPlaying = playing
+            previousIntent = keepPending
             return false
         }
         val delta = previousNow?.let { (now - it).coerceIn(0L, 2000L) } ?: 0L
@@ -31,7 +33,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         if (clock) {
             if (nextSlot != slot) {
                 // A backwards clock correction is not a new announcement.
-                if (playing && previousPlaying && slot != null && nextSlot != null && nextSlot > slot!! &&
+                if (keepPending && previousIntent && slot != null && nextSlot != null && nextSlot > slot!! &&
                     wall - nextSlot < 60_000L) markDue(now)
                 slot = nextSlot
             }
@@ -44,11 +46,13 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
             }
         }
         previousPlaying = playing
-        if (!playing || dueAt?.let { now - it >= pendingWindowMs } == true) clearDue()
+        previousIntent = keepPending
+        if (!keepPending || dueAt?.let { now - it >= pendingWindowMs } == true) clearDue()
         return pending(now)
     }
 
     fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
+    fun pendingAge(now: Long): Long = dueAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
     fun consumed() = clearDue()
     fun failed(now: Long) { failures++; retryAt = now + 5000L; if (failures >= 3) clearDue() }
     private fun markDue(now: Long) {
@@ -57,7 +61,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         dueAt = now; retryAt = now; failures = 0
     }
     private fun clearDue() { dueAt = null; retryAt = 0L; failures = 0 }
-    fun reset() { config = null; previousNow = null; previousPlaying = false; slot = null; elapsed = 0; clearDue() }
+    fun reset() { config = null; previousNow = null; previousPlaying = false; previousIntent = false; slot = null; elapsed = 0; clearDue() }
 
     companion object {
         val intervals = listOf(5, 10, 15, 20, 30, 60)
