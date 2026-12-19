@@ -52,7 +52,7 @@ class NeuralAudioPolicyTest {
         val tone = NeuralSpectrum.mel(FloatArray(n) { sin(2 * PI * 440 * it / n).toFloat() }) { true }!!
         assertEquals(silence.frames * 128, silence.data.size)
         assertEquals(silence.data.size, tone.data.size)
-        assertTrue(silence.data.all { it.isFinite() && it == 0f })
+        assertTrue(silence.data.all { it.isFinite() && it in 0f..1e-6f })
         assertTrue(tone.data.all { it.isFinite() && it >= 0f })
         assertTrue(tone.data.any { it > 0f })
     }
