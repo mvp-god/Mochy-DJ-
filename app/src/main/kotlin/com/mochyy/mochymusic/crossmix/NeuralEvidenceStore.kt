@@ -38,8 +38,8 @@ internal class NeuralEvidenceStore(private val context: Context) {
     /** Called only on the existing analysis worker. No disk IO from Lyra's main-thread tick. */
     fun load(id: String) {
         if (memory.get(id) != null || examined.get(id) == true) return
-        read(id)?.let { memory.put(id, it) }
-        examined.put(id, true)
+        val value = read(id)
+        if (value != null) memory.put(id, value) else examined.put(id, true)
     }
 
     fun capture(id: String, whole: Boolean): NeuralPcmCapture? {
@@ -64,7 +64,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
                     if (old?.complete != true || result.complete) {
                         write(id, result)
                         memory.put(id, result)
-                        examined.put(id, true)
+                        examined.remove(id)
                     }
                 }
             } catch (cancel: CancellationException) {
