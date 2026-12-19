@@ -47,12 +47,14 @@ internal object DjVoice {
         if (clear.isEmpty()) {
             prefs(context).edit().remove("fish_sealed").apply()
             SecretGuard.clear(Domain)
+            retryAt = 0L
             return true
         }
         val sealed = SecretVault.seal(clear, Domain)
         if (!SecretVault.isSealed(sealed) || SecretVault.open(sealed, Domain) != clear) return false
         prefs(context).edit().putString("fish_sealed", sealed).apply()
         SecretGuard.register(Domain, clear)
+        retryAt = 0L
         return true
     }
     fun musicGain(percent: Int): Float = com.mochyy.mochymusic.playback.audio.FmMusicGain.percentGain(percent)
@@ -61,7 +63,7 @@ internal object DjVoice {
     }
     fun provider(context: Context): String {
         val pref = prefs(context)
-        val saved = pref.getString("provider", "android")
+        val saved = pref.getString("provider", null)
         val selected = if (saved in providers) saved!! else supportedProvider(saved,
             !pref.getString("fish_voice", "").isNullOrBlank() && key(context, "fish").isNotBlank())
         if (saved != selected) pref.edit().putString("provider", selected).apply()
@@ -129,7 +131,8 @@ internal object DjVoice {
 
     private val fishMutex = Mutex()
     private val staged = FmCachedStage()
-    private var retryAt = 0L
+    @Volatile private var retryAt = 0L
+    private var retryVoice = ""
     private var retryModel = ""
     private var indexedFishCache: FishVoiceCache? = null
     private var indexedFishDir: File? = null
@@ -161,7 +164,7 @@ internal object DjVoice {
         if (OfflineMode.isOn) return false
         return runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }.getOrDefault(false)
     }
     private fun model(pref: android.content.SharedPreferences) =
@@ -174,6 +177,14 @@ internal object DjVoice {
         fishMutex.withLock { staged.clear(); cache(context).clear() }
     }
     private class FishHttp(val status: Int, val retryAfter: String?) : Exception("Fish HTTP $status")
+    private class FishUnavailable(val diagnostic: String) : Exception(diagnostic)
+    internal class SpeechOutputFailure(val diagnostic: String, val corruptClip: Boolean = false) : IllegalStateException(diagnostic)
+    private fun diagnostic(context: Context, value: String) {
+        prefs(context).edit().putString("fmVoiceDiagnostic", value.take(160)).apply()
+    }
+    suspend fun invalidateSilentCache(context: Context, speech: PreparedDjSpeech) = withContext(Dispatchers.IO) {
+        fishMutex.withLock { staged.clear(); speech.cacheKeys.forEach { cache(context).invalidate(it) } }
+    }
 
     /** Cache-only preparation of an upcoming candidate; no request, no credit usage. */
     suspend fun stageCached(context: Context, message: String, personality: FmPersonality) = withContext(Dispatchers.IO) {
@@ -192,22 +203,26 @@ internal object DjVoice {
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
      * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
      */
-    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList(), opening: Boolean = false): PreparedDjSpeech {
-        if (provider != "fish") return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
+    suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList(), opening: Boolean = false, ignoreCache: Boolean = false): PreparedDjSpeech {
+        if (provider != "fish") {
+            diagnostic(context, "Android TTS · proveedor seleccionado")
+            return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
+        }
         val clips = mutableListOf<File>()
+        val usedKeys = linkedSetOf<String>()
         var delivered = false
         try {
             val source = withContext(Dispatchers.IO) {
                 fishMutex.withLock {
                     val pref = prefs(context)
                     val id = pref.getString("fish_voice", "").orEmpty().trim()
-                    require(id.isNotBlank()) { "Falta el ID de voz" }
-                    val model = model(pref) ?: throw IllegalStateException("Modelo Fish no compatible; se usa voz local")
-                    if (retryModel != model) { retryModel = model; retryAt = 0L }
+                    if (id.isBlank()) throw FishUnavailable("falta el ID de voz")
+                    val model = model(pref) ?: throw FishUnavailable("modelo Fish no compatible")
+                    if (retryModel != model || retryVoice != id) { retryModel = model; retryVoice = id; retryAt = 0L }
                     val store = cache(context)
                     val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
                     val online = connected(context)
-                    val reuseCache = LyraCachePolicy.reuse(mode, online)
+                    val reuseCache = !ignoreCache && LyraCachePolicy.reuse(mode, online)
                     val expressive = pref.getBoolean("fmExpressiveFish", true)
                     fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
                     val fishMessage = spoken(message)
@@ -220,12 +235,14 @@ internal object DjVoice {
                     val fullHit = stagedFile ?: if (reuseCache) store.hit(fullKey, context.cacheDir) else null
                     if (fullHit != null) {
                         clips += fullHit
+                        usedKeys += fullKey
                         return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
                     if (reuseCache) {
                         for (alternative in alternatives.asSequence().distinct().take(100)) {
                             val alt = store.hit(FishCachePolicy.key(model,id,spoken(alternative)), context.cacheDir) ?: continue
                             clips += alt
+                            usedKeys += FishCachePolicy.key(model,id,spoken(alternative))
                             return@withLock "Fish · caché contextual"
                         }
                     }
@@ -239,20 +256,23 @@ internal object DjVoice {
                         currentCoroutineContext().ensureActive()
                         val hash = FishCachePolicy.key(model, id, part)
                         val hit = if (reuseCache) store.hit(hash, context.cacheDir) else null
-                        if (hit != null) { clips += hit; continue }
-                        if (!LyraCachePolicy.cloud(mode, online) || !FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
-                            throw IllegalStateException("Fish sin conexión o en espera")
+                        if (hit != null) { clips += hit; usedKeys += hash; continue }
+                        if (!LyraCachePolicy.cloud(mode, online)) throw FishUnavailable(if (mode == "offline") "modo sin conexión: voz no guardada" else "sin conexión disponible")
+                        if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
+                            throw FishUnavailable("espera de reintento del proveedor")
                         val secret = key(context, "fish")
-                        require(secret.isNotBlank()) { "Falta la clave API" }
+                        if (secret.isBlank()) throw FishUnavailable("falta la clave API")
                         val file = try {
                             requestFish(context, model, id, part, secret, opening)
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             val http = e as? FishHttp
-                            retryAt = SystemClock.elapsedRealtime() + FishCachePolicy.retryMs(http?.status ?: 0, http?.retryAfter, System.currentTimeMillis())
+                            retryAt = SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(http?.status ?: 0, http?.retryAfter,
+                                 System.currentTimeMillis(), opening, e is java.net.SocketTimeoutException)
                             throw e
                         }
                         clips += file
+                        usedKeys += hash
                         currentCoroutineContext().ensureActive()
                         runCatching { store.put(hash, file) }
                         requested = true
@@ -261,11 +281,19 @@ internal object DjVoice {
                 }
             }
             delivered = true
-            return PreparedDjSpeech(clips.toList(), source)
+            diagnostic(context, "$source · preparado")
+            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet())
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) {
-            // Rebuild the entire announcement with one local voice, never a half-Fish/half-TTS sentence.
-            return PreparedDjSpeech(listOf(local(context, message)), "Android TTS · respaldo")
+        catch (error: Exception) {
+            // Report only sanitized categories, never request payloads, URLs or credentials.
+            val reason = when (error) {
+                is FishHttp -> "HTTP ${error.status}"
+                is FishUnavailable -> error.diagnostic
+                is java.net.SocketTimeoutException -> "tiempo de espera agotado"
+                else -> error.javaClass.simpleName
+            }
+            diagnostic(context, "Fish Audio · $reason · respaldo Android")
+            return PreparedDjSpeech(listOf(local(context, message)), "Android TTS · respaldo ($reason)")
         } finally {
             if (!delivered) clips.forEach { removeTemporary(context, it) }
         }
@@ -279,8 +307,8 @@ internal object DjVoice {
         try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = if (opening) 1200 else 5000
-            conn.readTimeout = if (opening) 2400 else 8000
+            conn.connectTimeout = if (opening) 3500 else 5000
+            conn.readTimeout = if (opening) 6500 else 12000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "audio/mpeg")
@@ -298,7 +326,7 @@ internal object DjVoice {
                     val expectedBytes = conn.contentLengthLong.takeIf { conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true) }
                     while (true) {
                         job.ensureActive()
-                        check(SystemClock.elapsedRealtime() - started < (if (opening) 3_500L else 20_000L)) { "Tiempo de descarga de voz" }
+                        check(SystemClock.elapsedRealtime() - started < (if (opening) 8_000L else 20_000L)) { "Tiempo de descarga de voz" }
                         val count = input.read(buffer)
                         if (count == -1) break
                         total += count
@@ -324,7 +352,8 @@ internal object DjVoice {
     @androidx.media3.common.util.UnstableApi
     suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
                         onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
-                        masterGain: () -> Float = { 1f }, timeOpening: Boolean = false) =
+                        masterGain: () -> Float = { 1f }, timeOpening: Boolean = false,
+                         onReady: (Long?) -> Unit = {}) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context))
@@ -358,11 +387,23 @@ internal object DjVoice {
                     val rate = LyraEditorial.playbackRate(player.duration, speed(context))
                     player.playbackParameters = androidx.media3.common.PlaybackParameters(rate, 1f)
                 }
+                // Reuse the decoder timeline instead of opening a second native metadata retriever.
+                val timeline = player.currentTimeline
+                val window = androidx.media3.common.Timeline.Window()
+                var known = timeline.windowCount > 0
+                var total = 0L
+                for (i in 0 until timeline.windowCount) {
+                    val ms = timeline.getWindow(i, window).durationMs
+                    if (ms !in 1L..45_000L) { known = false; break }
+                    total += kotlin.math.ceil(ms.toDouble() / player.playbackParameters.speed).toLong() + 200L
+                }
+                onReady(total.takeIf { known && it in 1L..60_000L })
                 beforeStart()
                 player.playerError?.let { throw it }
                 player.volume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                 player.play()
-                val monitor = FmSpeechProgress(SystemClock.elapsedRealtime())
+                val startedAt = SystemClock.elapsedRealtime()
+                val monitor = FmSpeechProgress(startedAt)
                 var announced = false
                 withTimeout(90_000L) {
                     while (true) {
@@ -370,16 +411,19 @@ internal object DjVoice {
                         val voiceVolume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                         if (player.volume != voiceVolume) player.volume = voiceVolume
                         if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                            check(announced) { "Locución sin inicio" }
+                            if (!announced) throw SpeechOutputFailure("locución sin señal audible", corruptClip = !limiter.hasSignal)
                             break
                         }
                         val advancing = monitor.observe(SystemClock.elapsedRealtime(), player.currentMediaItemIndex,
                             player.currentPosition, player.isPlaying)
-                        if (advancing && !announced) {
+                        if (FmLyraReliability.voiceStarted(advancing, limiter.hasSignal, voiceVolume) && !announced) {
                             announced = true
                             onStart()
                         }
-                        check(!monitor.stalled(SystemClock.elapsedRealtime())) { "Locución sin progreso" }
+                        val now = SystemClock.elapsedRealtime()
+                        if (!announced && advancing && now - startedAt >= FmLyraReliability.SignalDeadlineMs)
+                            throw SpeechOutputFailure("locución sin señal audible", corruptClip = !limiter.hasSignal)
+                        if (monitor.stalled(now)) throw SpeechOutputFailure("locución sin progreso")
                         kotlinx.coroutines.delay(50L)
                     }
                 }
