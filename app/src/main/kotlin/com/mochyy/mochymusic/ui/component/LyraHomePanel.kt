@@ -5,6 +5,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.mochyy.mochymusic.playback.voice.LyraCommandGuide
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.content.Intent
@@ -81,12 +86,18 @@ internal fun LyraHomePanel(
     recommendations: List<MediaMetadata>,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    compactOpacity: Float = 1f,
+    onCompactDrag: ((Offset) -> Unit)? = null,
+    onCompactDragEnd: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val es = context.resources.configuration.locales[0].language == "es"
     fun localized(spanish: String, english: String) = if (es) spanish else english
     var open by remember { mutableStateOf(false) }
+    var guideOpen by remember { mutableStateOf(false) }
+    var micLevel by remember { mutableStateOf<Float?>(null) }
+    var meterAt by remember { mutableLongStateOf(0L) }
     var query by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -116,6 +127,20 @@ internal fun LyraHomePanel(
     }
     fun submit(raw: String) {
         if (busy) return
+        val transport = LyraCommandGuide.transport(raw)
+        if (transport != null) {
+            val resume = microphonePause == true
+            startPlayback {
+                when (transport) {
+                    LyraCommandGuide.Transport.Pause -> player.pause()
+                    LyraCommandGuide.Transport.Next -> { player.seekToNext(); if (resume) player.play() }
+                    LyraCommandGuide.Transport.Previous -> { player.skipToPreviousSong(); if (resume) player.play() }
+                }
+            }
+            message = localized("Petición recibida", "Request received")
+            open = false
+            return
+        }
         val edit = LyraQueueEdits.parse(raw)
         if (edit != null) {
             message = ""
@@ -233,6 +258,8 @@ internal fun LyraHomePanel(
         val old = recognizer
         recognizer = null
         listening = false
+        micLevel = null
+        meterAt = 0L
         old?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
         if (release) finishCapture()
     }
@@ -251,6 +278,7 @@ internal fun LyraHomePanel(
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, context.resources.configuration.locales[0].toLanguageTag())
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     fun startVoice() {
         if (busy || listening || !open) return
         message = ""
@@ -273,11 +301,15 @@ internal fun LyraHomePanel(
         listening = true
         try {
             engine.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) { if (recognizer === engine) micLevel = null }
                 override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (recognizer !== engine || !listening) return
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - meterAt >= 45L) { meterAt = now; micLevel = LyraWavePolicy.microphone(rmsdB) }
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() { if (recognizer === engine) micLevel = null }
                 override fun onError(error: Int) {
                     if (recognizer !== engine) return
                     stopVoice()
@@ -288,7 +320,10 @@ internal fun LyraHomePanel(
                     val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     acceptVoice(heard)
                 }
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (recognizer === engine && listening)
+                        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { query = it.take(200) }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
             engine.startListening(speechIntent().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline))
@@ -330,20 +365,17 @@ internal fun LyraHomePanel(
         listening -> LyraVisualState.Listening
         busy || preparing -> LyraVisualState.Thinking
         speaking && fmEnabled -> LyraVisualState.Speaking
-        !fmEnabled && compact -> LyraVisualState.Silent
+        !fmEnabled -> LyraVisualState.Silent
         else -> LyraVisualState.Idle
     }
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }
     if (compact) {
-        LyraHoldButton(state, fmEnabled, { query = ""; message = ""; open = true }, { toggleFm() }, modifier)
+        LyraHoldButton(state, fmEnabled, { query = ""; message = ""; guideOpen = false; open = true }, { toggleFm() }, modifier,
+            microphoneLevel = micLevel, onDrag = onCompactDrag, onDragEnd = onCompactDragEnd, opacity = compactOpacity)
     } else {
         val shape = RoundedCornerShape(22.dp)
         val pages = rememberPagerState(pageCount = { 2 })
-        val examples = remember(es) {
-            if (es) listOf("Reproduce One Dance de Drake", "Agrega canciones de Shakira",
-                "Conserva solo bachata", "Quita las canciones de Drake", "Descubre música", "Reanuda")
-            else listOf("Play One Dance by Drake", "Add songs by Shakira", "Keep only bachata", "Remove songs by Drake", "Discover music", "Resume")
-        }
+        val examples = remember(es) { LyraCommandGuide.examples.map { if (es) it.es else it.en } }
         var sample by remember { mutableIntStateOf(0) }
         val status = when {
             busy -> localized("Buscando…", "Searching…")
@@ -363,7 +395,7 @@ internal fun LyraHomePanel(
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(54.dp))
+                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(56.dp), micLevel)
                             Column(Modifier.weight(1f)) {
                                 Text(if (guide) localized("Comandos", "Commands") else "Lyra", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
@@ -375,16 +407,16 @@ internal fun LyraHomePanel(
                             Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
                                 colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
                                 onClick = {
-                                    if (guide) { query = examples[sample]; message = ""; open = true }
+                                    if (guide) { message = ""; guideOpen = true; open = true }
                                     else submit("sorpréndeme")
                                 }) {
-                                Text(if (guide) localized("Probar", "Try it") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
+                                Text(if (guide) localized("Ver comandos", "Show commands") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
                             }
                             Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
                                 colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink.copy(alpha = .82f), contentColor = LyraPalette.pale),
                                 onClick = {
                                     if (guide) sample = (sample + 1) % examples.size
-                                    else { query = ""; message = ""; open = true }
+                                    else { query = ""; message = ""; guideOpen = false; open = true }
                                 }) {
                                 Text(if (guide) localized("Otro ejemplo", "Next example") else localized("Pedir música", "Request music"), maxLines = 1)
                             }
@@ -413,12 +445,27 @@ internal fun LyraHomePanel(
         shape = RoundedCornerShape(26.dp),
         title = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                LyraEmblem(state, Modifier.size(76.dp))
-                Text("Lyra", style = MaterialTheme.typography.headlineSmall)
+                LyraEmblem(if (guideOpen) LyraVisualState.Idle else state, Modifier.size(84.dp), micLevel)
+                Text(if (guideOpen) localized("Comandos de Lyra", "Lyra commands") else "Lyra", style = MaterialTheme.typography.headlineSmall)
             }
         },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (guideOpen) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 285.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LyraCommandGuide.examples.forEach { example ->
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = .055f)).clickable {
+                                    query = if (es) example.es else example.en
+                                    guideOpen = false
+                                }.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(if (es) example.es else example.en, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                                Text(if (es) example.purposeEs else example.purposeEn, color = LyraPalette.pale.copy(alpha = .78f), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                } else {
                 Text(localized("¿Qué quieres escuchar?", "What do you want to hear?"))
                 OutlinedTextField(value = query, onValueChange = { query = it.take(200) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(localized("Canción, artista o género", "Song, artist or genre")) }, singleLine = true,
@@ -433,10 +480,14 @@ internal fun LyraHomePanel(
                     busy -> localized("Buscando tu música…", "Finding your music…")
                     else -> message
                 }, style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = !busy && !listening, onClick = { guideOpen = true }) {
+                    Text(localized("Ver comandos", "Show commands"), color = LyraPalette.lime)
+                }
+                }
             }
         },
-        confirmButton = { TextButton(enabled = !busy && !listening && query.isNotBlank(), onClick = { submit(query) }) {
-            Text(localized("Enviar", "Send"), color = LyraPalette.lime)
+        confirmButton = { TextButton(enabled = !busy && !listening && (guideOpen || query.isNotBlank()), onClick = { if (guideOpen) guideOpen = false else submit(query) }) {
+            Text(if (guideOpen) localized("Volver", "Back") else localized("Enviar", "Send"), color = LyraPalette.lime)
         } },
         dismissButton = { TextButton(enabled = !busy, onClick = { stopVoice(); open = false }) { Text(localized("Cerrar", "Close"), color = LyraPalette.pale) } },
     )

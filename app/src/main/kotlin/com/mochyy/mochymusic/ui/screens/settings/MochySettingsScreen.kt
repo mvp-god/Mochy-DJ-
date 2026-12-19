@@ -394,8 +394,8 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                     )
 
                                     CategoryBubble(
-                                        title = "Locutor FM y Radio · DJ",
-                                        iconRes = R.drawable.queue_music,
+                                        title = "Lyra · Asistente musical",
+                                        iconRes = R.drawable.lyra_wave,
                                         selected = selected == MochyDjSettingsRoute,
                                         onClick = { open(MochyDjSettingsRoute) }
                                     )

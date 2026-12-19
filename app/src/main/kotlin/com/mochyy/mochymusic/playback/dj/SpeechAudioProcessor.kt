@@ -16,6 +16,8 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
     private var frame = ShortArray(0)
     @Volatile var hasSignal = false
         private set
+    @Volatile var level = 0f
+        private set
     private var limiter = SpeechLimiter(gainDb, 48000, balance = true)
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -32,12 +34,14 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
         if (buffer.capacity() < bytes) buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         else buffer.clear()
         inputBuffer.order(ByteOrder.nativeOrder())
+        var peak = 0
         while (inputBuffer.hasRemaining()) {
             for (i in frame.indices) frame[i] = inputBuffer.short
             limiter.apply(frame)
             if (!hasSignal && FmLyraReliability.audibleSignal(frame)) hasSignal = true
-            for (sample in frame) buffer.putShort(sample)
+            for (sample in frame) { peak = maxOf(peak, kotlin.math.abs(sample.toInt())); buffer.putShort(sample) }
         }
+        level = kotlin.math.sqrt(peak / 32768f).coerceIn(0f,1f)
         buffer.flip()
         output = buffer
     }
@@ -57,6 +61,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
     override fun reset() {
         pending = AudioProcessor.AudioFormat.NOT_SET
         hasSignal = false
+        level = 0f
         flush()
         buffer = AudioProcessor.EMPTY_BUFFER
         frame = ShortArray(0)

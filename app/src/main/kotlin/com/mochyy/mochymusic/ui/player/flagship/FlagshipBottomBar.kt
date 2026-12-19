@@ -163,7 +163,7 @@ internal fun FlagshipBottomBar(
             .padding(horizontal = BarInset),
     ) {
         if (onSongInfo != null) {
-            MochiSongInfoRow(onSongInfo, showLyra = !preview, onQueue = { onAction(PlayerMenuAction.QUEUE) })
+            MochiSongInfoRow(onSongInfo, onQueue = { onAction(PlayerMenuAction.QUEUE) })
             return@Column
         }
         AppleVolume(listening = !preview)
@@ -394,7 +394,7 @@ private fun AudioOutputs.Kind.icon() = when (this) {
 
 
 @Composable
-private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean, onQueue: () -> Unit) {
+private fun MochiSongInfoRow(onOpen: () -> Unit, onQueue: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val song by connection.mediaMetadata.collectAsState()
     val about = song?.let(com.mochyy.mochymusic.ui.player.info.SongAboutLoader::peek)
@@ -418,10 +418,5 @@ private fun MochiSongInfoRow(onOpen: () -> Unit, showLyra: Boolean, onQueue: () 
             Text(stringResource(R.string.mochi_player_about),color = Color.White,fontSize = 12.sp,fontWeight = FontWeight.SemiBold,maxLines = 1)
             Text(subtitle,color = Color.White.copy(alpha = .74f),fontSize = 11.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
         }
-        if (showLyra) com.mochyy.mochymusic.ui.component.LyraHomePanel(
-            database = connection.database, player = connection,
-            familiar = emptyList(), recommendations = emptyList(), compact = true,
-            modifier = Modifier.size(SongInfoHeight),
-        )
     }
 }

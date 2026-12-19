@@ -60,6 +60,7 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
     private companion object { val CacheName = Regex("[0-9a-f]{64}\\.mp3") }
     private data class Entry(val size: Long, val touched: Long)
     private val index = LinkedHashMap<String, Entry>()
+    private val library = LyraVoiceIndex(dir)
     private var bytes = 0L
     init { rescan() }
     private fun remove(name: String) { index.remove(name)?.let { bytes -= it.size } }
@@ -97,6 +98,7 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
         if (!CacheName.matches(name)) return
         val file = File(dir, name)
         if (file.delete() || !file.exists()) remove(name)
+        library.retain { "$it.mp3" in index }
     }
     fun contains(key: String): Boolean = verified(key) != null
     fun readForStage(key: String): ByteArray? {
@@ -134,12 +136,19 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
             val file = File(dir, name)
             if (file.delete() || !file.exists()) remove(name)
         }
+        library.retain { "$it.mp3" in index }
     }
+    fun rememberVoice(key: String, scope: String?, text: String) {
+        if (scope != null && "$key.mp3" in index) library.remember(key,scope,text)
+    }
+    fun compatible(scope: String): List<LyraVoiceIndex.Entry> = library.matches(scope).filter { "${it.key}.mp3" in index }
+    fun previewKeys(): List<String> = index.entries.sortedByDescending { it.value.touched }.take(8).map { it.key.removeSuffix(".mp3") }
     fun stats(): Pair<Int, Long> = index.size to bytes
     fun clear() {
         dir.listFiles().orEmpty().filter { it.isFile && (CacheName.matches(it.name) || it.name.startsWith("pending-")) }.forEach { it.delete() }
+        library.clear()
         rescan()
     }
 }
 
-internal data class PreparedDjSpeech(val files: List<File>, val source: String, val cacheKeys: Set<String> = emptySet())
+internal data class PreparedDjSpeech(val files: List<File>, val source: String, val cacheKeys: Set<String> = emptySet(), val spokenText: String? = null)

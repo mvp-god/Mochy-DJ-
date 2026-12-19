@@ -1758,6 +1758,11 @@ private fun PlayerSheet(
             )
         }
 
+        // Shared Lyra layer, outside all skin-specific branches (including lyrics and queue).
+        if (!onTv && state.isExpanded && !studioEngaged && !showExpandMenu && !showActionMenu) {
+            com.mochyy.mochymusic.ui.component.LyraFloatingControl(playerConnection)
+        }
+
         // Above the player and its controls, so a heart can fly over everything on its way home.
         LikeBurstOverlay(state = likeBurst)
 

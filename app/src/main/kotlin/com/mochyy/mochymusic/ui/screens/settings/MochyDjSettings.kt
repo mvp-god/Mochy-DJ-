@@ -19,7 +19,7 @@ const val MochyDjSettingsRoute = "mochy_dj_settings"
 @Composable
 fun MochyDjSettingsScreen(navController: androidx.navigation.NavController) {
     com.mochyy.mochymusic.ui.component.SubSettingsScaffold(
-        title = "Locutor FM y Radio",
+        title = "Lyra · Asistente musical",
         onBack = { navController.navigateUp() }
     ) {
         MochyDjSettings()
@@ -61,6 +61,14 @@ internal fun MochyDjSettings() {
     var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
     var cacheBusy by remember { mutableStateOf(false) }
     var cacheCapacity by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.capacity(prefs.getInt("lyraCacheMiB", 200))) }
+    var offlineAndroid by remember { mutableStateOf(prefs.getBoolean("lyraOfflineAndroid",false)) }
+    var floatVisible by remember { mutableStateOf(prefs.getBoolean("lyraFloatVisible",true)) }
+    var floatSize by remember { mutableIntStateOf(com.mochyy.mochymusic.ui.component.LyraFloatingPolicy.size(prefs.getInt("lyraFloatSize",56))) }
+    var floatOpacity by remember { mutableFloatStateOf(com.mochyy.mochymusic.ui.component.LyraFloatingPolicy.opacity(prefs.getFloat("lyraFloatOpacity",.90f))) }
+    var libraryHits by remember { mutableIntStateOf(prefs.getInt("lyraLibraryHits",0)) }
+    var libraryCloud by remember { mutableIntStateOf(prefs.getInt("lyraLibraryCloud",0)) }
+    var libraryFallback by remember { mutableIntStateOf(prefs.getInt("lyraLibraryFallback",0)) }
+    var libraryMiss by remember { mutableIntStateOf(prefs.getInt("lyraLibraryMiss",0)) }
     var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
     var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "adaptive") ?: "adaptive") }
     var voiceDiagnostic by remember { mutableStateOf(prefs.getString("fmVoiceDiagnostic", "").orEmpty()) }
@@ -84,6 +92,10 @@ internal fun MochyDjSettings() {
             if (key == "fmSchedulerStatus") schedulerStatus = prefs.getString(key, "").orEmpty()
             if (key == "fmVoiceDiagnostic") voiceDiagnostic = prefs.getString(key, "").orEmpty()
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
+            if (key == "lyraLibraryHits") libraryHits = prefs.getInt(key,0)
+            if (key == "lyraLibraryCloud") libraryCloud = prefs.getInt(key,0)
+            if (key == "lyraLibraryFallback") libraryFallback = prefs.getInt(key,0)
+            if (key == "lyraLibraryMiss") libraryMiss = prefs.getInt(key,0)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose {
@@ -97,7 +109,29 @@ internal fun MochyDjSettings() {
         catch (error: Exception) { cacheInfo = null; status = "No se pudo consultar la caché de voz" }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · Lyra", style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            com.mochyy.mochymusic.ui.component.LyraEmblem(com.mochyy.mochymusic.ui.component.LyraVisualState.Idle,Modifier.size(56.dp))
+            Column { Text("Lyra",style = MaterialTheme.typography.headlineSmall); Text("Asistente musical",style = MaterialTheme.typography.bodyMedium) }
+        }
+        Text("Apariencia y animaciones",style = MaterialTheme.typography.titleMedium)
+        DjSwitch("Botón flotante en el reproductor",floatVisible) {
+            floatVisible = it; prefs.edit().putBoolean("lyraFloatVisible",it).apply()
+        }
+        if (floatVisible) {
+            Text("Tamaño del botón",style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(48 to "Pequeño",56 to "Mediano",64 to "Grande").forEach { (size,label) ->
+                    FilterChip(selected = floatSize == size,onClick = { floatSize = size; prefs.edit().putInt("lyraFloatSize",size).apply() },
+                        label = { Text(label) })
+                }
+            }
+            Text("Opacidad: ${(floatOpacity*100).toInt()} %")
+            Slider(value = floatOpacity,onValueChange = { floatOpacity = it },onValueChangeFinished = { prefs.edit().putFloat("lyraFloatOpacity",floatOpacity).apply() },valueRange = .55f..1f)
+            TextButton(onClick = { prefs.edit().remove("lyraFloatX").remove("lyraFloatY").apply() }) { Text("Restablecer ubicación") }
+            Text("Arrastra para mover, toca para pedir música o mantén tres segundos para silenciar la locución. Se respeta el ajuste de animaciones del sistema.",style = MaterialTheme.typography.bodySmall)
+        }
+        HorizontalDivider()
+        Text("Inteligencia musical",style = MaterialTheme.typography.titleMedium)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
@@ -131,8 +165,8 @@ internal fun MochyDjSettings() {
         }
         Text("Se aplica a nuevas recomendaciones y continuaciones. Inicia una radio nueva para renovar la cola existente. No altera la canción seleccionada, las listas elegidas manualmente ni las canciones añadidas a mano. El modo estricto puede reducir la cantidad de resultados.", style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
-        Text("Locutor FM Intelligence · experimental", style = MaterialTheme.typography.titleLarge)
-        DjSwitch("Activar locutor", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }
+        Text("Locución y anuncios", style = MaterialTheme.typography.titleLarge)
+        DjSwitch("Activar locución de Lyra", enabled) { enabled = it; prefs.edit().putBoolean("enabled", it).apply() }
         DjSwitch("Anunciar cada canción", songs) { songs = it; prefs.edit().putBoolean("announceSongs", it).apply() }
         DjSwitch("Anunciar hora de forma independiente", time) { time = it; prefs.edit().putBoolean("time", it).apply() }
         if (time) {
@@ -187,7 +221,7 @@ internal fun MochyDjSettings() {
             Text("Datos musicales generales, sin conexión ni modelo generativo.", style = MaterialTheme.typography.bodySmall)
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
-        Text("Personalidad FM automática", style = MaterialTheme.typography.titleMedium)
+        Text("Voz y personalidad de Lyra", style = MaterialTheme.typography.titleMedium)
         Text("El locutor elige entre seis estilos y 3000 expresiones según la intervención, el horario y los metadatos disponibles. Evita fragmentos recientes y mantiene la misma voz.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Interpretación emocional Fish (experimental)", expressive) { expressive = it; prefs.edit().putBoolean("fmExpressiveFish", it).apply() }
         Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
@@ -228,7 +262,7 @@ internal fun MochyDjSettings() {
                 } else message = "No se pudo cifrar la clave; no se guardó"
             }) { Text("Guardar configuración") }
             TextButton(onClick = { DjVoice.setKey(context, "fish", null); secret = ""; message = "Clave eliminada" }) { Text("Eliminar clave") }
-            Text("Lyra Voice Cache · biblioteca persistente", style = MaterialTheme.typography.titleMedium)
+            Text("Biblioteca de voces de Lyra", style = MaterialTheme.typography.titleMedium)
             Text("Almacenamiento máximo", style = MaterialTheme.typography.bodyMedium)
             listOf(32 to "Ahorro · 32 MiB", 100 to "Equilibrado · 100 MiB", 200 to "Recomendado · 200 MiB", 500 to "Uso frecuente · 500 MiB", 1024 to "Biblioteca amplia · 1 GiB", 0 to "Expansión inteligente · hasta 1 GiB").forEach { (id,label) ->
                 Row {
@@ -239,7 +273,7 @@ internal fun MochyDjSettings() {
                 }
             }
             Text("Uso de voces", style = MaterialTheme.typography.bodyMedium)
-            listOf("auto" to "Automático · reutilizar primero", "collect" to "Descargar y guardar voces nuevas", "offline" to "Solo biblioteca local · sin Fish").forEach { (id,label) ->
+            listOf("auto" to "Automático · reutilizar primero", "collect" to "Descargar y guardar voces nuevas", "offline" to "Solo archivos Fish descargados").forEach { (id,label) ->
                 Row {
                     RadioButton(selected = cacheMode == id, onClick = {
                         cacheMode = id; prefs.edit().putString("lyraCacheMode",id).apply()
@@ -247,12 +281,27 @@ internal fun MochyDjSettings() {
                     Text(label)
                 }
             }
-            Text("Los audios se guardan en disco, no en RAM. El modo descarga genera solo locuciones solicitadas durante el uso. Sin red se prioriza la biblioteca, después TTS local. El modo automático reserva espacio libre.", style = MaterialTheme.typography.bodySmall)
+            Text("Automático prioriza voces guardadas; descarga conserva frases reutilizables y detalles durante el uso. Solo archivos descargados no llama a Fish. La hora y los boletines pueden usar voz Android cuando no hay un audio válido.", style = MaterialTheme.typography.bodySmall)
+            if (cacheMode == "offline") DjSwitch("Permitir Android TTS para otras locuciones sin audio local",offlineAndroid) {
+                offlineAndroid = it; prefs.edit().putBoolean("lyraOfflineAndroid",it).apply()
+            }
+            Text("Recuperaciones: $libraryHits · generadas: $libraryCloud · respaldo Android: $libraryFallback · sin coincidencia: $libraryMiss",
+                style = MaterialTheme.typography.bodySmall)
+            Text("Diagnóstico de Lyra",style = MaterialTheme.typography.titleSmall)
             Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
             if (voiceDiagnostic.isNotBlank()) Text("Diagnóstico: " + voiceDiagnostic, style = MaterialTheme.typography.bodySmall)
             cacheInfo?.let { (count, bytes) ->
                 Text("$count clips · " + String.format(java.util.Locale.US, "%.2f MiB", bytes / 1048576.0), style = MaterialTheme.typography.bodySmall)
             }
+            TextButton(enabled = !enabled && !cacheBusy && !busy, onClick = {
+                scope.launch {
+                    cacheBusy = true
+                    try { DjVoice.sampleDownloaded(context); message = "Audio descargado reproducido sin solicitar Fish" }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { message = "No se pudo reproducir una muestra local: " + e.javaClass.simpleName }
+                    finally { cacheBusy = false }
+                }
+            }) { Text("Probar un audio descargado") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !cacheBusy, onClick = { scope.launch { cacheBusy = true; try { cacheInfo = DjVoice.cacheStats(context) } finally { cacheBusy = false } } }) { Text("Actualizar") }
                 TextButton(enabled = !cacheBusy, onClick = { scope.launch { cacheBusy = true; try { DjVoice.clearFishCache(context); cacheInfo = DjVoice.cacheStats(context) } finally { cacheBusy = false } } }) { Text("Limpiar caché") }
@@ -279,12 +328,12 @@ internal fun MochyDjSettings() {
         Button(enabled = !enabled && !busy, onClick = {
             scope.launch {
                 busy = true
-                try { DjVoice.sample(context, if (fish) "fish" else "android"); message = "Prueba reproducida" }
+                try { if (fish && cacheMode == "offline") DjVoice.sampleDownloaded(context) else DjVoice.sample(context, if (fish) "fish" else "android"); message = "Prueba reproducida" }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { message = "Error de voz: " + e.javaClass.simpleName }
                 finally { busy = false }
             }
-        }) { Text("Probar voz (locutor desactivado)") }
+        }) { Text("Probar voz (locución desactivada)") }
         if (message.isNotBlank()) Text(message)
     }
 }

@@ -457,8 +457,17 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 val split = !hourDue && !factDue && !greetingDue && songDue && songPhrase != null
                 // Keep original prefix assets and reuse the title/artist separately, both from Fish.
                 val titleDetail = title + if (artist.isBlank()) "." else ", de " + artist + "."
-                val alternatives = if (!opening && lyraTemplate != null && !hourDue && !factDue && contextFact == null && external == null)
-                    lyraTemplates.map { listOfNotNull(greeting,LyraVoiceComposer.render(it,artist)).joinToString(" ") } else emptyList()
+                val plainSong = songDue && !hourDue && !factDue && contextFact == null && external == null
+                // Reconstruct older exact hashes for the same title, artist, greeting and current personality.
+                val alternatives = if (!opening && plainSong) {
+                    val sameSong = if (lyraTemplate != null) lyraTemplates.map { LyraVoiceComposer.render(it,artist) }
+                        else if (phrasesEnabled) (bank.entries(FmIntervention.SONG) + personalities.temporal.entries(FmTimeBand.fromHour(localHour),profile))
+                            .map { it.replace("Mochy DJ","Mochi DJ").trimEnd(':','.','…') + ": " + titleDetail }
+                        else emptyList()
+                    (sameSong + listOf("Suena $titleDetail","Aquí tienes $titleDetail")).map {
+                        listOfNotNull(greeting,it).joinToString(" ")
+                    }
+                } else emptyList()
                 val editorial = lyraKind != null && LyraEditorial.editorial(lyraKind)
                 val sessionGreeting = if (sessionId != null &&
                     (greetingPending || lyraKind != LyraSpeechKind.SONG && phrasesEnabled))
@@ -487,11 +496,26 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 } else null
                 val speechText = script?.text ?: message
-                var prepared = DjVoice.prepare(app, provider, speechText, prefix.takeIf { split },
-                    titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS, alternatives, opening = opening)
+                val safeSubject = if (!opening && plainSong && !greetingDue && temporal == null && contextualPrefix == null && lyraKind == null && historyAllowed())
+                    LyraVoiceLibrary.songSubject(id,title,artist) else null
+                val libraryGreeting = if (opening) sessionGreeting else greeting
+                val fallbackAlternatives = if (opening && plainSong) listOf("Aquí tienes $titleDetail","Suena $titleDetail","Abrimos esta sesión con $titleDetail")
+                    .map { listOfNotNull(libraryGreeting,it).joinToString(" ") } else emptyList()
+                val genericAlternatives = if (plainSong && phrasesEnabled && (!opening || script?.fact == null))
+                    LyraVoiceLibrary.generic(profile.id) else emptyList()
+                // Do not substitute a verified editorial fact during collection. Offline recovery may use
+                // a shorter verified same-song clip instead, and the session transcript follows actual audio.
+                val libraryDetail = titleDetail.takeIf { plainSong && (!opening || script?.fact == null) }
+                suspend fun prepareVoice(ignoreCache: Boolean = false) = DjVoice.prepare(app, provider, speechText, prefix.takeIf { split },
+                    titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS, alternatives, opening = opening,
+                    ignoreCache = ignoreCache, subject = safeSubject, genericAlternatives = genericAlternatives,
+                    fallbackAlternatives = fallbackAlternatives, dynamic = hourDue || external != null,
+                    libraryDetail = libraryDetail, greetingFragment = libraryGreeting)
+                var prepared = prepareVoice()
                 clips += prepared.files
                 ensureActive()
-                if (sessionId != null) session.advance(sessionId, LyraSessionStage.READY)
+                if (sessionId != null) session.advance(sessionId, LyraSessionStage.READY,
+                    prepared.spokenText ?: speechText, if (prepared.spokenText != null && prepared.spokenText != speechText) "" else script?.fact?.source.orEmpty())
                 var voiceSource = prepared.source
                 var duration: Long? = null
                 var speechBudget = 20_000L
@@ -614,15 +638,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 if (lyraKind != null && FmLyraReliability.requestConsumed(started, false)) LyraSpeechRequests.consume(id)
                                 if (!opening && lyraTemplate != null) { rotation.consume(lyraKey,lyraTemplates.size); diversity.consume(lyraTemplate) }
                                 gate.started(SystemClock.elapsedRealtime())
-                                temporalCadence.consumed(temporal != null)
-                                if (temporal != null) {
+                                temporalCadence.consumed(temporal != null && (prepared.spokenText == null || prepared.spokenText == speechText))
+                                if (temporal != null && (prepared.spokenText == null || prepared.spokenText == speechText)) {
                                     rotation.consume(temporal.key, temporal.size)
                                     diversity.consume(temporal.phrase)
                                 }
                                 if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
                             }
                             delivery.consumed(profile)
-                            selectedPhrases.forEach { (kind,phrase) ->
+                            if (prepared.spokenText == null || prepared.spokenText == speechText) selectedPhrases.forEach { (kind,phrase) ->
                                 rotation.consume(personalities.rotationKey(profile,kind),kind.countFor(profile))
                                 diversity.consume(phrase)
                             }
@@ -642,9 +666,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (pausedDeck !== player) volume(1f)
                     if (e is DjVoice.SpeechOutputFailure && e.corruptClip) {
                         DjVoice.invalidateSilentCache(app, prepared)
-                        prepared = DjVoice.prepare(app, provider, speechText, prefix.takeIf { split },
-                            titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS, alternatives,
-                            opening = opening, ignoreCache = true)
+                        prepared = prepareVoice(ignoreCache = true)
+                        if (sessionId != null) session.updateReadySpeech(sessionId, prepared.spokenText ?: speechText,
+                            if (prepared.spokenText != null && prepared.spokenText != speechText) "" else script?.fact?.source.orEmpty())
                         clips += prepared.files
                         voiceSource = prepared.source
                     }
@@ -653,7 +677,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
                 ensureActive()
                 if (generation != currentGeneration || !sameTrack()) return@launch
-                if (sessionId != null && started && editorial) {
+                if (sessionId != null && started && editorial && (prepared.spokenText == null || prepared.spokenText == speechText)) {
                     prefs.edit().putInt("lyraOpeningVariant", 1 - (prefs.getInt("lyraOpeningVariant", 0) and 1)).apply()
                     script?.fact?.let {
                         contextEngine.consume(it)

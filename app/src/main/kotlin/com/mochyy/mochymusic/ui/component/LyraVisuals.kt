@@ -12,12 +12,19 @@ import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.animation.core.LinearEasing
+import com.mochyy.mochymusic.ui.utils.AppMotion
+import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
+import kotlin.math.sin
+import kotlin.math.PI
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -26,7 +33,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -36,7 +42,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,47 +54,73 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget
 import kotlinx.coroutines.delay
 
+/** Shared visual identity. Canvas artwork is original, sharp at every density and needs no bitmap. */
 internal object LyraPalette {
-    val ink = Color(0xFF102D22)
-    val pale = Color(0xFFE1F6D0)
-    val lime = Color(0xFFC5EF79)
-    val panel = Brush.linearGradient(listOf(Color(0xE6103C29), Color(0xD413643A), Color(0xDF56531D)))
-    val rim = Brush.linearGradient(listOf(Color(0xBDE3FFEB), Color(0x40306A43), Color(0xB8F2D46F)))
+    val ink = Color(0xFF101F1B)
+    val pale = Color(0xFFE3F3DE)
+    val lime = Color(0xFFCBEA7C)
+    val panel = Brush.linearGradient(listOf(Color(0xDB142820), Color(0xC6274B36), Color(0xC93C452A)))
+    val rim = Brush.linearGradient(listOf(Color(0xA6D3EEC5), Color(0x302C6746), Color(0x85E3D67D)))
+    fun colors(state: LyraVisualState): Pair<Color, Color> = when (state) {
+        LyraVisualState.Idle -> Color(0xFF99CC77) to Color(0xFFE6DB88)
+        LyraVisualState.Listening -> Color(0xFF47DDB2) to Color(0xFFB9E97C)
+        LyraVisualState.Thinking -> Color(0xFFA2C878) to Color(0xFFF1CB75)
+        LyraVisualState.Speaking -> Color(0xFF65D6A5) to Color(0xFFD7ED84)
+        LyraVisualState.Silent -> Color(0xFF818B85) to Color(0xFFB2B9B3)
+    }
 }
 internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Silent }
 
 @Composable
-internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier) {
+internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier, microphoneLevel: Float? = null) {
     val context = LocalContext.current
-    val pulse = remember { Animatable(0f) }
-    LaunchedEffect(state) {
-        val period = when (state) {
-            LyraVisualState.Listening -> 850
-            LyraVisualState.Thinking -> 560
-            LyraVisualState.Speaking -> 360
-            else -> 0
+    val motion = AppMotion.durationScale.scaleFactor
+    val speechLevel = if (state == LyraVisualState.Speaking && motion > 0f) LyraSpeechMeter.level.collectAsState().value else null
+    val phase = remember { Animatable(0f) }
+    val reactive = when (state) {
+        LyraVisualState.Listening -> microphoneLevel
+        LyraVisualState.Speaking -> speechLevel
+        else -> null
+    }
+    val amplitude = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = LyraWavePolicy.amplitude(state.name, reactive), animationSpec = tween(110), label = "Lyra envelope"
+    )
+    LaunchedEffect(state, motion) {
+        phase.snapTo(0f)
+        if (state == LyraVisualState.Idle && motion > 0f && PlaybackWorkBudget.current(context).extraPrefetch) {
+            phase.animateTo(1f,tween(2300,easing = LinearEasing))
+            phase.snapTo(0f)
         }
-        pulse.snapTo(0f)
-        if (period > 0 && PlaybackWorkBudget.current(context).extraPrefetch) {
-            while (true) {
-                pulse.animateTo(1f, tween(period))
-                pulse.animateTo(0f, tween(period))
-                delay(90)
-                if (!PlaybackWorkBudget.current(context).extraPrefetch) { pulse.snapTo(0f); break }
+        if (state !in setOf(LyraVisualState.Idle, LyraVisualState.Silent) && motion > 0f && PlaybackWorkBudget.current(context).extraPrefetch) {
+            while (PlaybackWorkBudget.current(context).extraPrefetch) {
+                phase.animateTo(1f, tween(if (state == LyraVisualState.Thinking) 2300 else 1750, easing = LinearEasing))
+                phase.snapTo(0f)
             }
         }
     }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val p = pulse.value
-            val color = if (state == LyraVisualState.Silent) Color.LightGray else LyraPalette.lime
-            drawCircle(color.copy(alpha = .10f + .22f * p), radius = size.minDimension * (.39f + .09f * p))
-            if (state != LyraVisualState.Idle && state != LyraVisualState.Silent)
-                drawCircle(color.copy(alpha = .30f * (1f - p)), radius = size.minDimension * (.41f + .07f * p), style = Stroke(1.5.dp.toPx()))
+    val colors = LyraPalette.colors(state)
+    Canvas(modifier) {
+        val center = size.height * .5f
+        val left = size.width * .10f
+        val span = size.width * .80f
+        val height = size.height * (if (motion == 0f) LyraWavePolicy.amplitude(state.name, null) else amplitude.value)
+        val t = phase.value * 2.0 * PI
+        val tint = Brush.horizontalGradient(listOf(colors.first, colors.second))
+        for (layer in 0..2) {
+            val path = Path()
+            for (i in 0..48) {
+                val u = i / 48f
+                val envelope = sin(PI * u).toFloat().let { it * it }
+                val phaseOffset = layer * .52
+                val wave = sin(2.0 * PI * (u * 2.05) - t + phaseOffset) * .72 +
+                    sin(2.0 * PI * (u * 3.0) + t * .55 + phaseOffset) * .28
+                val x = left + span * u
+                val y = center + height * envelope * wave.toFloat() * (1f - layer * .12f)
+                if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
+            }
+            drawPath(path, tint, alpha = if (layer == 0) 1f else if (layer == 1) .36f else .18f,
+                style = Stroke(width = (size.minDimension * if (layer == 0) .043f else .026f).coerceAtLeast(1f), cap = StrokeCap.Round))
         }
-        Image(painterResource(R.drawable.lyra_emblem), contentDescription = null,
-            modifier = Modifier.fillMaxSize(.86f).scale(1f + pulse.value * .045f),
-            alpha = if (state == LyraVisualState.Silent) .45f else 1f)
     }
 }
 
@@ -121,8 +152,11 @@ private class LyraToggleFeedback(private val context: Context) {
 }
 
 @Composable
-internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -> Unit, toggle: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -> Unit, toggle: () -> Unit, modifier: Modifier = Modifier,
+    microphoneLevel: Float? = null, onDrag: ((Offset) -> Unit)? = null, onDragEnd: (() -> Unit)? = null, opacity: Float = 1f) {
     val click by rememberUpdatedState(open)
+    val drag by rememberUpdatedState(onDrag)
+    val dragEnd by rememberUpdatedState(onDragEnd)
     val context = LocalContext.current
     val view = LocalView.current
     val feedback = remember(context) { LyraToggleFeedback(context.applicationContext) }
@@ -158,7 +192,7 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
             confirming = false
         }
     }
-    Box(modifier.clip(CircleShape).background(if (enabled) LyraPalette.panel else Brush.linearGradient(listOf(Color.DarkGray, LyraPalette.ink)))
+    Box(modifier.clip(CircleShape).background(Brush.linearGradient(if (enabled) listOf(Color(0xFF173128).copy(alpha = opacity), Color(0xFF3A492C).copy(alpha = opacity)) else listOf(Color(0xFF29332F).copy(alpha = opacity), LyraPalette.ink.copy(alpha = opacity))))
         .border(1.dp, LyraPalette.rim, CircleShape)
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -167,14 +201,42 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
                 pressedAt = SystemClock.elapsedRealtime()
                 held = true
                 try {
-                    val up = withTimeoutOrNull(LyraHoldPolicy.DURATION_MS) {
-                        val release = waitForUpOrCancellation()
-                        if (release != null) { release.consume(); true } else false
+                    var distance = Offset.Zero
+                    var dragging = false
+                    var released = false
+                    val result = withTimeoutOrNull(LyraHoldPolicy.DURATION_MS) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (event.changes.any { it.id != down.id && it.pressed }) break
+                            if (!change.pressed) { released = true; change.consume(); break }
+                            if (change.isConsumed) break
+                            val delta = change.positionChange()
+                            distance += delta
+                            if (drag != null && LyraFloatingPolicy.isDrag(distance.x, distance.y, viewConfiguration.touchSlop)) {
+                                dragging = true; held = false; change.consume(); drag?.invoke(distance); break
+                            }
+                            change.consume()
+                        }
+                        true
                     }
-                    when (up) {
-                        true -> click()
-                        null -> { held = false; longClick(); waitForUpOrCancellation()?.consume() }
-                        false -> Unit
+                    if (dragging) {
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed || change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                                val delta = change.positionChange()
+                                change.consume()
+                                drag?.invoke(delta)
+                            }
+                        } finally { dragEnd?.invoke() }
+                    } else if (result == null && LyraFloatingPolicy.isHold(distance.x, distance.y, viewConfiguration.touchSlop)) {
+                        held = false
+                        longClick()
+                        waitForUpOrCancellation()?.consume()
+                    } else if (released && LyraFloatingPolicy.isHold(distance.x, distance.y, viewConfiguration.touchSlop)) {
+                        click()
                     }
                 } finally { held = false }
             }
@@ -185,7 +247,7 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
             onClick { click(); true }
             customActions = listOf(CustomAccessibilityAction(toggleLabel) { longClick(); true })
         }, contentAlignment = Alignment.Center) {
-        LyraEmblem(state, Modifier.fillMaxSize().padding(3.dp))
+        LyraEmblem(state, Modifier.fillMaxSize().padding(4.dp), microphoneLevel)
         Canvas(Modifier.fillMaxSize()) {
             val inset = 2.dp.toPx()
             if (held || confirming) {

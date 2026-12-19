@@ -36,6 +36,11 @@ internal class LyraSession {
         if (old.id == id && stage.ordinal == old.stage.ordinal + 1)
             frames.value = old.copy(stage = stage, script = script ?: old.script, source = source ?: old.source)
     }
+    fun updateReadySpeech(id: Long, script: String, source: String) {
+        val old = frames.value ?: return
+        if (old.id == id && old.stage == LyraSessionStage.READY)
+            frames.value = old.copy(script = script,source = source)
+    }
     fun finishSelection(id: Long) {
         if (frames.value?.stage == LyraSessionStage.SELECTING) close(id)
     }
