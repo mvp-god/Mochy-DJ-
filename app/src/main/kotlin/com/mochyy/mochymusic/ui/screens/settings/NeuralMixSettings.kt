@@ -54,6 +54,7 @@ internal fun NeuralMixSettings() {
                 Text(stringResource(R.string.neural_mix_download))
             }
         }
+        if (state.safetyStopped) Text(stringResource(R.string.neural_mix_safety_stopped), color = LabColors.Secondary)
         if (state.failed) Text(stringResource(R.string.neural_mix_failed), color = LabColors.Secondary)
         Text(stringResource(R.string.neural_mix_thermal), fontSize = 12.sp, color = LabColors.Secondary)
     }
