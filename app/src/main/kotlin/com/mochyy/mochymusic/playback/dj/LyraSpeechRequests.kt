@@ -23,7 +23,7 @@ internal object LyraSpeechRequests {
         activeSelection = request?.selectionId
         activeQueue = if (activeKind != null) queue else null
         id = queue.preloadItem?.id ?: queue.firstSongId
-        until = SystemClock.elapsedRealtime() + 35_000L
+        until = SystemClock.elapsedRealtime() + 60_000L
         return activeSelection
     }
     @Synchronized fun selection(mediaId: String?): Long? = activeSelection.takeIf { peek(mediaId) != null }
