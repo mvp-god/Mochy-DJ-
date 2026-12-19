@@ -69,6 +69,8 @@ class CrossmixDirector(
         fun onMixingChanged(mixing: Boolean)
         /** what Crossmix is doing now, in a line, for the settings screen */
         fun onStatus(status: String)
+        /** A non-custom mix could not arm; let the existing crossfade handle the same pair. */
+        fun onAutomaticMixUnavailable(outgoing: ExoPlayer, nextIndex: Int) = Unit
         /** the album of the song at [index], for telling continuous albums apart */
         fun albumOf(index: Int): String?
         /** the listener's choices: overlap length, tempo matching, a style of their own, stunts */
@@ -425,7 +427,8 @@ class CrossmixDirector(
                 return
             }
         } else if (outgoing.currentPosition > firstMoveMs - MinArmLeadMs) {
-            report("Too close to the transition point to mix this one", quietWhileMixing = true)
+            report("Tiempo insuficiente para CrossMix; intentando fundido", quietWhileMixing = true)
+            host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         val fmBoundary = outgoing to (firstMoveMs - armLeadMs).toLong().coerceAtLeast(0L)
@@ -513,14 +516,16 @@ class CrossmixDirector(
                 return
             }
         } else if (outgoing.currentPosition > firstMoveMs - MinArmLeadMs) {
-            report("Too close to the transition point to mix this one", quietWhileMixing = true)
+            report("Tiempo insuficiente para CrossMix; intentando fundido", quietWhileMixing = true)
+            host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         report("Getting the next song ready for ${plan.displayLabel}…", quietWhileMixing = true)
 
         val outProcessor = host.processorFor(outgoing)
         if (outProcessor == null || !outProcessor.canRender) {
-            report("This song's audio (${outProcessor?.format ?: "no renderer"}) can't be mixed: played through", quietWhileMixing = true)
+            report("Formato no compatible con CrossMix", quietWhileMixing = true)
+            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
 
@@ -546,11 +551,16 @@ class CrossmixDirector(
         val parameters = PlaybackParameters((base.speed * effectivePlan.inSpeed).coerceIn(0.25f, 4f), base.pitch)
         val incoming = runCatching { host.createIncoming(nextIndex, effectivePlan.inStartMs, parameters) }.getOrNull()
         if (incoming == null) {
-            report("Couldn't open a player for the next song: played through", quietWhileMixing = true)
+            report("No se pudo preparar la siguiente pista para CrossMix", quietWhileMixing = true)
+            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         armed = incoming
-        val inProcessor = host.processorFor(incoming) ?: return giveUp(incoming)
+        val inProcessor = host.processorFor(incoming) ?: run {
+            giveUp(incoming)
+            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            return
+        }
         // armed before it has decoded a thing, a paused player still fills its audio buffer and that is the first audio heard on play, so it must already be the transition's and never a blip of the next song at full volume
         inProcessor.arm(script(effectivePlan, CrossmixRole.Incoming, effectivePlan.inStartMs.toDouble(), 0L))
         inProcessor.setBeatLockDelay(initialDelayMs)
@@ -576,15 +586,19 @@ class CrossmixDirector(
                         quietWhileMixing = true,
                     )
                 }
-                return giveUp(incoming)
+                giveUp(incoming)
+                if (!hasCustom && stillCurrent(outgoing, item)) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                return
             }
             delay(40)
         }
         incoming.removeListener(errorListener)
         // both sides must be able to render the transition, or neither is touched
         if (inProcessor.unsupported) {
-            report("The next song's audio (${inProcessor.format}) can't be mixed: played through", quietWhileMixing = true)
-            return giveUp(incoming)
+            report("Formato de la siguiente pista no compatible con CrossMix", quietWhileMixing = true)
+            giveUp(incoming)
+            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            return
         }
         android.util.Log.i(Tag, "next song ready: ${inProcessor.format}, this song ${outProcessor.format}")
         // some phones (mediatek ones seen) quietly keep the track at its own speed; a mix timed for the stretched song then drifts off the beat and sounds like a plain fade
@@ -593,7 +607,8 @@ class CrossmixDirector(
             giveUp(incoming)
             // planned again once, without a stretch; a phone that still won't play it as asked just plays this one through
             if (trackSpeedRefused) {
-                report("The next song didn't start at the speed it needs: played through", quietWhileMixing = true)
+                report("El dispositivo no puede sincronizar esta velocidad", quietWhileMixing = true)
+                if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
                 return
             }
             trackSpeedRefused = true
