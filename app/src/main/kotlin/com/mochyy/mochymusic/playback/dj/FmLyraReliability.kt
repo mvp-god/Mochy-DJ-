@@ -1,0 +1,38 @@
+package com.mochyy.mochymusic.playback.dj
+
+/** Acoustic evidence is advisory, never an unbounded veto against a due announcement. */
+internal object FmLyraReliability {
+    const val ClockPreferenceMs = 8_000L
+    const val SignalDeadlineMs = 4_000L
+    fun estimatedSpeechMs(song: Boolean, greeting: Boolean, hour: Boolean): Long =
+        if (song || greeting) 4_000L else if (hour) 2_200L else 6_000L
+
+    fun deferClockForVocals(mode: String, neuralQuiet: Boolean?, dueAgeMs: Long): Boolean =
+        mode == "adaptive" && neuralQuiet == false && dueAgeMs in 0 until ClockPreferenceMs
+
+    // Strict introduction mode retains the listener's lyric-based boundary.
+    // Adaptive mode can use complete measured silence at the head, or prefer an owned pause.
+    fun introFits(mode: String, timedFit: Boolean, neuralQuiet: Boolean?, position: Long): Boolean =
+        if (mode != "adaptive") timedFit else neuralQuiet != false &&
+            (timedFit || (neuralQuiet == true && position in 0..SmartIntroWindow.MaxStartMs))
+
+    fun songEligible(requested: Boolean, announceSongs: Boolean, skipped: Boolean, hasTitle: Boolean,
+                     gateEligible: Boolean): Boolean =
+        !skipped && hasTitle && gateEligible && (requested || announceSongs)
+
+    // A request is acknowledged only when real decoded voice progresses, or the listener deliberately skips it.
+    fun requestConsumed(started: Boolean, userSkipped: Boolean): Boolean = started || userSkipped
+
+    fun canRetryUnheard(started: Boolean, sameTrack: Boolean, safe: Boolean, fishVoice: Boolean): Boolean =
+        !started && sameTrack && safe && fishVoice
+
+    fun audibleSignal(frame: ShortArray): Boolean = frame.any { kotlin.math.abs(it.toInt()) >= 24 }
+    fun voiceStarted(advancing: Boolean, pcmSignal: Boolean, gain: Float): Boolean =
+        advancing && pcmSignal && gain.isFinite() && gain > 0f
+
+    // Avoid exhausting the free endpoint or extending a producer-side transient opening deadline
+    // to every subsequent song; explicit server/auth/rate-limit backoff is never shortened.
+    fun retryMs(status: Int, retryAfter: String?, nowWall: Long, opening: Boolean, transientTimeout: Boolean): Long =
+        if (status == 0 && opening && transientTimeout && retryAfter.isNullOrBlank()) 10_000L
+        else FishCachePolicy.retryMs(status, retryAfter, nowWall)
+}
