@@ -76,6 +76,7 @@ internal fun MochyDjSettings() {
     var interval by remember { mutableStateOf(prefs.getInt("interval", 0).coerceIn(0,60).toFloat()) }
     var speed by remember { mutableStateOf(DjVoice.speed(context)) }
     DisposableEffect(prefs) {
+        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSettingsOpen(true)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "enabled") enabled = prefs.getBoolean("enabled", false)
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
@@ -83,11 +84,18 @@ internal fun MochyDjSettings() {
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            com.mochyy.mochymusic.crossmix.NeuralMixModels.setSettingsOpen(false)
+        }
     }
-    LaunchedEffect(fish) { if (fish) cacheInfo = DjVoice.cacheStats(context) }
+    LaunchedEffect(fish) {
+        if (fish) try { cacheInfo = DjVoice.cacheStats(context) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (error: Exception) { cacheInfo = null; status = "No se pudo consultar la caché de voz" }
+    }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Mochi DJ · Search & Resource Integrity 2.3.3", style = MaterialTheme.typography.titleLarge)
+        Text("Mochi DJ · Lyra", style = MaterialTheme.typography.titleLarge)
         Text("Catálogo: " + (catalogName ?: "No configurado"))
         if (supported) {
             DjSwitch("Categorías nativas de la cola", nativeEnabled) {
