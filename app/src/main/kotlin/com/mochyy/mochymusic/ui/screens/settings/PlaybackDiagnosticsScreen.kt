@@ -117,6 +117,15 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                     }
                 }) { Text(if (measuring) "…" else if (context.resources.configuration.locales[0].language == "es") "Medir rendimiento" else "Measure performance") }
                 snapshot.forEach { (name, value) -> DiagnosticsRow(name, value) }
+                TextButton(onClick = {
+                    scope.launch {
+                        val report = withContext(Dispatchers.IO) { recentCrashReport(context) }
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Mochi crash report", report))
+                        Toast.makeText(context, if (context.resources.configuration.locales[0].language == "es")
+                            "Informe de cierre copiado" else "Crash report copied", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(if (context.resources.configuration.locales[0].language == "es") "Copiar informe del último cierre" else "Copy last crash report") }
             }
         }
 
@@ -228,4 +237,25 @@ private fun copyLogs(
         }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("mochy playback log", text))
+}
+
+/** Device-local only; the listener chooses whether to share the redacted report. */
+private fun recentCrashReport(context: Context): String {
+    val javaCrash = runCatching {
+        java.io.File(context.filesDir, com.mochyy.mochymusic.utils.CrashHandler.LAST_CRASH_FILE)
+            .takeIf { it.isFile && it.length() <= 256 * 1024 }?.readText()
+    }.getOrNull()
+    val exits = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        am?.getHistoricalProcessExitReasons(context.packageName, 0, 12).orEmpty().filter {
+            it.processName == context.packageName || it.processName == context.packageName + ":neural_analysis"
+        }.take(6).joinToString("\n") {
+            "Process: ${it.processName} | reason: ${it.reason} | status: ${it.status} | PSS KiB: ${it.pss} | RSS KiB: ${it.rss} | time: ${it.timestamp}"
+        }
+    }.getOrDefault("") else ""
+    return com.mochyy.mochymusic.utils.CrashHandler.sanitizeCrashLog(
+        "Mochi DJ ${com.mochyy.mochymusic.BuildConfig.VERSION_NAME}\n" +
+            "Device: ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
+            "Recent process exit reasons:\n${exits.ifBlank { "Unavailable" }}\n\n" +
+            (javaCrash ?: "No saved Java exception."))
 }
