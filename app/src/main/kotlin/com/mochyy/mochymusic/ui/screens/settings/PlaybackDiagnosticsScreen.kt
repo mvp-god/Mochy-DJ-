@@ -253,9 +253,12 @@ private fun recentCrashReport(context: Context): String {
             "Process: ${it.processName} | reason: ${it.reason} | status: ${it.status} | PSS KiB: ${it.pss} | RSS KiB: ${it.rss} | time: ${it.timestamp}"
         }
     }.getOrDefault("") else ""
+    val voice = context.getSharedPreferences("radio_dj", Context.MODE_PRIVATE)
+    val voiceReport = listOf("provider", "fmVoiceSource", "fmVoiceDiagnostic", "lastStatus", "fmSchedulerStatus")
+        .joinToString("\n") { "$it: ${voice.getString(it, "").orEmpty().take(400)}" }
     return com.mochyy.mochymusic.utils.CrashHandler.sanitizeCrashLog(
         "Mochi DJ ${com.mochyy.mochymusic.BuildConfig.VERSION_NAME}\n" +
             "Device: ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
             "Recent process exit reasons:\n${exits.ifBlank { "Unavailable" }}\n\n" +
-            (javaCrash ?: "No saved Java exception."))
+            (javaCrash ?: "No saved Java exception.") + "\n\nLyra voice diagnostics:\n" + voiceReport)
 }
