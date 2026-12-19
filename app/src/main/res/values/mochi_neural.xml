@@ -12,5 +12,6 @@
     <string name="neural_mix_remove">Delete models</string>
     <string name="neural_mix_download">Download models (32.2 MB)</string>
     <string name="neural_mix_failed">Download failed. Check your connection and try again.</string>
-    <string name="neural_mix_thermal">Analysis pauses during moderate heat or system battery saver. Native transitions remain available.</string>
+    <string name="neural_mix_thermal">Analysis pauses during heat, low memory, battery saver, voice announcements or Lyra settings. Native transitions stay available.</string>
+    <string name="neural_mix_safety_stopped">Neural analysis was disabled for stability. Models are kept. Enable it again only if playback is stable.</string>
 </resources>
