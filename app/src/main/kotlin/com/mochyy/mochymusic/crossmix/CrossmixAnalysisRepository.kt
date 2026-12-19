@@ -41,6 +41,7 @@ class CrossmixAnalysisRepository(
     private val bpmCache = android.util.LruCache<String, Int>(2048)
     private val inFlight = ConcurrentHashMap<String, Pending>()
     private val failures = ConcurrentHashMap<String, String>()
+    private val neural = NeuralEvidenceStore(context)
     private val cacheDir = File(context.cacheDir, "crossmix-analysis-v2").also { it.mkdirs() }
 
     // single linux background-priority worker so song starts stay on efficiency cores instead of starving ui
@@ -71,6 +72,7 @@ class CrossmixAnalysisRepository(
         editorDispatcher.close()
         memory.evictAll()
         bpmCache.evictAll()
+        neural.release()
     }
 
     // keeps a few nearby track analyses hot in ram and drops older ones that are already saved on disk
@@ -78,7 +80,14 @@ class CrossmixAnalysisRepository(
         memory.trimToSize(4)
         bpmCache.trimToSize(256)
         failures.clear()
+        neural.trimMemory()
     }
+
+    internal suspend fun settleNeural(mediaId: String) = neural.settle(mediaId)
+    internal fun enhance(mediaId: String, analysis: TrackAnalysis?): TrackAnalysis? =
+        analysis?.let { neural.current(mediaId)?.enhance(it) ?: it }
+    internal fun neuralQuiet(mediaId: String, startMs: Long, endMs: Long): Boolean? =
+        neural.current(mediaId)?.quiet(startMs, endMs)
 
     /** wholeTrack reads the playing song whole, otherwise only its head; forEditor is the transition editor waiting, on faster threads with [onPartial] getting the wave so far */
     suspend fun analyze(
@@ -98,7 +107,9 @@ class CrossmixAnalysisRepository(
         val uri = item.localConfiguration?.uri ?: return null
         val mediaId = item.mediaId.ifBlank { uri.toString() }
         val cacheKey = item.localConfiguration?.customCacheKey?.takeIf { it.isNotBlank() } ?: mediaId
-        usable(memory.get(mediaId), wholeTrack)?.let { return it }
+        usable(memory.get(mediaId), wholeTrack)?.let {
+            if (forEditor || !neural.potentiallyUseful(mediaId, wholeTrack)) return it
+        }
 
         val key = "$mediaId|$wholeTrack"
         // start only once it's in the map, so a quick finish can't remove itself first and leave a stale result for later callers
@@ -111,15 +122,23 @@ class CrossmixAnalysisRepository(
                     wholeTrack -> 60_000L
                     else -> 40_000L
                 }
+                val cached = usable(memory.get(mediaId), wholeTrack) ?: usable(read(mediaId), wholeTrack)
                 try {
-                    usable(read(mediaId), wholeTrack)?.also { memory.put(mediaId, it); failures.remove(mediaId) }
-                        ?: (
-                            withTimeoutOrNull(timeoutMs) { decodeAndAnalyze(uri, cacheKey, wholeTrack, progress, partial) }
-                                ?: null.also {
-                                    failures[mediaId] = "timed out after ${timeoutMs / 1_000} s with " +
-                                        "${progress.decodedUs / 1_000_000} s of audio decoded"
-                                }
-                            )?.also { analysis ->
+                    // Load optional cached evidence off the player thread. Older native-only cache entries
+                    // may be re-analysed once after explicitly enabling neural analysis.
+                    if (NeuralMixModels.enabled(context)) neural.load(mediaId)
+                    val capture = if (forEditor) null else neural.capture(mediaId, wholeTrack)
+                    if (cached != null && capture == null) {
+                        memory.put(mediaId, cached)
+                        failures.remove(mediaId)
+                        cached
+                    } else (
+                        withTimeoutOrNull(timeoutMs) { decodeAndAnalyze(uri, cacheKey, wholeTrack, progress, partial, mediaId, capture) }
+                            ?: cached.also {
+                                if (it == null) failures[mediaId] = "timed out after ${timeoutMs / 1_000} s with " +
+                                    "${progress.decodedUs / 1_000_000} s of audio decoded"
+                            }
+                        )?.also { analysis ->
                             failures.remove(mediaId)
                             android.util.Log.i(
                                 "Crossmix",
@@ -129,9 +148,11 @@ class CrossmixAnalysisRepository(
                             )
                             keep(mediaId, analysis)
                         }
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
                 } catch (error: Throwable) {
                     failures[mediaId] = error.message ?: error.javaClass.simpleName
-                    null
+                    cached
                 } finally {
                     inFlight.remove(key)
                 }
@@ -231,6 +252,8 @@ class CrossmixAnalysisRepository(
         wholeTrack: Boolean,
         progress: Progress,
         partial: MutableStateFlow<TrackAnalysis?>,
+        analysisId: String,
+        capture: NeuralPcmCapture?,
     ): TrackAnalysis {
         val analyzer = StreamingTrackAnalyzer()
         val limitUs = if (wholeTrack) MaxTrackMs * 1_000L else HeadMs * 1_000L
@@ -240,6 +263,8 @@ class CrossmixAnalysisRepository(
             dataSourceFactory(), uri, mediaId, limitUs,
             onDuration = { durationUs -> totalMs = minOf(durationUs, limitUs) / 1_000L },
         ) { pcm, channels, sampleRate, presentationUs ->
+            // Duplicate before the native resampler consumes the buffer; no second decode.
+            if (capture != null && NeuralMixModels.budget(context).allowed) capture.consume(pcm, channels, sampleRate)
             resampler.push(pcm, channels, sampleRate, analyzer)
             progress.decodedUs = presentationUs
             // the wave so far, only while the editor is watching it fill in
@@ -256,8 +281,12 @@ class CrossmixAnalysisRepository(
         if (wholeTrack && !complete) {
             error("stream ended at ${lastPresentationUs / 1_000_000} s of ${durationUs / 1_000_000} s")
         }
-        return analyzer.finish(complete = wholeTrack && complete)
+        val native = analyzer.finish(complete = wholeTrack && complete)
             ?: error("only ${lastPresentationUs / 1_000_000} s of audio came through")
+        if (capture != null && NeuralMixModels.budget(context).allowed) {
+            neural.submit(analysisId, capture.windows(wholeTrack && complete), wholeTrack && complete)
+        }
+        return native
     }
 
     private fun read(mediaId: String): TrackAnalysis? = runCatching {
