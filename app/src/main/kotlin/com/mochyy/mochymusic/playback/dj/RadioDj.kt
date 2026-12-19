@@ -314,7 +314,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             FmSpeechWindow.fits(player.currentPosition, player.duration, transitionBoundaryMs(player),
                 player.playbackParameters.speed, durationMs, attackMs, DjVoice.release(app).toLong())
         val mayPauseForPending = introEnabled && mode in setOf("adaptive", "pause") && pauseAllowed(player) &&
-            readyKinds.any { it == FmIntervention.SONG || it == FmIntervention.GREETING || it == FmIntervention.HOUR }
+            readyKinds.any { it == FmIntervention.SONG || it == FmIntervention.GREETING }
         if (readyKinds.isNotEmpty() && !allowTransitionPreparation && !mayPauseForPending && !speechFitsWindow(6000L, DjVoice.attack(app).toLong())) {
             updateStatus("FM · esperando ventana antes de la transición")
             return
@@ -367,7 +367,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             (if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS) in plan
         }
         // Start-of-session welcome and clock may pause safely; other periodic content ducks the music.
-        val pausePriority = songDue || greetingDue || hourDue
+        val pausePriority = songDue || greetingDue
         val localHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val profile = delivery.select(plan, metadata?.let { contextLoader.snapshot(it).genre?.value }, localHour)
         val bank = personalities.bank(profile)
@@ -519,6 +519,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
                 fun validatePendingSpeech() {
+                    // Stand-alone clock speech must fit including the release ramp, even in pause mode.
+                    if (hourDue && !songDue && !greetingDue && !started &&
+                        !speechFitsWindow(speechBudget, DjVoice.attack(app).toLong())) {
+                        throw CancellationException("Hora aplazada por transición")
+                    }
                     if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
                     if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
                     if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true))) throw CancellationException("Stale or disabled context")
