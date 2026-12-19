@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
@@ -376,13 +377,15 @@ internal object DjVoice {
                 player.setMediaItems(files.map { androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(it)) })
                 player.prepare()
                 // Never attenuate music while synthesis or decoder preparation is pending.
-                withTimeout(6000L) {
+                val ready = withTimeoutOrNull(6000L) {
                     while (player.playbackState != androidx.media3.common.Player.STATE_READY) {
                         player.playerError?.let { throw it }
                         check(player.playbackState != androidx.media3.common.Player.STATE_ENDED) { "Audio de voz vacío" }
                         kotlinx.coroutines.delay(50L)
                     }
-                }
+                    true
+                } ?: false
+                if (!ready) throw SpeechOutputFailure("decodificador de voz sin respuesta")
                 if (timeOpening && files.size == 1) {
                     val rate = LyraEditorial.playbackRate(player.duration, speed(context))
                     player.playbackParameters = androidx.media3.common.PlaybackParameters(rate, 1f)
