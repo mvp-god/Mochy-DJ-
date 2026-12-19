@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -449,8 +450,18 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
-    composable(Screens.Settings.route) {
+    // The old tab route now opens the settings list. Keep the older settings-list link valid.
+    composable(com.mochyy.mochymusic.ui.screens.settings.ListeningProfileRoute) {
         ProfileScreen(navController = navController)
+    }
+
+    composable(com.mochyy.mochymusic.ui.screens.settings.LegacySettingsListRoute) {
+        LaunchedEffect(Unit) {
+            navController.navigate(com.mochyy.mochymusic.ui.screens.settings.SettingsListRoute) {
+                popUpTo(com.mochyy.mochymusic.ui.screens.settings.LegacySettingsListRoute) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
     }
 
     composable("stats") {

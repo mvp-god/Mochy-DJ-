@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 <string name="mochi_mornye_inventory_title">Mornye extension catalog</string>
-<string name="mochi_mornye_inventory_note">%1$d reference entries. Not installed or executable. Existing Mochy modules remain separate. Tap title to expand.</string>
+<string name="mochi_mornye_inventory_note">%1$d reference entries. Not installed or executable. Existing compatible modules remain separate. Tap title to expand.</string>
 <string name="mochi_mornye_metadata">Catalog integration</string>
 <string name="mochi_mornye_download">Download extension</string>
 <string name="mochi_external_catalog_title">Matches in other catalogs</string>

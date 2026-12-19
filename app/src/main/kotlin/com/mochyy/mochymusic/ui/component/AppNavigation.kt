@@ -65,10 +65,19 @@ fun NavController.navigateToTab(route: String) {
     }
 }
 
+// Settings explicitly opens its root rather than restoring a nested page from a previous visit.
+fun NavController.openSettingsRoot() {
+    if (currentDestination?.route == Screens.Settings.route) return
+    navigateToTab(Screens.Settings.route)
+    if (currentDestination?.route != Screens.Settings.route) {
+        popBackStack(Screens.Settings.route, inclusive = false)
+    }
+}
+
 // a tap on a tab, another tab switches to it on the page you left it on, the tab you're in goes back to its own page from deeper pages, and already there the page scrolls to its top
 fun NavController.onTabTapped(screen: Screens, isSelectedTab: Boolean, scrollToTop: () -> Unit) {
     if (!isSelectedTab) {
-        navigateToTab(screen.route)
+        if (screen == Screens.Settings) openSettingsRoot() else navigateToTab(screen.route)
         return
     }
     if (currentDestination?.route == screen.route) {
@@ -96,6 +105,8 @@ private val RouteOwners: List<Pair<String, String>> = listOf(
     "cipher_settings" to "settings",
     "playback_diagnostics" to "settings",
     "mochy_settings" to "settings",
+    "listening_profile" to "settings",
+    "stats" to "settings",
     "general_settings" to "settings",
     "playback_settings" to "settings",
     "now_playing_settings" to "settings",

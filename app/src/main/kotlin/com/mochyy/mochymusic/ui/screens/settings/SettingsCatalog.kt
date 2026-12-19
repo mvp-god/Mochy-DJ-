@@ -230,6 +230,7 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Dolby Atmos", "Audio Lab", "audio_fx", "atmos spatial surround 3d immersive"),
     SettingsEntry("Playback speed", "Audio Lab", "audio_fx", "tempo pitch slowed nightcore preserve pitch"),
     SettingsEntry("Exponential volume", "Audio Lab", "audio_fx", "volume curve logarithmic limit"),
+    SettingsEntry("Listening statistics", "Settings", ListeningProfileRoute, "history recap profile listening statistics estadísticas historial perfil resumen", R.string.hiqore_listening_stats, R.string.settings),
     SettingsEntry("Modules", "Module Manager", "modules", "module manager modules looks sources packs integrations audio fx minigames plugin extension store", R.string.module_manager_title),
     SettingsEntry("App Manager", "Module Manager", com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute, "app manager nodes graph slots search home up next stream download lyrics song info covers canvas sync import share looks template", R.string.app_manager),
     SettingsEntry("Apple Music", "Module Manager", "module/applemusic", "apple music itunes subscription stream aac playlists albums history"),

@@ -47,6 +47,37 @@ class LyraExperienceVisualTest {
             assertEquals(0f,LyraWavePolicy.amplitude(state,0f),.001f)
         }
     }
+    @Test fun activityMotionDoesNotDependOnRms() {
+        for (state in listOf(LyraVisualState.Listening, LyraVisualState.Thinking, LyraVisualState.Speaking)) {
+            assertTrue(LyraMotionPolicy.mayAnimate(state, true, true, false, 1f))
+        }
+        assertEquals(0f, LyraWavePolicy.amplitude("Listening", null), .001f)
+        assertEquals(0f, LyraWavePolicy.amplitude("Speaking", null), .001f)
+    }
+    @Test fun disabledHiddenEconomyAndInactiveStatesAreStatic() {
+        val state = LyraVisualState.Listening
+        assertFalse(LyraMotionPolicy.mayAnimate(state, false, true, false, 1f))
+        assertFalse(LyraMotionPolicy.mayAnimate(state, true, false, false, 1f))
+        assertFalse(LyraMotionPolicy.mayAnimate(state, true, true, true, 1f))
+        assertFalse(LyraMotionPolicy.mayAnimate(state, true, true, false, 0f))
+        assertFalse(LyraMotionPolicy.mayAnimate(state, true, true, false, Float.NaN))
+        assertFalse(LyraMotionPolicy.mayAnimate(LyraVisualState.Idle, true, true, false, 1f))
+        assertFalse(LyraMotionPolicy.mayAnimate(LyraVisualState.Silent, true, true, false, 1f))
+    }
+    @Test fun boundedClockSlowsUnderPowerPressureAndResumes() {
+        assertEquals(17L, LyraMotionPolicy.frameIntervalMs(true, true, false))
+        assertEquals(33L, LyraMotionPolicy.frameIntervalMs(false, true, false))
+        assertEquals(83L, LyraMotionPolicy.frameIntervalMs(true, false, false))
+        assertEquals(1000L, LyraMotionPolicy.frameIntervalMs(true, false, true))
+        assertEquals(3200L, LyraMotionPolicy.periodMs(LyraVisualState.Thinking, false, 2f))
+        assertEquals(1800L, LyraMotionPolicy.periodMs(LyraVisualState.Thinking, true, 1f))
+    }
+    @Test fun oldOrInvalidMicrophoneSamplesExpire() {
+        assertTrue(LyraMotionPolicy.freshMeter(1320L, 1000L))
+        assertFalse(LyraMotionPolicy.freshMeter(1321L, 1000L))
+        assertFalse(LyraMotionPolicy.freshMeter(1000L, 1001L))
+        assertFalse(LyraMotionPolicy.freshMeter(1000L, 0L))
+    }
     @Test fun silentAndIdleDoNotReactToStaleSignal() {
         assertEquals(LyraWavePolicy.amplitude("Silent",null),LyraWavePolicy.amplitude("Silent",1f),.001f)
         assertEquals(LyraWavePolicy.amplitude("Idle",null),LyraWavePolicy.amplitude("Idle",1f),.001f)

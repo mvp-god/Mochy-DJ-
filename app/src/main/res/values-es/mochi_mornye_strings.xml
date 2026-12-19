@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 <string name="mochi_mornye_inventory_title">Catálogo de extensiones Mornye</string>
-<string name="mochi_mornye_inventory_note">%1$d referencias. No instaladas ni ejecutables. Los módulos de Mochy siguen separados. Toca el título para desplegar.</string>
+<string name="mochi_mornye_inventory_note">%1$d referencias. No instaladas ni ejecutables. Los módulos compatibles existentes siguen separados. Toca el título para desplegar.</string>
 <string name="mochi_mornye_metadata">Integración de catálogo</string>
 <string name="mochi_mornye_download">Extensión de descarga</string>
 <string name="mochi_external_catalog_title">Coincidencias en otros catálogos</string>

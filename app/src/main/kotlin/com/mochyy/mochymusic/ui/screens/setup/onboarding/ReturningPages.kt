@@ -99,7 +99,7 @@ internal fun WelcomeBackPage(
     val clouds = if (driveAvailable) OnboardingClouds + CloudKind.GoogleDrive else OnboardingClouds
     OnboardingPage(
         badge = {
-            Icon(painterResource(R.drawable.ic_mochy_mark), contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+            Icon(painterResource(R.drawable.hiqore_mark), contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
         },
         title = stringResource(R.string.onb_welcome_back_title),
         subtitle = stringResource(R.string.onb_welcome_back_subtitle),

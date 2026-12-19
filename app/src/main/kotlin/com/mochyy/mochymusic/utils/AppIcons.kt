@@ -100,34 +100,34 @@ class AppIcon private constructor(
 
 object AppIcons {
 
-    fun current(context: Context): AppIcon =
-        prefs(context).getString(Key, null)?.let { name -> AppIcon.entries.firstOrNull { it.name == name } } ?: AppIcon.Default
+    fun current(context: Context): AppIcon = AppIcon.Default
 
     /** the icon a launch came from, read off the alias that started it; null for anything but a tap on an icon */
     fun launchedFrom(intent: Intent?): AppIcon? {
         val started = intent?.component?.className ?: return null
-        return AppIcon.entries.firstOrNull { started.endsWith(".${it.alias}") }
+        return AppIcon.Default.takeIf { AppIcon.entries.any { icon -> started.endsWith(".${icon.alias}") } }
     }
 
     /** whether this launch's splash showed [icon] itself: only an anime one, and only on android 13+, which can pick a splash per launch */
-    fun splashShows(icon: AppIcon?): Boolean = icon?.family == AppIconFamily.Anime && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    fun splashShows(icon: AppIcon?): Boolean = false
 
     // the next launch's splash: the launcher icon for an anime one to bounce out of, the bare mark for the rest
     fun syncSplash(activity: Activity, icon: AppIcon = current(activity)) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val theme = if (icon.family == AppIconFamily.Anime) R.style.Theme_App_Starting_Icon else R.style.Theme_App_Starting
+        val theme = R.style.Theme_App_Starting
         runCatching { activity.splashScreen.setSplashScreenTheme(theme) }
     }
 
     /** switches the launcher to [icon]; the launcher redraws it on its own time, a few seconds on some phones */
     fun apply(context: Context, icon: AppIcon) {
+        val brand = AppIcon.Default
         val pm = context.packageManager
         // the new one first, so for a moment there are two icons rather than none
-        pm.setComponentEnabledSetting(componentOf(context, icon), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-        AppIcon.entries.filter { it != icon }.forEach {
+        pm.setComponentEnabledSetting(componentOf(context, brand), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        AppIcon.entries.filter { it != brand }.forEach {
             pm.setComponentEnabledSetting(componentOf(context, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         }
-        prefs(context).edit { putString(Key, icon.name) }
+        prefs(context).edit { putString(Key, brand.name); putBoolean(BrandMigration, true) }
     }
 
     // the aliases are named after the code's package, which a debug build's app id doesn't share
@@ -135,5 +135,11 @@ object AppIcons {
 
     private fun prefs(context: Context) = context.getSharedPreferences("app_icon", Context.MODE_PRIVATE)
 
+    /** Enable the default launcher before disabling old aliases. Keep alias IDs for installed upgrades. */
+    fun migrateToHiQore(context: Context) {
+        if (!prefs(context).getBoolean(BrandMigration, false)) apply(context, AppIcon.Default)
+    }
+
     private const val Key = "icon"
+    private const val BrandMigration = "hiqore_brand_migration_v1"
 }

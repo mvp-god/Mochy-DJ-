@@ -2,9 +2,10 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
-import com.mochyy.mochymusic.modules.browser.ModuleFeed
-import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleBrowserRoute
-import com.mochyy.mochymusic.ui.component.navigateToTab
+import com.mochyy.mochymusic.ui.screens.settings.devspace.DevPlaygroundRoute
+import com.mochyy.mochymusic.ui.screens.update.rememberUpdateState
+import com.mochyy.mochymusic.ui.screens.update.showAboutSheet
+import com.mochyy.mochymusic.ui.screens.update.showUpdateSheet
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -85,6 +86,11 @@ internal val IconBgColor = Color(0xFF333338)
 fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null) {
     val focusManager = LocalFocusManager.current
     val sheets = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
+    val updateState by rememberUpdateState()
+    val openDevSpace: (Int) -> Unit = { personIndex ->
+        sheets.dismissAll()
+        navController.navigate("developer_space?person=$personIndex")
+    }
     val devices = com.mochyy.mochymusic.ui.screens.devices.rememberDevicesLink()
     // on a wide screen the list stays put and its pages open beside it; device integration is a sheet over either
     val open: (String) -> Unit = { route ->
@@ -132,8 +138,6 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
     val context = LocalContext.current
     val steeredDevice by devices.remote.target.collectAsState()
     val steeredSections = steeredDevice?.let { com.mochyy.mochymusic.ui.screens.devices.rememberSteeredSections(it) } ?: emptyList()
-    // picked again each time the list opens, so a tip that was just followed stops showing
-    val recommendations = remember(context) { pickRecommendations(context) }
     val results = remember(query.text, context, steeredDevice) {
         if (steeredDevice != null) emptyList() else searchSettings(context, query.text)
     }
@@ -330,6 +334,14 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         return@Column
                     }
                     QoreAppearancePanel(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        CategoryBubble(
+                            title = stringResource(R.string.hiqore_listening_stats),
+                            iconRes = R.drawable.stats,
+                            selected = selected == ListeningProfileRoute,
+                            onClick = { navController.navigate(ListeningProfileRoute) },
+                        )
+                    }
                     AnimatedContent(
                         targetState = isGridView,
                         transitionSpec = {
@@ -340,7 +352,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                     ) { gridMode ->
                         if (gridMode) {
                             SettingsGridContent(
-                                recommendations = recommendations,
+                                recommendations = emptyList(),
                                 selected = selected,
                                 enableExpandTransform = pane == null,
                                 open = open,
@@ -348,30 +360,6 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                             )
                         } else {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                RecommendedCard(recommendations = recommendations, open = open)
-
-                                // a build without the module feed (most forks) has no store to open
-                                if (ModuleFeed.FeedUrl.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    ModuleStoreCard(
-                                        onClick = { open(ModuleBrowserRoute) },
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(18.dp))
-
-                                // Divider
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .height(0.8.dp)
-                                        .background(Color.White.copy(alpha = 0.1f))
-                                )
-
-                                Spacer(modifier = Modifier.height(18.dp))
-
                                 // Separate Bubble Pills for Categories (No outlines, individually bubble-wrapped)
                                 Column(
                                     modifier = Modifier
@@ -472,6 +460,33 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         }
                     }
 
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CategoryBubble(
+                            title = stringResource(R.string.hiqore_developer_settings),
+                            iconRes = R.drawable.settings,
+                            selected = selected == "experimental_settings",
+                            onClick = { open("experimental_settings") },
+                        )
+                        CategoryBubble(
+                            title = stringResource(R.string.hiqore_developer_playground),
+                            iconRes = R.drawable.settings,
+                            selected = selected == DevPlaygroundRoute,
+                            onClick = { open(DevPlaygroundRoute) },
+                        )
+                        CategoryBubble(
+                            title = stringResource(R.string.hiqore_check_updates),
+                            iconRes = R.drawable.update,
+                            onClick = { sheets.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
+                        )
+                        CategoryBubble(
+                            title = stringResource(R.string.hiqore_about_app),
+                            iconRes = R.drawable.info,
+                            onClick = { sheets.showAboutSheet(onOpenDevSpace = openDevSpace) },
+                        )
+                    }
                     SettingsViewSwitcher(
                         isGridView = isGridView,
                         onSelectGrid = setGridView,
@@ -527,8 +542,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                     },
                     imageUrl = profilePicUri.ifBlank { null },
                     onClick = {
-                        // back to the profile page these were opened from, not a second copy of it on top
-                        if (!navController.popBackStack("settings", inclusive = false)) navController.navigateToTab("settings")
+                        navController.navigate(ListeningProfileRoute) { launchSingleTop = true }
                     },
                 )
             },

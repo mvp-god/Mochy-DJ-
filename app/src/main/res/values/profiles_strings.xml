@@ -33,7 +33,7 @@
     <string name="profiles_create_button">Create profile</string>
 
     <string name="profiles_sheet_title">Profile</string>
-    <string name="profiles_mochy_page">Mochy page</string>
+    <string name="profiles_mochy_page">Settings</string>
     <string name="profiles_edit_home">Edit home</string>
     <string name="profiles_switch_to">switch to</string>
     <string name="edit_home_subtitle">Drag to reorder, swipe left to remove</string>
@@ -52,7 +52,7 @@
 
     <string name="profiles_delete_title">Delete %1$s?</string>
     <string name="profiles_delete_body">Their library, history, settings, logins and downloads are deleted from this phone. This can\'t be undone.</string>
-    <string name="profiles_delete_last_body">This is the last profile. Everything is deleted and Mochy starts fresh with setup. This can\'t be undone.</string>
+    <string name="profiles_delete_last_body">This is the last profile. Everything is deleted and HiQore Music starts fresh with setup. This can\'t be undone.</string>
     <string name="profiles_delete_passcode">Enter their passcode to delete</string>
     <string name="profiles_delete_confirm">Delete</string>
 

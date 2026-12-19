@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
@@ -20,11 +19,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.animation.core.LinearEasing
 import com.mochyy.mochymusic.ui.utils.AppMotion
+import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import kotlin.math.sin
+import kotlin.math.cos
 import kotlin.math.PI
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,17 +73,54 @@ internal object LyraPalette {
 }
 internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Silent }
 
+/** Decorative activity is independent of measured audio; never use a phase as RMS. */
+internal object LyraMotionPolicy {
+    fun active(state: LyraVisualState): Boolean =
+        state == LyraVisualState.Listening || state == LyraVisualState.Thinking || state == LyraVisualState.Speaking
+
+    fun mayAnimate(state: LyraVisualState, foreground: Boolean, visible: Boolean, economy: Boolean, scale: Float): Boolean =
+        active(state) && foreground && visible && !economy && scale.isFinite() && scale > 0f
+
+    fun periodMs(state: LyraVisualState, preparing: Boolean, scale: Float): Long {
+        val duration = when (state) {
+            LyraVisualState.Listening -> 2400L
+            LyraVisualState.Speaking -> 2800L
+            LyraVisualState.Thinking -> if (preparing) 1800L else 1600L
+            else -> 2400L
+        }
+        return (duration * (if (scale.isFinite()) scale.coerceIn(.25f, 4f) else 1f)).toLong()
+    }
+
+    // Battery saver / moderate thermal status reduces decoration, rather than making a live state
+    // indistinguishable from idle. Severe status pauses the decorative clock until recovery.
+    fun frameIntervalMs(immersive: Boolean, fullBudget: Boolean, severe: Boolean): Long = when {
+        severe -> 1000L
+        !fullBudget -> 83L
+        immersive -> 17L
+        else -> 33L
+    }
+
+    fun freshMeter(now: Long, sampledAt: Long): Boolean = sampledAt > 0L && now >= sampledAt && now - sampledAt <= 320L
+}
+
 @Composable
-internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier, microphoneLevel: Float? = null) {
+internal fun LyraEmblem(
+    state: LyraVisualState,
+    modifier: Modifier = Modifier,
+    microphoneLevel: Float? = null,
+    preparing: Boolean = false,
+    visible: Boolean = true,
+) {
     val context = LocalContext.current
     val motion = AppMotion.durationScale.scaleFactor
+    val appearance = LocalQoreAppearance.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
-    val canAnimate = foreground && motion > 0f
-    // Do not subscribe to the PCM meter while hidden, muted, or on a reduced-motion display.
-    val speechLevel = if (state == LyraVisualState.Speaking && canAnimate) LyraSpeechMeter.level.collectAsState().value else null
-    val phase = remember { Animatable(0f) }
+    val canAnimate = LyraMotionPolicy.mayAnimate(state, foreground, visible, appearance.economy, motion)
     val voiceState = state == LyraVisualState.Listening || state == LyraVisualState.Speaking
+    // Fish/PCM can provide a true envelope. TTS and some routes cannot; those still have a
+    // visible activity orbit, never a made-up audio waveform. Collect only when displayed.
+    val speechLevel = if (state == LyraVisualState.Speaking && canAnimate) LyraSpeechMeter.level.collectAsState().value else null
     val reactive = if (!canAnimate) null else when (state) {
         LyraVisualState.Listening -> microphoneLevel
         LyraVisualState.Speaking -> speechLevel
@@ -92,42 +128,92 @@ internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier, m
     }
     val amplitude = androidx.compose.animation.core.animateFloatAsState(
         targetValue = LyraWavePolicy.amplitude(state.name, reactive),
-        animationSpec = if (canAnimate) tween(110) else snap(), label = "Lyra envelope"
+        animationSpec = if (canAnimate) tween(85) else snap(), label = "Lyra envelope"
     )
-    LaunchedEffect(state, motion, foreground) {
-        phase.snapTo(0f)
-        // An indeterminate processing mark is not a sound meter. Idle and muted never loop.
-        if (canAnimate && state == LyraVisualState.Thinking) {
-            while (PlaybackWorkBudget.current(context).extraPrefetch) {
-                phase.animateTo(1f, tween(2300, easing = LinearEasing))
-                phase.snapTo(0f)
+    var phase by remember { mutableFloatStateOf(0f) }
+    var rich by remember { mutableStateOf(false) }
+    LaunchedEffect(state, preparing, canAnimate, motion, appearance.immersive) {
+        phase = 0f
+        rich = false
+        if (!canAnimate) return@LaunchedEffect
+        val start = SystemClock.elapsedRealtime()
+        val period = LyraMotionPolicy.periodMs(state, preparing, motion)
+        var refreshAt = start
+        var fullBudget = false
+        var severe = false
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= refreshAt) {
+                val budget = PlaybackWorkBudget.current(context)
+                // The shared cache marks severe thermal pressure by disabling even bounded studio
+                // searches. Recheck once per second so visible Lyra recovers automatically.
+                fullBudget = budget.extraPrefetch
+                severe = budget.studioSearches == 0
+                rich = fullBudget && !severe
+                refreshAt = now + 1000L
             }
+            phase = if (severe) 0f else ((now - start).coerceAtLeast(0L) % period).toFloat() / period
+            delay(LyraMotionPolicy.frameIntervalMs(appearance.immersive, fullBudget, severe))
         }
     }
     val colors = LyraPalette.colors(state)
     val tint = remember(colors) { Brush.horizontalGradient(listOf(colors.first, colors.second)) }
     Canvas(modifier) {
+        val min = size.minDimension
+        if (min <= 0f) return@Canvas
+        val mid = Offset(size.width * .5f, size.height * .5f)
+        val activity = LyraMotionPolicy.active(state)
+        // The ring is a status indicator, not an audio level. Listening/announcing remain visibly
+        // alive even on recognizers without RMS callbacks or Android TTS without PCM data.
+        if (activity) {
+            val turn = if (canAnimate) phase * 360f else 0f
+            val diameter = min * if (state == LyraVisualState.Thinking) .72f else .84f
+            val origin = Offset(mid.x - diameter / 2f, mid.y - diameter / 2f)
+            val bounds = Size(diameter, diameter)
+            val ring = Stroke(width = (min * .032f).coerceAtLeast(1f), cap = StrokeCap.Round)
+            drawCircle(colors.first.copy(alpha = .16f), radius = diameter / 2f, center = mid, style = ring)
+            val sweep = when {
+                state == LyraVisualState.Thinking -> if (preparing) 112f else 78f
+                state == LyraVisualState.Listening -> 74f
+                else -> 104f
+            }
+            val angle = if (state == LyraVisualState.Speaking) -90f - turn else -90f + turn
+            drawArc(colors.first, angle, sweep, false, topLeft = origin, size = bounds, style = ring)
+            drawArc(colors.second.copy(alpha = .86f), angle + 180f, if (preparing) 66f else 32f, false,
+                topLeft = origin, size = bounds, style = ring)
+            if (canAnimate && rich) {
+                val radians = (angle + sweep) * PI / 180.0
+                val dot = Offset(mid.x + diameter / 2f * cos(radians).toFloat(),
+                    mid.y + diameter / 2f * sin(radians).toFloat())
+                drawCircle(colors.second.copy(alpha = .20f), radius = min * .062f, center = dot)
+                drawCircle(colors.second, radius = min * .024f, center = dot)
+            }
+        }
         if (state == LyraVisualState.Thinking) {
-            val diameter = size.minDimension * .52f
-            val origin = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
-            val ring = Stroke(width = (size.minDimension * .036f).coerceAtLeast(1f), cap = StrokeCap.Round)
-            drawCircle(colors.first.copy(alpha = .18f), radius = diameter / 2f, style = ring)
-            drawArc(colors.second, -90f + phase.value * 360f, 92f, false, topLeft = origin,
-                size = Size(diameter, diameter), style = ring)
+            // Three illuminated nodes communicate indeterminate work, not fake percent/progress.
+            for (i in 0..2) {
+                val pulse = if (canAnimate) (.62f + .38f * cos((phase - i / 3f) * 2.0 * PI).toFloat()) else .72f
+                val center = Offset(mid.x + (i - 1) * min * .14f, mid.y)
+                drawCircle(if (preparing) colors.second.copy(alpha = pulse) else colors.first.copy(alpha = pulse),
+                    radius = min * .035f, center = center)
+            }
             return@Canvas
         }
-        val center = size.height * .5f
-        val left = size.width * .10f
-        val span = size.width * .80f
-        // The presence of a signal, not the decorative animation, determines the voice envelope.
-        // An absent, invalid or silent meter is rendered flat even when speech/listening is active.
+        val left = size.width * if (voiceState) .17f else .10f
+        val span = size.width * if (voiceState) .66f else .80f
+        // The wave itself remains flat when the true signal is absent, invalid, stale or disabled.
+        // The status orbit, not surrogate audio samples, provides the movement in that case.
         val signalPresent = reactive?.let { it.isFinite() && it > 0f } == true
         val height = size.height * when {
             voiceState && !signalPresent -> 0f
             !canAnimate -> LyraWavePolicy.amplitude(state.name, null)
             else -> amplitude.value
         }
-        val layers = if (height > 0f && state != LyraVisualState.Silent) 3 else 1
+        val layers = when {
+            height <= 0f || state == LyraVisualState.Silent -> 1
+            rich && voiceState -> 3
+            else -> 2
+        }
         for (layer in 0 until layers) {
             val path = Path()
             for (i in 0..48) {
@@ -137,11 +223,11 @@ internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier, m
                 val wave = sin(2.0 * PI * (u * 1.35) + phaseOffset) * .86 +
                     sin(2.0 * PI * (u * 2.2) + phaseOffset) * .14
                 val x = left + span * u
-                val y = center + height * envelope * wave.toFloat() * (1f - layer * .12f)
+                val y = mid.y + height * envelope * wave.toFloat() * (1f - layer * .12f)
                 if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
             }
             drawPath(path, tint, alpha = if (layer == 0) 1f else if (layer == 1) .30f else .14f,
-                style = Stroke(width = (size.minDimension * if (layer == 0) .043f else .024f).coerceAtLeast(1f), cap = StrokeCap.Round))
+                style = Stroke(width = (min * if (layer == 0) .043f else .024f).coerceAtLeast(1f), cap = StrokeCap.Round))
         }
     }
 }
@@ -175,7 +261,8 @@ private class LyraToggleFeedback(private val context: Context) {
 
 @Composable
 internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -> Unit, toggle: () -> Unit, modifier: Modifier = Modifier,
-    microphoneLevel: Float? = null, onDrag: ((Offset) -> Unit)? = null, onDragEnd: (() -> Unit)? = null, opacity: Float = 1f) {
+    microphoneLevel: Float? = null, onDrag: ((Offset) -> Unit)? = null, onDragEnd: (() -> Unit)? = null, opacity: Float = 1f,
+    preparing: Boolean = false, visualVisible: Boolean = true) {
     val click by rememberUpdatedState(open)
     val drag by rememberUpdatedState(onDrag)
     val dragEnd by rememberUpdatedState(onDragEnd)
@@ -269,7 +356,7 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
             onClick { click(); true }
             customActions = listOf(CustomAccessibilityAction(toggleLabel) { longClick(); true })
         }, contentAlignment = Alignment.Center) {
-        LyraEmblem(state, Modifier.fillMaxSize().padding(4.dp), microphoneLevel)
+        LyraEmblem(state, Modifier.fillMaxSize().padding(4.dp), microphoneLevel, preparing = preparing, visible = visualVisible)
         Canvas(Modifier.fillMaxSize()) {
             val inset = 2.dp.toPx()
             if (held || confirming) {

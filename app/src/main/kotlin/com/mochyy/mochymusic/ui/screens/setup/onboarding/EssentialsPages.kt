@@ -55,7 +55,7 @@ import java.io.File
 internal fun ModulePackPage(onContinue: () -> Unit, onSkip: () -> Unit) {
     OnboardingPage(
         // nudged left to trim the drawing's transparent margin so her hair sits flush above the title, like the concept
-        badge = { PoppingMascot(R.drawable.mochy_box, width = 128.dp, modifier = Modifier.offset(x = (-14).dp)) },
+        badge = { PoppingMascot(R.drawable.hiqore_mark, width = 128.dp, modifier = Modifier.offset(x = (-14).dp)) },
         title = stringResource(R.string.onb_pack_title),
         contentTop = Onb.TopClearance + 6.dp,
         footer = {

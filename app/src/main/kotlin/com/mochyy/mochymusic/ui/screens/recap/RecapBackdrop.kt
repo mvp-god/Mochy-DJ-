@@ -7,11 +7,14 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -20,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.asAgslPaintShader
@@ -509,14 +514,19 @@ internal fun RecapBackdropLayer(source: BackdropSource, giantSeconds: () -> Doub
 /** the little mochy mark in the bottom-left corner of every page, and of what gets shared */
 @Composable
 internal fun RecapWatermark(modifier: Modifier, bottom: Dp) {
-    Icon(
-        painter = painterResource(R.drawable.ic_mochy_mark),
-        contentDescription = null,
-        tint = Color.White.copy(alpha = 0.42f),
-        modifier = modifier
-            .padding(start = 24.dp, bottom = bottom)
-            .size(width = 19.dp, height = 21.dp),
-    )
+    Row(
+        modifier = modifier.padding(start = 24.dp, bottom = bottom),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.hiqore_mark),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(20.dp),
+        )
+        Text("HiQore Music", color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, maxLines = 1)
+    }
 }
 
 internal enum class StoryPhase { Intro, Running, Exiting }

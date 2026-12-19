@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_listening_stats">Estadísticas de escucha</string>
+    <string name="hiqore_developer_settings">Configuración de desarrolladores</string>
+    <string name="hiqore_developer_playground">Herramientas de desarrollo</string>
+    <string name="hiqore_check_updates">Buscar actualizaciones</string>
+    <string name="hiqore_about_app">Acerca de HiQore Music</string>
+    <string name="hiqore_back_to_settings">Volver a configuración</string>
+</resources>

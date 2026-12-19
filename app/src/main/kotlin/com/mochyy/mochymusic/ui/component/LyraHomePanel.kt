@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.models.QueueData
 import com.mochyy.mochymusic.playback.voice.LyraRefinementPolicy
 import com.mochyy.mochymusic.playback.dj.DjVoice
+import com.mochyy.mochymusic.playback.dj.LyraSessionStage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -114,10 +115,18 @@ internal fun LyraHomePanel(
         microphonePause = null
         if (resume != null) player.service.handOffLyraListening(resume, action) else action()
     }
-    val preparing by player.service.lyraPreparing.collectAsState()
+    val preRollPreparing by player.service.lyraPreparing.collectAsState()
     val prefs = remember(context) { DjVoice.prefs(context) }
     var fmEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean("enabled", false)) }
-    val speaking by player.service.lyraSpeaking.collectAsState()
+    val djSpeaking by player.service.lyraSpeaking.collectAsState()
+    // The session flow is stable even before the optional DJ instance is initialized.
+    val session by player.service.lyraSession.collectAsState()
+    val sessionStage = session?.stage
+    val searching = busy || sessionStage == LyraSessionStage.SELECTING
+    val preparing = sessionStage == LyraSessionStage.CONTEXT || sessionStage == LyraSessionStage.VOICE ||
+        (sessionStage == null && preRollPreparing)
+    val sessionReady = sessionStage == LyraSessionStage.READY
+    val speaking = djSpeaking || sessionStage == LyraSessionStage.SPEAKING
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "enabled") fmEnabled = prefs.getBoolean("enabled", false)
@@ -361,17 +370,26 @@ internal fun LyraHomePanel(
         onDispose { lifecycle.removeObserver(observer); stopVoice() }
     }
     LaunchedEffect(open) { if (!open) stopVoice() }
+    // Meter callbacks may stop without immediately delivering recognition results. Expire the
+    // last measurement rather than make an old nonzero RMS look like continuing speech.
+    LaunchedEffect(listening) {
+        while (listening) {
+            kotlinx.coroutines.delay(100L)
+            if (micLevel != null && !LyraMotionPolicy.freshMeter(SystemClock.elapsedRealtime(), meterAt)) micLevel = null
+        }
+    }
     val state = when {
         listening -> LyraVisualState.Listening
-        busy || preparing -> LyraVisualState.Thinking
         speaking && fmEnabled -> LyraVisualState.Speaking
+        preparing || searching -> LyraVisualState.Thinking
         !fmEnabled -> LyraVisualState.Silent
         else -> LyraVisualState.Idle
     }
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }
     if (compact) {
         LyraHoldButton(state, fmEnabled, { query = ""; message = ""; guideOpen = false; open = true }, { toggleFm() }, modifier,
-            microphoneLevel = micLevel, onDrag = onCompactDrag, onDragEnd = onCompactDragEnd, opacity = compactOpacity)
+            microphoneLevel = micLevel, onDrag = onCompactDrag, onDragEnd = onCompactDragEnd, opacity = compactOpacity,
+            preparing = preparing, visualVisible = !open)
     } else {
         val shape = RoundedCornerShape(22.dp)
         val pages = rememberPagerState(pageCount = { 2 })
@@ -379,9 +397,10 @@ internal fun LyraHomePanel(
         var sample by remember { mutableIntStateOf(0) }
         val status = when {
             listening -> localized("Escuchando…", "Listening…")
-            busy -> localized("Buscando…", "Searching…")
-            preparing -> localized("Preparando tu sesión…", "Preparing your session…")
             speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+            preparing -> localized("Preparando tu sesión…", "Preparing your session…")
+            searching -> localized("Buscando…", "Searching…")
+            sessionReady -> localized("Tu sesión está lista", "Your session is ready")
             message.isNotBlank() -> message
             !fmEnabled -> localized("Locutor silenciado", "DJ muted")
             else -> localized("Tu asistente musical", "Your music assistant")
@@ -404,7 +423,8 @@ internal fun LyraHomePanel(
                                 Text(if (guide) "«${examples[sample]}»" else status, color = LyraPalette.pale,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                             }
-                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel)
+                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel,
+                                preparing = preparing, visible = !open && pages.currentPage == page && !guide)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
@@ -448,7 +468,7 @@ internal fun LyraHomePanel(
         shape = RoundedCornerShape(26.dp),
         title = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                LyraEmblem(if (guideOpen) LyraVisualState.Idle else state, Modifier.size(84.dp), micLevel)
+                LyraEmblem(if (guideOpen) LyraVisualState.Idle else state, Modifier.size(84.dp), micLevel, preparing = preparing)
                 Text(if (guideOpen) localized("Comandos de Lyra", "Lyra commands") else "Lyra", style = MaterialTheme.typography.headlineSmall)
             }
         },
@@ -478,9 +498,12 @@ internal fun LyraHomePanel(
                     onClick = { requestVoice() }) {
                     Text(if (listening) localized("Terminar", "Finish") else localized("Hablar", "Speak"))
                 }
-                if (listening || busy || message.isNotBlank()) Text(when {
+                if (listening || searching || preparing || sessionReady || (speaking && fmEnabled) || message.isNotBlank()) Text(when {
                     listening -> localized("Escuchando…", "Listening…")
-                    busy -> localized("Buscando tu música…", "Finding your music…")
+                    speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+                    preparing -> localized("Preparando tu sesión…", "Preparing your session…")
+                    searching -> localized("Buscando tu música…", "Finding your music…")
+                    sessionReady -> localized("Tu sesión está lista", "Your session is ready")
                     else -> message
                 }, style = MaterialTheme.typography.bodySmall)
                 TextButton(enabled = !busy && !listening, onClick = { guideOpen = true }) {

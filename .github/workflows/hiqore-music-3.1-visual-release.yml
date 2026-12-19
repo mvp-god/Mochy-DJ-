@@ -1,4 +1,4 @@
-name: HiQore Music 3.1 ARM64 Candidate
+name: HiQore Music 3.1.1 ARM64 Candidate
 on:
   push:
     branches: [hiqore-music-3.1-visual]
@@ -67,6 +67,16 @@ jobs:
           assert upstream in Path("NOTICE").read_text()
           assert upstream in Path("fastlane/metadata/android/en-US/full_description.txt").read_text()
           assert Path("fastlane/metadata/android/en-US/title.txt").read_text().strip() == "HiQore Music"
+          assert 'AppIconFamily.entries' not in (root / "kotlin/com/mochyy/mochymusic/ui/screens/gesture/CustomisationIcons.kt").read_text()
+          assert 'migrateToHiQore' in (root / "kotlin/com/mochyy/mochymusic/utils/AppIcons.kt").read_text()
+          for locale in ("values", "values-es"):
+              labels = {}
+              for path in (root / "res" / locale).glob("*.xml"):
+                  labels.update({e.attrib["name"]: e.text for e in ET.parse(path).getroot().findall("string")})
+              assert labels["rw_brand_name"] == "HiQore", (locale, labels["rw_brand_name"])
+              assert labels["hiqore_listening_stats"] in ("Listening statistics", "Estadísticas de escucha")
+          recap = (root / "kotlin/com/mochyy/mochymusic/ui/screens/recap/RecapBackdrop.kt").read_text()
+          assert "R.drawable.hiqore_mark" in recap and "HiQore Music" in recap
           print("Verified HiQore application identity, vector logo, About attribution, upstream README credit and store metadata")
           PY
       - name: Verify personality asset counts and placeholders
@@ -281,13 +291,13 @@ jobs:
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests","0")) for r in roots)
           failures = sum(int(r.attrib.get("failures","0")) + int(r.attrib.get("errors","0")) for r in roots)
-          assert total >= 963 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
+          assert total >= 968 and failures == 0 and sum(int(r.attrib.get("skipped","0")) for r in roots) == 0, (total, failures)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
                   name = c.attrib.get("classname","").split(".")[-1]
                   if not any(c.find(t) is not None for t in ("skipped","failure","error")): counts[name] = counts.get(name,0)+1
-          required = {"FmPhraseIntelligenceTest": 8, "SpeechMasteringTest": 6, "LocalAlbumPlaybackTest": 3, "LyraExperienceVisualTest": 8, "LyraVoiceLibraryTest": 9, "LyraCommandGuideTest": 3, "FmLyraReliabilityTest": 13, "NeuralAudioPolicyTest": 14, "AdaptiveCrossmixPolicyTest": 8, "FmTemporalAnnouncementsTest": 6, "LyraNativeRadioTest": 3, "SmartRadioDiversityTest": 5, "LyraQueueMixTest": 7, "LyraHoldPolicyTest": 3, "LyraSessionTest": 18, "LyraPreRollTest": 6, "LyraEditorialTest": 6, "LyraEvolutionCommandsTest": 8, "AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 9, "IntegrationRoutingPolicyTest": 4, "RecommendationRejectionPolicyTest": 5, "SmartRadioPolicyTest": 13, "GenreRadioPolicyTest": 6, "HiFiPreloadPolicyTest": 8, "StreamRecoveryPolicyTest": 8, "MornyeSearchPolicyTest": 8, "FmOutputRecoveryPolicyTest": 6, "ProviderSearchPolicyTest": 9, "PlaybackModeCycleTest": 5, "MochiOverlayPolicyTest": 7, "LyricsAccuracyPolicyTest": 6, "CinematicVideoPolicyTest": 6, "CinematicLyricsStyleTest": 3, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "FmBrainRecoveryTest": 8, "FmArtistKnowledgeTest": 9, "FmContextMemoryTest": 4, "FmMilestoneStageTest": 10, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 9, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
+          required = {"FmPhraseIntelligenceTest": 8, "SpeechMasteringTest": 6, "LocalAlbumPlaybackTest": 3, "LyraExperienceVisualTest": 13, "LyraVoiceLibraryTest": 9, "LyraCommandGuideTest": 3, "FmLyraReliabilityTest": 13, "NeuralAudioPolicyTest": 14, "AdaptiveCrossmixPolicyTest": 8, "FmTemporalAnnouncementsTest": 6, "LyraNativeRadioTest": 3, "SmartRadioDiversityTest": 5, "LyraQueueMixTest": 7, "LyraHoldPolicyTest": 3, "LyraSessionTest": 18, "LyraPreRollTest": 6, "LyraEditorialTest": 6, "LyraEvolutionCommandsTest": 8, "AdaptiveRadioTest": 3, "MochyDjTest": 4, "LocalQueueMoodTest": 2, "FmProTest": 6, "StudioEditionTest": 5, "StudioEditionPolicyTest": 10, "SearchQualityTest": 21, "CatalogHintPolicyTest": 7, "CatalogRadioReserveTest": 4, "PlaybackWorkBudgetTest": 5, "NativeMoodContextTest": 9, "IntegrationRoutingPolicyTest": 4, "RecommendationRejectionPolicyTest": 5, "SmartRadioPolicyTest": 13, "GenreRadioPolicyTest": 6, "HiFiPreloadPolicyTest": 8, "StreamRecoveryPolicyTest": 8, "MornyeSearchPolicyTest": 8, "FmOutputRecoveryPolicyTest": 6, "ProviderSearchPolicyTest": 9, "PlaybackModeCycleTest": 5, "MochiOverlayPolicyTest": 7, "LyricsAccuracyPolicyTest": 6, "CinematicVideoPolicyTest": 6, "CinematicLyricsStyleTest": 3, "FmPlaybackEntryTest": 5, "FmDeliveryDirectorTest": 9, "FmBrainRecoveryTest": 8, "FmArtistKnowledgeTest": 9, "FmContextMemoryTest": 4, "FmMilestoneStageTest": 10, "MusicIdentityTest": 16, "LearnedRadioReserveTest": 5, "FmIntelligenceTest": 4, "FmContextEngineTest": 9, "FmBulletinTest": 10, "FmSpeechRouteTest": 4, "FmRotationIntroTest": 8, "FmVoiceCacheTest": 10, "FmPersonalityTest": 10, "FmSmartSchedulerTest": 12, "MusicKnowledgeTest": 10, "FmMusicGainTest": 9, "FmSpeechProgressTest": 5, "SpeechLevelerTest": 7, "FmTransitionPolicyTest": 5, "FmEfficiencyPolicyTest": 8, "FmSpeechWindowTest": 8}
           for name, minimum in required.items():
               assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
               print(f"{name}: {counts[name]} passed")
@@ -350,11 +360,11 @@ jobs:
           apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/HiQore-Music-3.1-ARM64.apk"
+          cp "$apk" "output/HiQore-Music-3.1.1-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/HiQore-Music-3.1-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$signer" verify --verbose --print-certs "output/HiQore-Music-3.1.1-ARM64.apk" | tee output/SIGNING-REPORT.txt
           expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
           actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' output/SIGNING-REPORT.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
           grep -Fxq 'Number of signers: 1' output/SIGNING-REPORT.txt
@@ -367,22 +377,22 @@ jobs:
             exit 1
           fi
           echo "Verified APK uses project certificate SHA-256: $actual"
-          "$aapt" dump badging "output/HiQore-Music-3.1-ARM64.apk" > output/APK-INFO.txt
+          "$aapt" dump badging "output/HiQore-Music-3.1.1-ARM64.apk" > output/APK-INFO.txt
           grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
-          grep -Fq "versionCode='30100'" output/APK-INFO.txt
-          grep -Fq "versionName='3.1'" output/APK-INFO.txt
+          grep -Fq "versionCode='30101'" output/APK-INFO.txt
+          grep -Fq "versionName='3.1.1'" output/APK-INFO.txt
           grep -Fq "application-label:'HiQore Music'" output/APK-INFO.txt
           if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
-          unzip -t "output/HiQore-Music-3.1-ARM64.apk"
+          unzip -t "output/HiQore-Music-3.1.1-ARM64.apk"
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/HiQore-Music-3.1-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/HiQore-Music-3.1.1-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               assert "lib/arm64-v8a/libonnxruntime.so" in apk.namelist(), "Missing ONNX Runtime"
               print("Verified ARM64-only native libraries and ONNX Runtime:", abis)
           PY
-          python3 scripts/apk_size_audit.py "output/HiQore-Music-3.1-ARM64.apk" --output output/APK-SIZE-REPORT.json
+          python3 scripts/apk_size_audit.py "output/HiQore-Music-3.1.1-ARM64.apk" --output output/APK-SIZE-REPORT.json
           python3 -c 'import json; a=json.load(open("output/APK-SIZE-REPORT.json")); print("APK bytes:", a["apk_bytes"], "baseline 2.9.6: 70781265", "delta:", a["apk_bytes"]-70781265)'
           sha256sum output/*.apk > output/SHA256SUMS.txt
           cp "$RUNNER_TEMP/neural-validation.txt" output/NEURAL-VALIDATION.txt
@@ -398,7 +408,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: HiQore-Music-3.1-CI-resource-diagnostics
+          name: HiQore-Music-3.1.1-CI-resource-diagnostics
           path: ${{ runner.temp }}/mochi-ci-resources.txt
           if-no-files-found: ignore
       - name: Remove signing key
@@ -406,18 +416,18 @@ jobs:
         run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: HiQore-Music-3.1-ARM64
+          name: HiQore-Music-3.1.1-ARM64
           path: output/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
-          name: HiQore-Music-3.1-LATAM-metadata
+          name: HiQore-Music-3.1.1-LATAM-metadata
           path: ${{ runner.temp }}/mochi-latam/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: HiQore-Music-3.1-release-test-reports
+          name: HiQore-Music-3.1.1-release-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/

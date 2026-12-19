@@ -123,20 +123,6 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
                 letterSpacing = (-0.03).em, color = Color.White,
                 modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
             )
-            WideHubCard(
-                title = stringResource(R.string.settings_module_store),
-                leading = {
-                    Box(
-                        Modifier.size(52.dp).clip(CircleShape)
-                            .background(Color(0xFF254536))
-                            .border(1.dp, HubAccent.copy(alpha = 0.24f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.puzzle), null, tint = HubAccent, modifier = Modifier.size(27.dp))
-                    }
-                },
-                onClick = { navController.navigate(ModuleBrowserRoute) },
-            )
             HubShelves.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { category ->
@@ -163,7 +149,6 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
                         .clickable {
                             overlay.showFindModulesSheet(
                                 viewModel = viewModel,
-                                onOpenStore = { navController.navigate(ModuleBrowserRoute) },
                             ) { id -> navController.navigate(moduleRoute(id)) }
                         }
                         .padding(horizontal = 18.dp, vertical = 10.dp),

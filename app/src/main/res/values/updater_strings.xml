@@ -94,5 +94,5 @@
     <string name="channel_release_warning">You\'ll get the next release as an update, and nightlies stop showing up.</string>
     <string name="channel_yes">Yes</string>
     <string name="channel_no">No</string>
-    <string name="update_allow_unknown_apps">Let Mochi DJ install unknown apps in Settings, then come back and press Install here again.</string>
+    <string name="update_allow_unknown_apps">Let HiQore Music install unknown apps in Settings, then come back and press Install here again.</string>
 </resources>

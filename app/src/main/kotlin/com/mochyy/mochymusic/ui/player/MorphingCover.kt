@@ -433,6 +433,8 @@ fun MorphingCover(
     ambient: AmbientColors? = null,
     // the new flagship's cover frosts into the backdrop by itself, so nothing is mirrored under it
     frostedCover: Boolean = false,
+    // The native portrait Signature Player keeps the album art independent of live media.
+    signatureMediaBackdrop: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current
     val density = LocalDensity.current
@@ -473,7 +475,8 @@ fun MorphingCover(
         derivedStateOf { !alternateStyle || progressProvider() < MiniVideoUntil }
     }
 
-    val isVideoActive = !isDiscStyle && playVideoBackground && videoInfo != null
+    val signatureBackdrop = signatureMediaBackdrop && !alternateStyle
+    val isVideoActive = (signatureBackdrop || !isDiscStyle) && playVideoBackground && videoInfo != null
     // the ambient backdrop takes its colours from the video and the animated cover, so neither is mirrored under the cover then
     val ambientBackdrop = ambient != null && !alternateStyle && backgroundStyle == PlayerBackgroundStyle.AMBIENT
     // the new flagship keeps the moving mirrors: its veil washes them in the colours instead
@@ -489,7 +492,7 @@ fun MorphingCover(
     val pillFrame = com.mochyy.mochymusic.ui.component.LocalMiniPillFrame.current
     // the wide bar's pill shrinks on a short screen, and the mini player's cover and buttons with it
     val miniScale = pillFrame.height / com.mochyy.mochymusic.constants.MiniPlayerHeight
-    val targetMiniArtWidth = if (isVideoActive) (48.dp * miniScale * 16f / 9f) else 48.dp * miniScale
+    val targetMiniArtWidth = if (isVideoActive && !signatureBackdrop) (48.dp * miniScale * 16f / 9f) else 48.dp * miniScale
     val animatedMiniArtWidth by animateDpAsState(
         targetValue = targetMiniArtWidth,
         animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
@@ -660,7 +663,7 @@ fun MorphingCover(
     val currentThumbnail by androidx.compose.runtime.rememberUpdatedState(trackInfo.thumbnailUrl)
     // read while drawing: the moment the player starts closing, a page opens or the row moves, the picture is back
     val pictureHidden = { url: String? ->
-        liveCovered && url == currentThumbnail && !editMode && progressProvider() >= 0.999f &&
+        !signatureBackdrop && liveCovered && url == currentThumbnail && !editMode && progressProvider() >= 0.999f &&
             lyricsProgressProvider() <= 0.001f && kotlin.math.abs(carousel?.playingOffset ?: 0f) < 0.001f
     }
     // the row put back on its song whenever the player has finished opening, so a moving cover never sits a sliver aside
@@ -671,7 +674,7 @@ fun MorphingCover(
     // the playing canvas mirrored into the backdrop under the edge-to-edge cover, like the youtube video is
     val canvasMirror = remember { CanvasMirror() }
     LaunchedEffect(trackInfo.mediaId) { canvasMirror.ready = false }
-    val canvasMirrorWanted = coverBlur && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE && !alternateStyle && !mirrorsOff
+    val canvasMirrorWanted = !signatureBackdrop && coverBlur && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE && !alternateStyle && !mirrorsOff
     val canvasMirrorOn = animateFloatAsState(
         targetValue = if (canvasMirrorWanted && canvasMirror.ready && !isVideoActive) 1f else 0f,
         animationSpec = tween(650, easing = FastOutSlowInEasing),
@@ -727,7 +730,7 @@ fun MorphingCover(
             coverStyle = coverStyle,
             pureBlack = pureBlack,
             // the video's backdrop is its reflection under a full width video, so only the edge to edge cover has one, the others faded the colours out for a bare grey surface
-            playVideoBackground = playVideoBackground && !alternateStyle && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE && !mirrorsOff,
+            playVideoBackground = !signatureBackdrop && playVideoBackground && !alternateStyle && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE && !mirrorsOff,
             ambient = if (ambientBackdrop) ambient else null,
             // the new flagship's cover fades into its moving cover's blurred copy, drawn here with its mirror in one pass
             uprightCopy = frostedCover && isEdgeToEdge && coverBlur,
@@ -743,6 +746,82 @@ fun MorphingCover(
             warpTimeState = warpTimeState,
             lyricsProgressProvider = lyricsProgressProvider,
         )
+
+        // Exactly one live media surface, behind the album art and all controls. Live sources
+        // use the existing resolver, preferences, lifecycle and failure handling. Do not mount
+        // a second decoder/texture just to mirror it or replace the independent cover.
+        if (signatureBackdrop) {
+            val signatureShade = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.shade
+            val mountedHolder = remember { booleanArrayOf(false) }
+            val mediaMounted by remember(editMode) {
+                derivedStateOf {
+                    val progress = progressProvider()
+                    val page = lyricsProgressProvider()
+                    val next = when {
+                        editMode || appObscured.value || progress <= 0.88f || page >= 0.98f -> false
+                        progress >= CanvasMountAt && page <= 0.04f -> true
+                        else -> mountedHolder[0]
+                    }
+                    mountedHolder[0] = next
+                    next
+                }
+            }
+            if (mediaMounted) {
+                val shade = animateFloatAsState(
+                    targetValue = if (liveVideoShown || liveCanvasShown) 1f else 0f,
+                    animationSpec = tween(320, easing = FastOutSlowInEasing),
+                    label = "signatureBackdropShade",
+                )
+                Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val opening = ((progressProvider() - .88f) / .115f).coerceIn(0f, 1f)
+                        alpha = opening * (1f - lyricsProgressProvider()).coerceIn(0f, 1f)
+                        clip = true
+                    },
+                ) {
+                    if (playVideoBackground && videoInfo != null) {
+                        YouTubeVideoBackground(
+                            video = videoInfo,
+                            isPlaying = isPlaying,
+                            glassState = null,
+                            onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
+                            onShowingChange = { shown -> liveVideoShown = shown },
+                            onFailure = if (!forceVideoBackground) ({
+                                failedBackgroundId = videoInfo.videoId
+                                liveVideoShown = false
+                            }) else null,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        CoverCanvasLayer(
+                            trackInfo = trackInfo,
+                            alternateStyle = false,
+                            isDiscStyle = false,
+                            editMode = editMode,
+                            progressProvider = progressProvider,
+                            activePlayback = isPlaying,
+                            onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
+                            onLiveEnd = if (feedsAmbient) ambient?.let { it::endLive } else null,
+                            onShowingChange = { shown -> liveCanvasShown = shown },
+                            feedsMenu = true,
+                        )
+                    }
+                    // A stable, cheap contrast veil over moving imagery. The lower part is
+                    // stronger so captions, wave progress and transport stay legible.
+                    Box(
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shade.value }
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.20f + signatureShade * 0.30f),
+                                    .42f to Color.Black.copy(alpha = 0.28f + signatureShade * 0.30f),
+                                    .72f to Color.Black.copy(alpha = 0.60f + signatureShade * 0.24f),
+                                    1f to Color.Black.copy(alpha = 0.78f + signatureShade * 0.18f),
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
 
         // kept between frames: a new shape and a new colour filter each frame cost the layer more than they should
         val artShape = remember { AnimatedCornerShape() }
@@ -1031,6 +1110,9 @@ fun MorphingCover(
                     )
                 }
 
+                // The legacy layout's live art stays attached to its cover. Signature
+                // uses the independent media slot above instead.
+                if (!signatureBackdrop) {
                 // each song's canvas rides on its own cover's page so a swipe takes it along, positioned by whatever is playng the old one jumped back over the new cover
                 val canvasTracks = remember { mutableStateListOf(trackInfo) }
                 LaunchedEffect(trackInfo.mediaId) {
@@ -1094,6 +1176,7 @@ fun MorphingCover(
                             }
                         }
                     }
+                }
                 }
                 }
 
@@ -2023,6 +2106,7 @@ private fun CoverCanvasLayer(
     isDiscStyle: Boolean,
     editMode: Boolean,
     progressProvider: () -> Float,
+    activePlayback: Boolean = true,
     sheetFade: (Float) -> Float = ::canvasSheetFade,
     mirror: CanvasMirror? = null,
     // the ambient backdrop following the canvas's colours, and told when it stops
@@ -2087,8 +2171,8 @@ private fun CoverCanvasLayer(
             next
         }
     }
-    val playing by remember(editMode, sheetFade) {
-        derivedStateOf { !editMode && sheetFade(progressProvider()) > 0f }
+    val playing by remember(editMode, sheetFade, activePlayback) {
+        derivedStateOf { activePlayback && !editMode && sheetFade(progressProvider()) > 0f }
     }
     AnimatedVisibility(
         visible = mounted,

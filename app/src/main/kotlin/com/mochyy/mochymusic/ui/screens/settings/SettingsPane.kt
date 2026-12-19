@@ -36,7 +36,9 @@ import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 
 // the settings list's own route; on a wide screen it stays at the left while its pages open beside it
-const val SettingsListRoute = "mochy_settings"
+const val SettingsListRoute = "settings"
+const val LegacySettingsListRoute = "mochy_settings"
+const val ListeningProfileRoute = "listening_profile"
 
 // the pages that open beside the list on a wide screen; anything else (an artist, the player's equalizer from home) takes the whole width
 val SettingsPaneRoutes = setOf(

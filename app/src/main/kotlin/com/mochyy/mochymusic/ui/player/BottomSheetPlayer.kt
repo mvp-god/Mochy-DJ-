@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -374,10 +377,16 @@ private fun PlayerSheet(
     }
     // the Turntable is the flagship around a record player, whatever cover the flagship is set to
     val isTurntable = playerStyle == com.mochyy.mochymusic.constants.PlayerStyle.TURNTABLE
-    val shownCoverStyle = if (isTurntable) PlayerCoverStyle.TURNTABLE else coverStyle
-    val controlsDrawShift = if (shownCoverStyle == PlayerCoverStyle.EDGE_TO_EDGE) ControlsDrawShift else 0.dp
-    // the flagship: its own buttons and bottom bar, the cover frosting into moving colours
     val isFlagship = playerStyle == PlayerStyle.FLAGSHIP
+    val signaturePortrait = isFlagship && !landscapeWindow && !onTv
+    // Signature uses the cover as its own visual layer. Keep the saved preference for other
+    // layouts, but map the former full-bleed cover to the portrait artwork card.
+    val shownCoverStyle = when {
+        isTurntable -> PlayerCoverStyle.TURNTABLE
+        signaturePortrait && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE -> PlayerCoverStyle.SQUARED
+        else -> coverStyle
+    }
+    val controlsDrawShift = if (shownCoverStyle == PlayerCoverStyle.EDGE_TO_EDGE) ControlsDrawShift else 0.dp
     // the flagship family's landscape layout draws the whole open player itself, the way the other styles do
     val landscapeFlagship = playerStyle.flagshipFamily && landscapeWindow
     // the flagship keeps its moving-colour background while the turntable uses the shared player background
@@ -1014,6 +1023,7 @@ private fun PlayerSheet(
                     onVideoShowingChange = { videoShowing = it },
                     ambient = if (isFlagship || backgroundStyle == PlayerBackgroundStyle.AMBIENT) ambient else null,
                     frostedCover = isFlagship,
+                    signatureMediaBackdrop = signaturePortrait,
                 )
             },
             onDismiss = {
@@ -1460,7 +1470,11 @@ private fun PlayerSheet(
                     }
             ) {
                 Column(modifier = Modifier.offset(y = -controlsDrawShift)) {
-                    if (MochiOverlayPolicy.visible(overlayLayout,state.isExpanded,studioEngaged,transition.page == PlayerPage.NONE && !lyricsMounted,screenHeight.value)) {
+                    val showInlineLyrics = MochiOverlayPolicy.visible(
+                        overlayLayout, state.isExpanded, studioEngaged,
+                        transition.page == PlayerPage.NONE && !lyricsMounted, screenHeight.value,
+                    )
+                    if (!signaturePortrait && showInlineLyrics) {
                         MochiLyricsOverlay(
                             onOpen = { transition.open(PlayerPage.LYRICS) },
                             modifier = Modifier.height(96.dp).padding(horizontal = 10.dp),
@@ -1531,6 +1545,19 @@ private fun PlayerSheet(
                         )
                     }
 
+                    // Leave the metadata immediately below the independent artwork. Reserve
+                    // a small lyric slot while eligible so a new line never moves the title.
+                    if (signaturePortrait && showInlineLyrics) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(76.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiLyricsOverlay(
+                                onOpen = { transition.open(PlayerPage.LYRICS) },
+                                modifier = Modifier.height(76.dp).padding(horizontal = 20.dp),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // chevron and like live here while the lyrics are up and the queue swaps like for shuffle and autoplay, the height tracks the transitions and sits in its own scope because the flag flips as a page opens
@@ -1712,11 +1739,23 @@ private fun PlayerSheet(
                 if (isFlagship) {
                     // the queue flag flips as its page opens; read here it recomposes the row alone
                     com.mochyy.mochymusic.ui.utils.OwnScope {
+                    val transportGlass = if (signaturePortrait && !lyricsMounted && !studioEngaged) {
+                        val shape = RoundedCornerShape(40.dp)
+                        Modifier
+                            .padding(horizontal = 14.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.13f), Color.Black.copy(alpha = 0.12f)),
+                                ),
+                                shape,
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                    } else Modifier
                     FlagshipTransportRow(
                         layout = transportLayout,
                         queueOpen = showQueue,
                         onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
-                        modifier = transportModifier,
+                        modifier = transportModifier.then(transportGlass),
                     )
                     }
                 } else {
@@ -2048,11 +2087,12 @@ private fun PlayerSheet(
         }
         if (playerStyle.flagshipFamily) {
             val (showBigDiscStyles) = rememberPreference(com.mochyy.mochymusic.constants.ShowBigDiscStylesKey, defaultValue = false)
-            val coverStyles = remember(showBigDiscStyles, coverStyle) {
+            val coverStyles = remember(showBigDiscStyles, shownCoverStyle, signaturePortrait) {
                 PlayerCoverStyle.entries.filter { style ->
-                    style != PlayerCoverStyle.TURNTABLE
+                    style != PlayerCoverStyle.TURNTABLE &&
+                        (!signaturePortrait || style != PlayerCoverStyle.EDGE_TO_EDGE)
                 }.filter { style ->
-                    showBigDiscStyles || !(style == PlayerCoverStyle.DISC_BIG_FULL || style == PlayerCoverStyle.DISC_BIG_LABEL) || style == coverStyle
+                    showBigDiscStyles || !(style == PlayerCoverStyle.DISC_BIG_FULL || style == PlayerCoverStyle.DISC_BIG_LABEL) || style == shownCoverStyle
                 }
             }
             val backgroundStyles = remember { PlayerBackgroundStyle.entries.toList() }
@@ -2075,7 +2115,7 @@ private fun PlayerSheet(
                 glassState = morphingGlassState,
                 capture = studioCapture,
                 coverStyles = coverStyles,
-                coverStyle = coverStyle,
+                coverStyle = shownCoverStyle,
                 onCoverStyle = { coverStyle = it },
                 backgroundStyles = backgroundStyles,
                 backgroundStyle = backgroundStyle,

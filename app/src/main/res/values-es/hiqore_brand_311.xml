@@ -1,0 +1,11 @@
+<resources>
+    <string name="hiqore_app_icon_name">Icono de HiQore Music</string>
+    <string name="hiqore_app_icon_only">Icono oficial de la aplicación</string>
+    <string name="profiles_mochy_page">Configuración</string>
+    <string name="profiles_edit_home">Editar inicio</string>
+    <string name="customise_font_open_customizer">Personalizar tipografía</string>
+    <string name="profile_listening_stats">Estadísticas de escucha</string>
+    <string name="profile_section_what_to_do">Tu actividad musical</string>
+    <string name="rw_brand_name">HiQore</string>
+    <string name="rc_new_share_chooser">Compartir tu Recap de HiQore</string>
+</resources>

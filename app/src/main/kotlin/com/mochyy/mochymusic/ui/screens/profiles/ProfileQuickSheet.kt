@@ -82,10 +82,8 @@ import com.mochyy.mochymusic.profiles.ProfileActions
 import com.mochyy.mochymusic.profiles.Profiles
 import com.mochyy.mochymusic.ui.component.PopupSheetHandle
 import com.mochyy.mochymusic.ui.component.PopupSheetState
-import com.mochyy.mochymusic.ui.component.navigateToTab
-import com.mochyy.mochymusic.ui.screens.Screens
+import com.mochyy.mochymusic.ui.component.openSettingsRoot
 import com.mochyy.mochymusic.ui.screens.recap.lerpF
-import com.mochyy.mochymusic.ui.screens.settings.SettingsListRoute
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.Onb
 import com.mochyy.mochymusic.ui.screens.showEditHomeSheet
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -381,12 +379,12 @@ fun ProfileQuickPopupHost(controller: ProfileQuickPopupController) {
                             .background(Color.White.copy(alpha = 0.14f))
                             .clickable(enabled = switchingId == null && !controller.isClosing) {
                                 controller.dismiss()
-                                navController.navigateToTab(Screens.Settings.route)
+                                navController.openSettingsRoot()
                             }
                             .padding(horizontal = 13.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.profiles_mochy_page),
+                            text = stringResource(R.string.settings),
                             color = Color.White.copy(alpha = 0.92f),
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
@@ -404,16 +402,6 @@ fun ProfileQuickPopupHost(controller: ProfileQuickPopupController) {
                         onClick = {
                             controller.dismiss()
                             popupSheets.showEditHomeSheet()
-                        },
-                    )
-                } else {
-                    PopupActionRow(
-                        iconRes = R.drawable.settings,
-                        label = stringResource(R.string.settings),
-                        enabled = switchingId == null && !controller.isClosing,
-                        onClick = {
-                            controller.dismiss()
-                            navController.navigate(SettingsListRoute)
                         },
                     )
                 }

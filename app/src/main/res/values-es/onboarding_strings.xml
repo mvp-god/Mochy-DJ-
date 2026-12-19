@@ -33,11 +33,11 @@
     <!-- restauración -->
     <string name="onb_all_set">¡Todo listo!</string>
     <string name="onb_bringing_over">Trayendo tu música</string>
-    <string name="onb_restart_once">Mochi DJ se reiniciará para finalizar. ¡Nos vemos en un segundo!</string>
+    <string name="onb_restart_once">HiQore Music se reiniciará para finalizar. ¡Nos vemos en un segundo!</string>
     <string name="onb_restore_counts">%1$s, %2$s y %3$s de tu app anterior.</string>
     <string name="onb_reading_export">Leyendo tu exportación…</string>
     <string name="onb_restarting">Reiniciando…</string>
-    <string name="onb_restore_progress">%1$d%% · mantén Mochi DJ abierto, se reiniciará automáticamente</string>
+    <string name="onb_restore_progress">%1$d%% · mantén HiQore Music abierto, se reiniciará automáticamente</string>
     <plurals name="onb_songs">
         <item quantity="one">%1$,d canción</item>
         <item quantity="many">%1$,d canciones</item>
@@ -99,21 +99,21 @@
 
     <!-- opciones de sincronización -->
     <string name="onb_sync_title">¿Mantener sincronizado?</string>
-    <string name="onb_sync_subtitle">YouTube Music puede mantenerse al día con Mochi DJ: tus listas, me gusta e historial.</string>
+    <string name="onb_sync_subtitle">YouTube Music puede mantenerse al día con HiQore Music: tus listas, me gusta e historial.</string>
     <string name="onb_import_and_sync">Importar y sincronizar</string>
     <string name="onb_just_import">Solo importar</string>
     <string name="onb_sync_launch_title">Sincronizar biblioteca al iniciar</string>
-    <string name="onb_sync_launch_desc">Me gusta, biblioteca y listas elegidas al abrir Mochi DJ</string>
+    <string name="onb_sync_launch_desc">Me gusta, biblioteca y listas elegidas al abrir HiQore Music</string>
     <string name="onb_sync_new_playlists_title">Las nuevas listas van a YouTube</string>
     <string name="onb_sync_new_playlists_desc">Las listas creadas aquí también se crean en YouTube</string>
     <string name="onb_sync_push_plays_title">Enviar reproducciones al historial de YouTube</string>
     <string name="onb_sync_push_plays_desc">Lo que escuches aquí aparecerá en tu historial de YouTube</string>
     <string name="onb_sync_bring_history_title">Traer historial de YouTube aquí</string>
-    <string name="onb_sync_bring_history_desc">Las reproducciones de otros dispositivos se unen al historial de Mochi DJ</string>
+    <string name="onb_sync_bring_history_desc">Las reproducciones de otros dispositivos se unen al historial de HiQore Music</string>
 
     <!-- perfil -->
     <string name="onb_profile_title">¡Creemos tu perfil!</string>
-    <string name="onb_never_store">¡Mochi DJ nunca almacenará tus datos en línea!</string>
+    <string name="onb_never_store">¡HiQore Music nunca almacenará tus datos en línea!</string>
     <string name="onb_username_prompt">¿cuál es tu nombre de usuario?</string>
     <string name="onb_username_hint">usuario</string>
     <string name="onb_set_photo">¡Elige una foto de perfil aquí!</string>
@@ -125,7 +125,7 @@
 
     <!-- inicio / listo -->
     <string name="onb_hello">¡Hola!</string>
-    <string name="onb_welcome_to_mochy">¡te damos la bienvenida a mochy!</string>
+    <string name="onb_welcome_to_mochy">¡te damos la bienvenida a HiQore Music!</string>
     <string name="onb_all_good">Todo listo para comenzar</string>
 
     <!-- aviso de desenfoque -->

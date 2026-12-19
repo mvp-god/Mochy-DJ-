@@ -137,7 +137,7 @@ internal fun ProfileIdCard(
                     .padding(start = unit * 20f, top = unit * 15f, end = unit * 10f, bottom = unit * 14f),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_mochy_mark),
+                    painter = painterResource(R.drawable.hiqore_mark),
                     contentDescription = null,
                     tint = mutedText,
                     modifier = Modifier.size(width = unit * 14f, height = unit * 15.5f),

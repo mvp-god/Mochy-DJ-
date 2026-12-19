@@ -5,9 +5,9 @@
 
     <!-- Why a song imported from the phone couldn't play -->
     <string name="local_error_file_gone">This song\'s file isn\'t on your phone any more. It may have been moved or deleted.</string>
-    <string name="local_error_access_lost">Mochy can\'t open this file any more. Add its folder again from Library to bring it back.</string>
-    <string name="local_error_permission">Mochy needs permission to read your music to play this song</string>
-    <string name="local_error_format">Mochy can\'t play this kind of file yet</string>
+    <string name="local_error_access_lost">HiQore Music can\'t open this file any more. Add its folder again from Library to bring it back.</string>
+    <string name="local_error_permission">HiQore Music needs permission to read your music to play this song</string>
+    <string name="local_error_format">HiQore Music can\'t play this kind of file yet</string>
     <string name="local_error_damaged">This file looks damaged, so it can\'t be played</string>
 
     <!-- Local import -->

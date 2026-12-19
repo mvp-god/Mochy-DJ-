@@ -89,6 +89,10 @@ class App : Application(), SingletonImageLoader.Factory {
 
         AppLanguage.initialize(this)
         CrashHandler.install(this)
+        if (isMainProcess(this)) applicationScope.launch(Dispatchers.IO) {
+            runCatching { com.mochyy.mochymusic.utils.AppIcons.migrateToHiQore(this@App) }
+                .onFailure { Timber.w(it, "HiQore launcher migration will retry") }
+        }
 
         if (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "fast") {
             Timber.plant(Timber.DebugTree())
