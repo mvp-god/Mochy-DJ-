@@ -164,6 +164,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         status = value
         prefs.edit().putString("automaticStatus", value).apply()
     }
+    fun isBusyForNeural(): Boolean = active?.isActive == true || pausedDeck != null || speechInProgress ||
+        preparingOpening.value || preparingTransition || musicMultiplier != 1f
+
     fun reportFailure(reason: String) { updateStatus("Error del disparador: " + reason.take(80)) }
     private fun volume(value: Float) { musicMultiplier = value.coerceIn(0f,1f); runCatching { applyVolume() } }
     private suspend fun ramp(to: Float, duration: Int, stillCurrent: () -> Boolean = { true }) {
