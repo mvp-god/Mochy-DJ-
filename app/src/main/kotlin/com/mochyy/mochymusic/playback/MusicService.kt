@@ -1236,6 +1236,7 @@ class MusicService :
                         val deck = player
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
+                        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSpeechBusy(radioDj?.isBusyForNeural() == true || lyraListening)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         val fm = radioDj?.musicMultiplier ?: 1f
                         // The normal deck may retain a low player gain after a renderer handoff.
@@ -1244,7 +1245,9 @@ class MusicService :
                                 fmVolumePending || fmVolumeRecovery.shouldCheck(), fm, deck.isPlaying,
                                 transport.isFading, isCrossfading, deck.volume, targetVolume())) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName) }
+                    catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName)
+                        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSpeechBusy(radioDj?.isBusyForNeural() == true || lyraListening)
+                    }
                     scheduleStudioEditionScan()
                 }
                 // Keep FM responsive during playback and speech; relax polling when idle.
