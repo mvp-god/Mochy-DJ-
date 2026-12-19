@@ -134,8 +134,8 @@ object CrossmixPlanner {
         val inLines = parseLines(incoming.lyrics)
         val bars = out.barStartsMs()
         val exits = exitPoints(out, bars, outGrid, windowStart, naturalEnd)
-        val outVoice = Voice(outLines, out.vocal)
-        val inVoice = Voice(inLines, inc?.vocal)
+        val outVoice = Voice(outLines, out.vocal, out.neuralVocal)
+        val inVoice = Voice(inLines, inc?.vocal, inc?.neuralVocal)
         // how much singing there is where these two would meet: the end of this one, the opening of the next
         val vocalPair = outVoice.average(windowStart.toDouble(), naturalEnd.toDouble()) *
             inVoice.average(0.0, 60_000.0)
@@ -237,11 +237,17 @@ object CrossmixPlanner {
     }
 
     /** where a song's voice is, 0..1: from synced lyrics if it has them, else the analyser's lead curve (a good guess), else a middling guess */
-    private class Voice(private val lines: List<Line>, private val curve: FloatArray?) {
+    private class Voice(private val lines: List<Line>, private val curve: FloatArray?, private val neural: FloatArray?) {
         fun at(ms: Double): Float {
-            if (lines.isNotEmpty()) return if (lines.any { ms >= it.start - 200 && ms <= it.end }) 1f else 0f
-            val values = curve?.takeIf { it.isNotEmpty() } ?: return 0.35f
+            if (ms < 0.0) return 0f
             val second = (ms / 1_000.0).toInt()
+            val measured = neural?.getOrNull(second)?.takeIf { it.isFinite() && it in 0f..1f }
+            if (lines.isNotEmpty()) {
+                if (lines.any { ms >= it.start - 200 && ms <= it.end }) return 1f
+                return measured ?: 0f
+            }
+            measured?.let { return it }
+            val values = curve?.takeIf { it.isNotEmpty() } ?: return 0.35f
             return if (second in values.indices) values[second] * 0.85f else 0f
         }
 
