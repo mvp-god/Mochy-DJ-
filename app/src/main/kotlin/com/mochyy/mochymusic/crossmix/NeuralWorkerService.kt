@@ -3,6 +3,7 @@ package com.mochyy.mochymusic.crossmix
 import android.app.Service
 import android.content.Intent
 import android.os.*
+import android.os.Process
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -24,6 +25,7 @@ class NeuralWorkerService : Service() {
         executor.execute {
             var status = NeuralWire.Failed
             try {
+                check(NeuralWire.workerProcess(this)) { "Neural worker must run outside playback" }
                 val work = NeuralWire.readRequest(NeuralWire.request(this, token))
                 val allowed = { !cancelled && !Thread.currentThread().isInterrupted &&
                     NeuralMixModels.workerResourcesAllowed(this) }
