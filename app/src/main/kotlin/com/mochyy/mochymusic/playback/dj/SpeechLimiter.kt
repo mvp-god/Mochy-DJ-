@@ -37,7 +37,11 @@ internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Bool
         reduction = min(limit, reduction + (1f - reduction) * release)
         val scale = desiredGain * reduction
         for (i in frame.indices) {
-            frame[i] = (frame[i] * scale).roundToInt().coerceIn(-ceilingInt, ceilingInt).toShort()
+            // Quantize magnitude then restore sign: Float.roundToInt() alone
+            // rounds half ties toward +infinity, so opposite channels could differ by one LSB.
+            val sample = frame[i] * scale
+            val rounded = if (sample < 0f) -(-sample).roundToInt() else sample.roundToInt()
+            frame[i] = rounded.coerceIn(-ceilingInt, ceilingInt).toShort()
         }
     }
 
