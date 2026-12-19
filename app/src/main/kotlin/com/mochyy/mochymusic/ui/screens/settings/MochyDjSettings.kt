@@ -63,6 +63,7 @@ internal fun MochyDjSettings() {
     var cacheCapacity by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.capacity(prefs.getInt("lyraCacheMiB", 200))) }
     var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
     var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "adaptive") ?: "adaptive") }
+    var voiceDiagnostic by remember { mutableStateOf(prefs.getString("fmVoiceDiagnostic", "").orEmpty()) }
     var lastVoice by remember { mutableStateOf(prefs.getString("fmVoiceSource", "Sin locuciones recientes").orEmpty()) }
     var fishBulletins by remember { mutableStateOf(prefs.getBoolean("fishBulletins", true)) }
     var voice by remember { mutableStateOf(prefs.getString("fish_voice", "").orEmpty()) }
@@ -81,6 +82,7 @@ internal fun MochyDjSettings() {
             if (key == "enabled") enabled = prefs.getBoolean("enabled", false)
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
             if (key == "fmSchedulerStatus") schedulerStatus = prefs.getString(key, "").orEmpty()
+            if (key == "fmVoiceDiagnostic") voiceDiagnostic = prefs.getString(key, "").orEmpty()
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -247,6 +249,7 @@ internal fun MochyDjSettings() {
             }
             Text("Los audios se guardan en disco, no en RAM. El modo descarga genera solo locuciones solicitadas durante el uso. Sin red se prioriza la biblioteca, después TTS local. El modo automático reserva espacio libre.", style = MaterialTheme.typography.bodySmall)
             Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
+            if (voiceDiagnostic.isNotBlank()) Text("Diagnóstico: " + voiceDiagnostic, style = MaterialTheme.typography.bodySmall)
             cacheInfo?.let { (count, bytes) ->
                 Text("$count clips · " + String.format(java.util.Locale.US, "%.2f MiB", bytes / 1048576.0), style = MaterialTheme.typography.bodySmall)
             }
