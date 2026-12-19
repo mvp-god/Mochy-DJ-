@@ -69,11 +69,14 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        if (com.mochyy.mochymusic.crossmix.NeuralWire.workerProcess(this)) return
         // a profile switch moves the data folders, so it happens before any content provider or preference opens a file
         com.mochyy.mochymusic.profiles.ProfileSwap.applyPending(this)
     }
 
     override fun onCreate() {
+        // The optional ONNX worker does not start databases, playback, catalog or profile services.
+        if (com.mochyy.mochymusic.crossmix.NeuralWire.workerProcess(this)) return
         // the pack sandbox is a locked process with no files, so none of mochy's start-up can run in it
         if (com.mochyy.mochymusic.modules.pack.sandbox.PackSandbox.isSandboxProcess()) return
         // init random-key vault first so transfer restore and settings can use it right away
@@ -171,7 +174,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        AppLanguage.refreshApplicationResources(this)
+        if (!com.mochyy.mochymusic.crossmix.NeuralWire.workerProcess(this)) AppLanguage.refreshApplicationResources(this)
     }
 
     private suspend fun initializeSettings() {
