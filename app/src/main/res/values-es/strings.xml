@@ -456,4 +456,9 @@
     <string name="mixit_clear_all">Restablecer las %1$d transiciones personalizadas</string>
     <string name="mixit_clear_all_confirm">Toca otra vez para restablecer las %1$d transiciones personalizadas</string>
     <string name="mixit_need_two_songs">Añade al menos 2 canciones para personalizar las transiciones</string>
+    <string name="error_provider_refused">%1$s rechazó esta canción. Si vuelve a ocurrir, cierra sesión en %1$s y vuelve a iniciarla.</string>
+    <string name="error_no_stream_signed_in">%1$s no proporcionó esta canción. Si vuelve a ocurrir, cierra sesión en tu cuenta de ese servicio y vuelve a iniciarla.</string>
+    <string name="error_no_stream_from">%1$s no proporcionó esta canción. Inténtalo de nuevo en un momento.</string>
+    <string name="error_stream_unavailable_song_title">No se pudo reproducir «%1$s»</string>
+    <string name="settings_section_streaming">Resolución de enlaces de reproducción</string>
 </resources>
