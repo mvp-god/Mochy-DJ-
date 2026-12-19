@@ -1210,7 +1210,12 @@ class MusicService :
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
-        }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }, session = lyraSessions) {
+        }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }, session = lyraSessions,
+            neuralVoiceWindow = { deck, start, end ->
+                if (crossmixAnalysisInit) deck.currentMediaItem?.mediaId?.let {
+                    crossmixAnalysisRepository.neuralQuiet(it, start, end)
+                } else null
+            }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true
             reconcileFmVolume()
