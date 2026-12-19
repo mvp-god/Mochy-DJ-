@@ -29,7 +29,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
         if (!NeuralMixModels.enabled(context) || !NeuralMixModels.budget(context).allowed) return false
         val cached = memory.get(id)
         if (cached != null && (!whole || cached.complete)) return false
-        if (jobs.containsKey(id) || jobs.isNotEmpty()) return false
+        if (jobs.isNotEmpty()) return false
         val last = attempted.get(token(id, whole)) ?: return true
         return SystemClock.elapsedRealtime() - last > 15 * 60_000L
     }
@@ -50,8 +50,8 @@ internal class NeuralEvidenceStore(private val context: Context) {
         return NeuralPcmCapture(budget.windowSeconds, whole && budget.tail)
     }
 
-    fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
-        if (windows.isEmpty() || !NeuralMixModels.enabled(context) || jobs.size >= 2) return
+    @Synchronized fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
+        if (windows.isEmpty() || !NeuralMixModels.enabled(context) || jobs.isNotEmpty()) return
         val budget = NeuralMixModels.budget(context)
         if (!budget.allowed || windows.any { !NeuralWire.validWindow(it.startMs, it.rate, it.stereo.size, budget.windowSeconds) } ||
             (windows.size > 1 && !budget.tail)) return
