@@ -2,7 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings.modules
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,10 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -58,7 +58,6 @@ import com.mochyy.mochymusic.modules.ModuleCategories
 import com.mochyy.mochymusic.modules.ModuleCategory
 import com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState
 import com.mochyy.mochymusic.ui.component.hubCard
-import com.mochyy.mochymusic.ui.component.rememberResourcePainter
 import com.mochyy.mochymusic.ui.screens.settings.appmanager.appManagerRoute
 import com.mochyy.mochymusic.ui.screens.settings.devspace.openDevUrl
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -75,7 +74,8 @@ fun moduleRoute(id: String) = "module/${android.net.Uri.encode(id)}"
 /** how to make a module, the guide on mochy's wiki */
 const val ModuleDocsUrl = "https://realidkroo.github.io/Mochy-Music/wiki/#modules-types"
 
-private val HubTileColor = Color(0xFF1A1A1D)
+private val HubTileColor = Color(0xFF162820)
+private val HubAccent = Color(0xFFB7E9C7)
 
 /** the shelves the hub shows, in the mockup's order */
 private val HubShelves = listOf(
@@ -97,7 +97,11 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
     val top = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.stableSystemBars.asPaddingValues().calculateBottomPadding()
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF112C22), Color(0xFF07100E), Color.Black)),
+        ),
+    ) {
         val columns = when {
             maxWidth >= 900.dp -> 4
             maxWidth >= 600.dp -> 3
@@ -114,19 +118,22 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
         ) {
             HubBack { navController.navigateUp() }
             Text(
-                stringResource(R.string.module_manager_title),
-                fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 46.sp,
+                "HiQore Module Center",
+                fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 42.sp,
                 letterSpacing = (-0.03).em, color = Color.White,
                 modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
             )
             WideHubCard(
                 title = stringResource(R.string.settings_module_store),
                 leading = {
-                    Image(
-                        rememberResourcePainter(R.drawable.mochy_box), null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(66.dp),
-                    )
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .background(Color(0xFF254536))
+                            .border(1.dp, HubAccent.copy(alpha = 0.24f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.puzzle), null, tint = HubAccent, modifier = Modifier.size(27.dp))
+                    }
                 },
                 onClick = { navController.navigate(ModuleBrowserRoute) },
             )
@@ -152,7 +159,7 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
                 Row(
                     Modifier
                         .clip(CircleShape)
-                        .background(Color(0xFF232327))
+                        .background(Color(0xFF29483B))
                         .clickable {
                             overlay.showFindModulesSheet(
                                 viewModel = viewModel,
@@ -194,6 +201,7 @@ private fun WideHubCard(title: String, leading: @Composable () -> Unit, onClick:
             .fillMaxWidth()
             .heightIn(min = 82.dp)
             .hubCard(interaction, 24.dp, onClick, color = HubTileColor)
+            .border(1.dp, Color(0x337CCEA7), RoundedCornerShape(24.dp))
             .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -210,6 +218,7 @@ private fun ShelfTile(category: ModuleCategory, count: Int, onClick: () -> Unit,
         modifier
             .heightIn(min = 78.dp)
             .hubCard(interaction, 22.dp, onClick, color = HubTileColor)
+            .border(1.dp, Color(0x227CCEA7), RoundedCornerShape(22.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -235,6 +244,6 @@ private fun ModuleCategory.icon(): Painter = when (this) {
 
 // the looks tile wears the mockup's yellow squiggle, the rest stay white
 private val ModuleCategory.tint: Color
-    get() = if (this == ModuleCategory.Looks) Color(0xFFF2D14B) else Color.White
+    get() = if (this == ModuleCategory.Looks) Color(0xFFF2D14B) else HubAccent
 
 

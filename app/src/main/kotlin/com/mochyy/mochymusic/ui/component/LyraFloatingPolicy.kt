@@ -25,7 +25,7 @@ internal object LyraWavePolicy {
             "Silent" -> .075f
             "Idle" -> .17f
             "Thinking" -> .27f
-            "Listening", "Speaking" -> .095f + .32f * (p ?: .35f)
+            "Listening", "Speaking" -> .36f * (p ?: 0f)
             else -> .17f
         }
     }

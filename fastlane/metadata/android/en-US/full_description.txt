@@ -1,3 +1,5 @@
+HiQore Music (formerly Mochi DJ) is a free and open-source Android music player derived from Mochy Music, by realidkroo: https://github.com/realidkroo/mochy-music. Its rebrand retains the upstream licensing and credits.
+
 A Material 3 YouTube Music client for Android
 
 <br><b>Features:</b>

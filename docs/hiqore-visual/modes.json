@@ -1,0 +1,67 @@
+{
+  "modes": {
+    "original": {
+      "base": "#061A16",
+      "deep": "#0B332A",
+      "ribbon": "#1F7859",
+      "highlight": "#E5BB66",
+      "secondary": "#507E52",
+      "fallback": "png/original_1080.png"
+    },
+    "dynamic": {
+      "base": "#07151F",
+      "deep": "#0A3041",
+      "ribbon": "#18A4B2",
+      "highlight": "#9EF5E7",
+      "secondary": "#266B91",
+      "fallback": "png/dynamic_1080.png"
+    },
+    "amoled": {
+      "base": "#000000",
+      "deep": "#080A0B",
+      "ribbon": "#20282B",
+      "highlight": "#8B9797",
+      "secondary": "#111719",
+      "fallback": "png/amoled_1080.png"
+    },
+    "cinema": {
+      "base": "#110B14",
+      "deep": "#39202A",
+      "ribbon": "#B24C39",
+      "highlight": "#F3B36A",
+      "secondary": "#6E2851",
+      "fallback": "png/cinema_1080.png"
+    }
+  },
+  "controls": {
+    "intensity": {
+      "min": 0,
+      "max": 1,
+      "default": 0.65
+    },
+    "shade": {
+      "min": 0,
+      "max": 0.85,
+      "default": 0.45
+    },
+    "motion": false,
+    "blurDp": {
+      "min": 0,
+      "max": 16,
+      "default": 0
+    },
+    "scope": [
+      "global",
+      "player_only"
+    ]
+  },
+  "dynamic": {
+    "input": "decoded active artwork (bounded 128px thumbnail)",
+    "cacheKey": "artwork identity/version",
+    "debounceMs": 160,
+    "crossfadeMs": 460,
+    "fallback": "original",
+    "cancelStale": true,
+    "preserveContrast": true
+  }
+}

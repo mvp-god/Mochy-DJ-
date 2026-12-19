@@ -1,0 +1,13 @@
+<resources>
+    <string name="qore_close">Close</string>
+    <string name="qore_customize">Customize</string>
+    <string name="qore_environment">Environment</string>
+    <string name="qore_profile">Visual profile</string>
+    <string name="qore_economy">Economy</string>
+    <string name="qore_balanced">Balanced</string>
+    <string name="qore_immersive">Immersive</string>
+    <string name="qore_global">Apply throughout the app</string>
+    <string name="qore_motion">Animate color transitions</string>
+    <string name="qore_intensity">Ambient intensity</string>
+    <string name="qore_shade">Shading</string>
+</resources>

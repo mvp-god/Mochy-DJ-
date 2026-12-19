@@ -1,0 +1,199 @@
+{
+  "curves": {
+    "standard": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "emphasized": [
+      0.16,
+      1,
+      0.3,
+      1
+    ],
+    "enter": [
+      0.05,
+      0.7,
+      0.1,
+      1
+    ],
+    "exit": [
+      0.3,
+      0,
+      0.8,
+      0.15
+    ],
+    "linear": [
+      0,
+      0,
+      1,
+      1
+    ]
+  },
+  "transitions": {
+    "launch_assembly": {
+      "durationMs": 785,
+      "curve": "standard",
+      "layers": {
+        "gold_ring": [
+          0,
+          0,
+          -150,
+          620
+        ],
+        "emerald_wave": [
+          45,
+          -145,
+          58,
+          650
+        ],
+        "green_wave": [
+          85,
+          135,
+          -65,
+          655
+        ],
+        "lime_wave": [
+          120,
+          -70,
+          125,
+          650
+        ],
+        "play": [
+          165,
+          0,
+          95,
+          620
+        ]
+      },
+      "final": "all offsets zero; no dwell; abort on ready"
+    },
+    "launch_handoff": {
+      "durationMs": 360,
+      "curve": "emphasized",
+      "scale": "from measured center bounds to actual toolbar bounds",
+      "opacity": [
+        1,
+        1
+      ],
+      "homeAlpha": [
+        0,
+        1
+      ]
+    },
+    "shared_player": {
+      "durationMs": 380,
+      "curve": "standard",
+      "scale": "actual cover bounds",
+      "opacity": [
+        0.85,
+        1
+      ]
+    },
+    "page": {
+      "durationMs": 240,
+      "curve": "standard",
+      "offsetDp": 12,
+      "opacity": [
+        0,
+        1
+      ]
+    },
+    "cover": {
+      "durationMs": 320,
+      "curve": "standard",
+      "scale": [
+        0.985,
+        1
+      ],
+      "opacity": [
+        0,
+        1
+      ]
+    },
+    "live_color": {
+      "durationMs": 460,
+      "curve": "standard",
+      "from": "current displayed palette"
+    },
+    "lyrics_queue": {
+      "durationMs": 300,
+      "curve": "standard",
+      "offsetDp": 24,
+      "opacity": [
+        0,
+        1
+      ]
+    },
+    "gacha_selection": {
+      "durationMs": 420,
+      "curve": "emphasized",
+      "scale": [
+        0.97,
+        1
+      ],
+      "note": "simple free music shuffle; no artificial delay or prize mechanic"
+    },
+    "press": {
+      "durationMs": 100,
+      "curve": "standard",
+      "scale": [
+        1,
+        0.975
+      ]
+    },
+    "menu": {
+      "durationMs": 180,
+      "curve": "enter",
+      "scale": [
+        0.96,
+        1
+      ],
+      "opacity": [
+        0,
+        1
+      ]
+    },
+    "scan": {
+      "durationMs": 200,
+      "curve": "standard",
+      "note": "determinate only if actual total available"
+    },
+    "loading": {
+      "durationMs": 900,
+      "curve": "linear",
+      "note": "only active while requested content pending, static for reduced motion"
+    },
+    "confirmation": {
+      "durationMs": 240,
+      "curve": "standard",
+      "scale": [
+        0.96,
+        1
+      ],
+      "opacity": [
+        0.4,
+        1
+      ],
+      "haptic": "single platform confirmation, only if enabled"
+    },
+    "lyra_hold": {
+      "durationMs": 3000,
+      "curve": "linear",
+      "from": "actual press duration",
+      "cancel": "drag threshold, pointer up, background; commit once"
+    }
+  },
+  "policies": {
+    "reduceMotion": "skip spatial motion; opacity <=100ms or instant if animator scale zero",
+    "interrupt": "retarget from displayed value; no stacked animations",
+    "background": "stop clocks, effects, video surface and decorative draws; audio lifecycle unchanged",
+    "thermal": "downgrade visual effects only; use platform thermal status and app lifecycle",
+    "frameBudgetMs": {
+      "60Hz": 16.67,
+      "90Hz": 11.11,
+      "120Hz": 8.33
+    }
+  }
+}

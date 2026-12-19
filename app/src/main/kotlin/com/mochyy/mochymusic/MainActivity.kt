@@ -638,9 +638,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val qoreAppearance = com.mochyy.mochymusic.ui.theme.rememberQoreAppearance()
         MochyTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
+            qore = qoreAppearance,
+            artworkColor = themeColor,
         ) {
             // a look theme's paper goes behind everything, and its screen shader over everything
             val lookPaper = com.mochyy.mochymusic.modules.skin.ActiveSkin.theme?.color { background }
@@ -1324,6 +1327,7 @@ class MainActivity : ComponentActivity() {
                                                 },
                                             )
                                     ) {
+                                    com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop(Modifier.fillMaxSize())
                                     com.mochyy.mochymusic.ui.screens.settings.modules.ModuleAppBackground(
                                         currentRoute = currentRoute,
                                         modifier = Modifier.fillMaxSize(),

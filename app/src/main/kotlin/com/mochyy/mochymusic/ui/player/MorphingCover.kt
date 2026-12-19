@@ -1493,11 +1493,19 @@ private fun PlayerBackdropCrossfade(
         ) {
             if (ambient != null) {
                 // one for every song: its colours drift to the next song's by themselves, on the player's clock
-                AmbientBackdrop(
-                    colors = ambient,
-                    time = { warpTimeState.floatValue },
-                    modifier = Modifier.requiredSize(maxWidth, maxHeight),
-                )
+                if (com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground != null ||
+                    com.mochyy.mochymusic.modules.skin.ActiveSkin.theme != null) {
+                    AmbientBackdrop(
+                        colors = ambient,
+                        time = { warpTimeState.floatValue },
+                        modifier = Modifier.requiredSize(maxWidth, maxHeight),
+                    )
+                } else {
+                    com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop(
+                        modifier = Modifier.requiredSize(maxWidth, maxHeight),
+                        player = true,
+                    )
+                }
             } else if (backgroundStyle != PlayerBackgroundStyle.COVER_GRADIENT) {
                 // one instance for every song since these styles ease between songs themselves, a second copy for the outgoing song had no colours yet and showed as a dark flash
                 PlayerBackgroundContent(

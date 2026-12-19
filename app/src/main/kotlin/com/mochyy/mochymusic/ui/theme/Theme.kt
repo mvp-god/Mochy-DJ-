@@ -40,6 +40,8 @@ const val ForceDarkTheme = true
 fun MochyTheme(
     darkTheme: Boolean = ForceDarkTheme,
     pureBlack: Boolean = false,
+    qore: QoreAppearance = QoreAppearance(),
+    artworkColor: Color = DefaultThemeColor,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -87,16 +89,30 @@ fun MochyTheme(
     }
 
     val look = ActiveSkin.theme
-    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look) {
-        if (darkTheme && pureBlack) {
-            baseColorScheme.pureBlack(true)
-        } else {
-            baseColorScheme
-        }.withLook(look)
+    val effectiveQore = if (pureBlack) qore.copy(mode = "amoled") else qore
+    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look, effectiveQore, artworkColor) {
+        val tones = effectiveQore.colors(artworkColor)
+        val branded = if (effectiveQore.global && darkTheme && look == null) {
+            baseColorScheme.copy(
+                primary = tones.accent,
+                onPrimary = Color.Black,
+                primaryContainer = tones.glow,
+                onPrimaryContainer = Color.White,
+                secondary = tones.gold,
+                onSecondary = Color.Black,
+                surface = tones.surface,
+                background = tones.surface,
+                surfaceVariant = tones.glow,
+                onSurfaceVariant = Color.White,
+                surfaceTint = tones.surface
+            )
+        } else baseColorScheme
+        (if (darkTheme && pureBlack) branded.pureBlack(true) else branded).withLook(look)
     }
 
     val resolvedFonts = AppFonts.resolvedFonts()
     val typography = remember(resolvedFonts) { appTypography(resolvedFonts) }
+    CompositionLocalProvider(LocalQoreAppearance provides effectiveQore, LocalQoreArtworkSeed provides artworkColor) {
     MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
@@ -113,6 +129,7 @@ fun MochyTheme(
                 content = content
             )
         }
+    }
     }
 }
 

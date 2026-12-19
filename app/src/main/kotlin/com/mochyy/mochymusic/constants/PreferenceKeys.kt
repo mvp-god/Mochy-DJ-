@@ -746,7 +746,7 @@ enum class PlayerCoverStyle {
 // whole player presets picked in the player selector, the flagship can be edited, the turntable has its disc label and the poster its visualizer, and the others are complete designs of their own that can each be turned sideways
 enum class PlayerStyle(val displayName: String, val selectorName: String) {
     // the flagship as it is now: frosted cover fade, moving cover colours, the new buttons and bottom bar
-    FLAGSHIP("Flagship", "Flagship"),
+    FLAGSHIP("HiQore Signature", "Signature Player"),
     /** the flagship with a record player for its cover, whose arm is the seek bar */
     TURNTABLE("Turntable", "Turntable"),
     // the song's youtube video across the whole screen, turned sideways, with its lyrics in a pane

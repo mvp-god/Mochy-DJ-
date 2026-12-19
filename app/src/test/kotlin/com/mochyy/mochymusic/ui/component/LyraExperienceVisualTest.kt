@@ -40,6 +40,13 @@ class LyraExperienceVisualTest {
         assertTrue(LyraWavePolicy.amplitude("Speaking",1f)>LyraWavePolicy.amplitude("Speaking",0f))
         assertTrue(LyraWavePolicy.amplitude("Listening",.8f)>LyraWavePolicy.amplitude("Listening",.1f))
     }
+    @Test fun absentVoiceSignalDoesNotFakeWave() {
+        for (state in listOf("Listening", "Speaking")) {
+            assertEquals(0f,LyraWavePolicy.amplitude(state,null),.001f)
+            assertEquals(0f,LyraWavePolicy.amplitude(state,Float.NaN),.001f)
+            assertEquals(0f,LyraWavePolicy.amplitude(state,0f),.001f)
+        }
+    }
     @Test fun silentAndIdleDoNotReactToStaleSignal() {
         assertEquals(LyraWavePolicy.amplitude("Silent",null),LyraWavePolicy.amplitude("Silent",1f),.001f)
         assertEquals(LyraWavePolicy.amplitude("Idle",null),LyraWavePolicy.amplitude("Idle",1f),.001f)

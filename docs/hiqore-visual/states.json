@@ -1,0 +1,85 @@
+{
+  "states": [
+    {
+      "id": "idle",
+      "label": "En espera",
+      "behavior": "state icon, static, no redraw"
+    },
+    {
+      "id": "listening",
+      "label": "Escuchando",
+      "behavior": "mic RMS only; flat if no data"
+    },
+    {
+      "id": "processing",
+      "label": "Procesando petición",
+      "behavior": "non-audio orbit; indeterminate"
+    },
+    {
+      "id": "searching",
+      "label": "Buscando música",
+      "behavior": "non-audio orbit; indeterminate"
+    },
+    {
+      "id": "preparing",
+      "label": "Preparando sesión",
+      "behavior": "progress from actual stage or indeterminate"
+    },
+    {
+      "id": "announcing",
+      "label": "Anunciando",
+      "behavior": "voice output envelope only; flat if unavailable"
+    },
+    {
+      "id": "confirmed",
+      "label": "Acción confirmada",
+      "behavior": "single check animation"
+    },
+    {
+      "id": "enabled",
+      "label": "Lyra activada",
+      "behavior": "single enable animation"
+    },
+    {
+      "id": "disabled",
+      "label": "Lyra desactivada",
+      "behavior": "static low contrast still legible"
+    },
+    {
+      "id": "muted",
+      "label": "Locutor silenciado",
+      "behavior": "static subdued waveform"
+    },
+    {
+      "id": "error",
+      "label": "Sin conexión / error",
+      "behavior": "static error icon; retry only on request"
+    }
+  ],
+  "signal": {
+    "unit": "normalized 0..1 RMS supplied by existing engine",
+    "attackMs": 70,
+    "releaseMs": 160,
+    "sampleCapHz": 30,
+    "noSignal": "flat; never invent voice telemetry"
+  },
+  "gesture": {
+    "tap": "open existing request sheet",
+    "longPressMs": 3000,
+    "drag": "move within safe content bounds only",
+    "persist": "existing preferences adapter; normalized coordinates"
+  },
+  "precedence": [
+    "error",
+    "disabled",
+    "muted",
+    "listening",
+    "announcing",
+    "preparing",
+    "searching",
+    "processing",
+    "confirmed",
+    "enabled",
+    "idle"
+  ]
+}

@@ -151,7 +151,7 @@ fun LibraryHomeScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         LibraryScaffold(
-            title = stringResource(R.string.filter_library),
+            title = if (tab == LibraryTab.Local) "HiQore Local" else stringResource(R.string.filter_library),
             subtitle = null,
             searchPlaceholder = when (tab) {
                 LibraryTab.Local -> stringResource(R.string.library_local_search)

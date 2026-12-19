@@ -1,0 +1,11 @@
+HiQore Music — formerly Mochi DJ
+
+HiQore Music is derived from Mochy Music, created by realidkroo and distributed
+under GNU General Public License v3.0:
+https://github.com/realidkroo/mochy-music
+
+This fork includes independently developed DJ, Lyra and visual experience
+changes and retains the original licensing and attribution. Mochy Music is
+itself based on ViviMusic and Metrolist. All existing third-party notices,
+licenses and README credits continue to apply; see LICENSE, README.md and
+the original third-party NOTICE files.

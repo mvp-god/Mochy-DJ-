@@ -490,7 +490,7 @@ private fun ColumnScope.AboutSheetContent(
     Box(Modifier.fillMaxWidth()) {
         // zero-size layout places the spinning ring behind the top icon without pushing the column down
         VersionRing(
-            text = "MOCHY $installed",
+            text = "HIQORE $installed",
             scrollProgress = { scrollState.value / ringScrollRangePx },
             modifier =
                 Modifier
@@ -532,9 +532,9 @@ private fun ColumnScope.AboutSheetContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_mochy_mark),
+                        painter = painterResource(R.drawable.hiqore_mark),
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = Color.Unspecified,
                         modifier = Modifier.size(38.dp),
                     )
                 }
@@ -548,7 +548,7 @@ private fun ColumnScope.AboutSheetContent(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.about_mochy_music_version, installed),
+                    text = stringResource(R.string.hiqore_about_version, installed),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
@@ -573,6 +573,19 @@ private fun ColumnScope.AboutSheetContent(
                     letterSpacing = (-0.4).sp,
                 )
             }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.hiqore_about_attribution),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MenuRowSurface)
+                    .clickable { context.openUrl("https://github.com/realidkroo/mochy-music") }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            )
 
             Spacer(Modifier.height(18.dp))
             SectionHeader(stringResource(R.string.about_actions))

@@ -1,3 +1,7 @@
+# HiQore Music
+
+HiQore Music is the visual evolution of Mochi DJ, a GPL-3.0 fork of [Mochy Music](https://github.com/realidkroo/mochy-music) created by realidkroo. It keeps the upstream authors and third-party credits below; the rebrand does not change ownership of the upstream code. The software remains free and open source.
+
 <img width="1799" height="927" alt="Frame 420" src="https://github.com/user-attachments/assets/27c15815-ac02-4785-99b8-9dc9d7ffd4a2" />
 
 <div align="center">
@@ -243,6 +247,8 @@ Forks are welcome, that's what open source is for! Just two asks:
 ---
 
 ## These incredible project helped mochy a lot! check them out too :3
+
+- **Mochy Music** by [realidkroo](https://github.com/realidkroo/mochy-music) — the upstream Android project from which HiQore Music is forked.
 
 - **ViviMusic** by [vivizzz007Z](https://github.com/vivizzz007Z) )[Their repo](https://github.com/vivizzz007/vivi-music)) -- For the base app. This app is a fork from this project.
 - **Metrolist** by [Mostafa Alagamy](https://github.com/mostafaalagamy) ([Repository](https://github.com/mostafaalagamy/Metrolist)) -- For the base framework.

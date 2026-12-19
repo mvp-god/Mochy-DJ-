@@ -166,7 +166,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (customBg) Color.Transparent else Color.Black),
+            .background(if (customBg || com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.global) Color.Transparent else Color.Black),
     ) {
         Box(
             modifier = Modifier
@@ -329,6 +329,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         )
                         return@Column
                     }
+                    QoreAppearancePanel(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                     AnimatedContent(
                         targetState = isGridView,
                         transitionSpec = {
@@ -501,9 +502,9 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
             titleContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_mochy_mark),
-                        contentDescription = "Mochy",
-                        tint = Color.White,
+                        painter = painterResource(R.drawable.hiqore_mark),
+                        contentDescription = "HiQore Music",
+                        tint = Color.Unspecified,
                         modifier = Modifier.size(SettingsMarkSize),
                     )
                     Text(

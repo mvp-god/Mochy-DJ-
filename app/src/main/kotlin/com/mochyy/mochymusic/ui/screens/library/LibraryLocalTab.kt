@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.ui.screens.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,10 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -77,12 +82,19 @@ internal fun LazyListScope.libraryLocalTab(
 @Composable
 private fun LocalImportCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     LocalCard(onClick = onClick, modifier = modifier) {
-        LocalCardTitle(stringResource(R.string.lib_local_import_here))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LocalCardTitle(stringResource(R.string.lib_local_import_here), modifier = Modifier.weight(1f))
+            Icon(
+                painter = painterResource(R.drawable.music_note),
+                contentDescription = null,
+                tint = Color(0xFF9BDEB1),
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = count.toString(),
-                color = SearchColors.Secondary,
+                color = SearchColors.Primary,
                 style = TextStyle(
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.Thin,
@@ -104,11 +116,13 @@ private fun LocalImportCard(count: Int, onClick: () -> Unit, modifier: Modifier 
 
 @Composable
 private fun LocalCard(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(SearchColors.Tile)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF204139), SearchColors.Tile)))
+            .border(1.dp, Brush.linearGradient(listOf(Color(0x668ED6B1), Color(0x229BDEB1))), shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
@@ -117,9 +131,10 @@ private fun LocalCard(onClick: () -> Unit, modifier: Modifier = Modifier, conten
 }
 
 @Composable
-private fun LocalCardTitle(text: String) {
+private fun LocalCardTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
+        modifier = modifier,
         color = SearchColors.Primary,
         fontSize = 20.sp,
         lineHeight = 24.sp,

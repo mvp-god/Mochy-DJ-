@@ -378,9 +378,12 @@ internal fun LyraHomePanel(
         val examples = remember(es) { LyraCommandGuide.examples.map { if (es) it.es else it.en } }
         var sample by remember { mutableIntStateOf(0) }
         val status = when {
+            listening -> localized("Escuchando…", "Listening…")
             busy -> localized("Buscando…", "Searching…")
             preparing -> localized("Preparando tu sesión…", "Preparing your session…")
+            speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
             message.isNotBlank() -> message
+            !fmEnabled -> localized("Locutor silenciado", "DJ muted")
             else -> localized("Tu asistente musical", "Your music assistant")
         }
         val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
@@ -393,15 +396,15 @@ internal fun LyraHomePanel(
                     modifier = Modifier.fillMaxWidth()) { page ->
                     val guide = page == 1
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
+                        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(56.dp), micLevel)
                             Column(Modifier.weight(1f)) {
                                 Text(if (guide) localized("Comandos", "Commands") else "Lyra", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                                 Text(if (guide) "«${examples[sample]}»" else status, color = LyraPalette.pale,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                             }
+                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,

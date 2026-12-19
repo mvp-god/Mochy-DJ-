@@ -11,6 +11,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,23 +51,25 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget
 import kotlinx.coroutines.delay
 
 /** Shared visual identity. Canvas artwork is original, sharp at every density and needs no bitmap. */
 internal object LyraPalette {
-    val ink = Color(0xFF101F1B)
-    val pale = Color(0xFFE3F3DE)
-    val lime = Color(0xFFCBEA7C)
-    val panel = Brush.linearGradient(listOf(Color(0xDB142820), Color(0xC6274B36), Color(0xC93C452A)))
-    val rim = Brush.linearGradient(listOf(Color(0xA6D3EEC5), Color(0x302C6746), Color(0x85E3D67D)))
+    val ink = Color(0xFF10271F)
+    val pale = Color(0xFFDDEBE2)
+    val lime = Color(0xFFC0F36B)
+    val panel = Brush.linearGradient(listOf(Color(0xE0142D26), Color(0xC8173929), Color(0xD02F3E24)))
+    val rim = Brush.linearGradient(listOf(Color(0x66C5E4CE), Color(0x1F307D3E), Color(0x59E6BD4E)))
     fun colors(state: LyraVisualState): Pair<Color, Color> = when (state) {
-        LyraVisualState.Idle -> Color(0xFF99CC77) to Color(0xFFE6DB88)
-        LyraVisualState.Listening -> Color(0xFF47DDB2) to Color(0xFFB9E97C)
-        LyraVisualState.Thinking -> Color(0xFFA2C878) to Color(0xFFF1CB75)
-        LyraVisualState.Speaking -> Color(0xFF65D6A5) to Color(0xFFD7ED84)
-        LyraVisualState.Silent -> Color(0xFF818B85) to Color(0xFFB2B9B3)
+        LyraVisualState.Idle -> Color(0xFF66C337) to Color(0xFFE6BD4E)
+        LyraVisualState.Listening -> Color(0xFF7CDCA2) to lime
+        LyraVisualState.Thinking -> lime to Color(0xFFE6BD4E)
+        LyraVisualState.Speaking -> Color(0xFF66C337) to Color(0xFFE6BD4E)
+        LyraVisualState.Silent -> Color(0xFF8C9B91) to Color(0xFFB2B9B3)
     }
 }
 internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Silent }
@@ -75,51 +78,70 @@ internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Silen
 internal fun LyraEmblem(state: LyraVisualState, modifier: Modifier = Modifier, microphoneLevel: Float? = null) {
     val context = LocalContext.current
     val motion = AppMotion.durationScale.scaleFactor
-    val speechLevel = if (state == LyraVisualState.Speaking && motion > 0f) LyraSpeechMeter.level.collectAsState().value else null
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val canAnimate = foreground && motion > 0f
+    // Do not subscribe to the PCM meter while hidden, muted, or on a reduced-motion display.
+    val speechLevel = if (state == LyraVisualState.Speaking && canAnimate) LyraSpeechMeter.level.collectAsState().value else null
     val phase = remember { Animatable(0f) }
-    val reactive = when (state) {
+    val voiceState = state == LyraVisualState.Listening || state == LyraVisualState.Speaking
+    val reactive = if (!canAnimate) null else when (state) {
         LyraVisualState.Listening -> microphoneLevel
         LyraVisualState.Speaking -> speechLevel
         else -> null
     }
     val amplitude = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = LyraWavePolicy.amplitude(state.name, reactive), animationSpec = tween(110), label = "Lyra envelope"
+        targetValue = LyraWavePolicy.amplitude(state.name, reactive),
+        animationSpec = if (canAnimate) tween(110) else snap(), label = "Lyra envelope"
     )
-    LaunchedEffect(state, motion) {
+    LaunchedEffect(state, motion, foreground) {
         phase.snapTo(0f)
-        if (state == LyraVisualState.Idle && motion > 0f && PlaybackWorkBudget.current(context).extraPrefetch) {
-            phase.animateTo(1f,tween(2300,easing = LinearEasing))
-            phase.snapTo(0f)
-        }
-        if (state !in setOf(LyraVisualState.Idle, LyraVisualState.Silent) && motion > 0f && PlaybackWorkBudget.current(context).extraPrefetch) {
+        // An indeterminate processing mark is not a sound meter. Idle and muted never loop.
+        if (canAnimate && state == LyraVisualState.Thinking) {
             while (PlaybackWorkBudget.current(context).extraPrefetch) {
-                phase.animateTo(1f, tween(if (state == LyraVisualState.Thinking) 2300 else 1750, easing = LinearEasing))
+                phase.animateTo(1f, tween(2300, easing = LinearEasing))
                 phase.snapTo(0f)
             }
         }
     }
     val colors = LyraPalette.colors(state)
+    val tint = remember(colors) { Brush.horizontalGradient(listOf(colors.first, colors.second)) }
     Canvas(modifier) {
+        if (state == LyraVisualState.Thinking) {
+            val diameter = size.minDimension * .52f
+            val origin = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+            val ring = Stroke(width = (size.minDimension * .036f).coerceAtLeast(1f), cap = StrokeCap.Round)
+            drawCircle(colors.first.copy(alpha = .18f), radius = diameter / 2f, style = ring)
+            drawArc(colors.second, -90f + phase.value * 360f, 92f, false, topLeft = origin,
+                size = Size(diameter, diameter), style = ring)
+            return@Canvas
+        }
         val center = size.height * .5f
         val left = size.width * .10f
         val span = size.width * .80f
-        val height = size.height * (if (motion == 0f) LyraWavePolicy.amplitude(state.name, null) else amplitude.value)
-        val t = phase.value * 2.0 * PI
-        val tint = Brush.horizontalGradient(listOf(colors.first, colors.second))
-        for (layer in 0..2) {
+        // The presence of a signal, not the decorative animation, determines the voice envelope.
+        // An absent, invalid or silent meter is rendered flat even when speech/listening is active.
+        val signalPresent = reactive?.let { it.isFinite() && it > 0f } == true
+        val height = size.height * when {
+            voiceState && !signalPresent -> 0f
+            !canAnimate -> LyraWavePolicy.amplitude(state.name, null)
+            else -> amplitude.value
+        }
+        val layers = if (height > 0f && state != LyraVisualState.Silent) 3 else 1
+        for (layer in 0 until layers) {
             val path = Path()
             for (i in 0..48) {
                 val u = i / 48f
                 val envelope = sin(PI * u).toFloat().let { it * it }
-                val phaseOffset = layer * .52
-                val wave = sin(2.0 * PI * (u * 2.05) - t + phaseOffset) * .72 +
-                    sin(2.0 * PI * (u * 3.0) + t * .55 + phaseOffset) * .28
+                val phaseOffset = layer * .38
+                val wave = sin(2.0 * PI * (u * 1.35) + phaseOffset) * .86 +
+                    sin(2.0 * PI * (u * 2.2) + phaseOffset) * .14
                 val x = left + span * u
                 val y = center + height * envelope * wave.toFloat() * (1f - layer * .12f)
                 if (i == 0) path.moveTo(x,y) else path.lineTo(x,y)
             }
-            drawPath(path, tint, alpha = if (layer == 0) 1f else if (layer == 1) .36f else .18f,
-                style = Stroke(width = (size.minDimension * if (layer == 0) .043f else .026f).coerceAtLeast(1f), cap = StrokeCap.Round))
+            drawPath(path, tint, alpha = if (layer == 0) 1f else if (layer == 1) .30f else .14f,
+                style = Stroke(width = (size.minDimension * if (layer == 0) .043f else .024f).coerceAtLeast(1f), cap = StrokeCap.Round))
         }
     }
 }
@@ -192,7 +214,7 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
             confirming = false
         }
     }
-    Box(modifier.clip(CircleShape).background(Brush.linearGradient(if (enabled) listOf(Color(0xFF173128).copy(alpha = opacity), Color(0xFF3A492C).copy(alpha = opacity)) else listOf(Color(0xFF29332F).copy(alpha = opacity), LyraPalette.ink.copy(alpha = opacity))))
+    Box(modifier.clip(CircleShape).background(Brush.linearGradient(if (enabled) listOf(Color(0xFF16382B).copy(alpha = opacity), Color(0xFF314429).copy(alpha = opacity)) else listOf(Color(0xFF29332F).copy(alpha = opacity), LyraPalette.ink.copy(alpha = opacity))))
         .border(1.dp, LyraPalette.rim, CircleShape)
         .pointerInput(Unit) {
             awaitEachGesture {

@@ -1,0 +1,6 @@
+# Estado de recursos
+- Listos para revisión visual: 5 capas del símbolo, 3 variantes SVG, 7+ PNG, adaptive foreground/background/mono, 4 fondos SVG y PNG, 26 iconos, tokens y contratos, muestras estáticas de 4 interfaces, storyboard. SVG/PNG renderizados con Inkscape. Los recursos de identidad requieren aprobación de fidelidad del trazado.
+- Prototipo HTML/CSS/JS completo como maqueta de navegación, con estados de Lyra, lanzamiento, entornos, controles y áreas de biblioteca. Sintaxis JS revisada; no fue posible ejecutar Chromium local (binario ausente). No se afirma prueba en navegador, audio, táctil ni Android.
+- Android: VectorDrawable/AVD, icono adaptativo, ejemplo LyraWaveView.kt, pendientes de compilar y validar. La simulación de reflejo del storyboard no equivale a animación ya verificada dentro de HiQore.
+- Producción pendiente: medidas de CPU/GPU/memoria, contraste final sobre video, compatibilidad de temas/Look, instalación por encima de 3.0, comportamiento de módulos, pruebas reales de fluidez, biblioteca y reproductor. No incluir arte de portada ficticio en producción.
+- Reanudación: integrar selectivamente con el código comprobado de 3.0; conservar firma y app ID. No declarar 3.1 aprobada antes de comprobar CI y dispositivo.

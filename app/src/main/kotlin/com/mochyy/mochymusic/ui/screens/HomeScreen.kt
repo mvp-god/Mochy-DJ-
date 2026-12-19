@@ -502,9 +502,31 @@ fun AllTimeHitsCard(
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-private val HomeMarkWidth = 31.dp
-private val HomeMarkHeight = 34.dp
+private val HomeMarkWidth = 44.dp
+private val HomeMarkHeight = 44.dp
 private val HomeTopBarRise = 16.dp
+
+@Composable
+private fun HiQoreHomeBrand(modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = painterResource(R.drawable.hiqore_mark),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.launchMarkTarget().size(HomeMarkWidth, HomeMarkHeight),
+        )
+        Text(
+            text = "HiQore Music",
+            color = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.launchRise(order = 0, distance = HomeTopBarRise),
+        )
+    }
+}
 
 // home before the player service is up, the top bar, hero and bones in exactly the same places so the swap to the real thing can't be seen
 @Composable
@@ -546,14 +568,7 @@ private fun HomeShell() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_mochy_mark),
-                contentDescription = "Mochy",
-                tint = Color.White,
-                modifier = Modifier
-                    .launchMarkTarget()
-                    .size(HomeMarkWidth, HomeMarkHeight)
-            )
+            HiQoreHomeBrand()
             Box(
                 modifier = Modifier
                     .launchRise(order = 0, distance = HomeTopBarRise)
@@ -1506,6 +1521,29 @@ fun HomeScreen(
                     }
                 }
 
+                // Keep the native ranking and its existing visibility preference. Render it once,
+                // directly below Lyra rather than using a second listening-history query.
+                if (!launchHold && HomeSection.MostPlayed in homeSections) {
+                    mostPlayedSongsForHome?.takeIf { it.isNotEmpty() }?.let { mostPlayed ->
+                        homeItem("most_played_title", revealSeen, "title") {
+                            HomeSectionTitle(
+                                title = "HiQore Top",
+                                onClick = { navController.navigate("section_detail/most_played") },
+                            )
+                        }
+                        homeItem("most_played_list", revealSeen, "trackGrid") {
+                            HomeTrackGrid(
+                                items = mostPlayed,
+                                state = quickPicksLazyGridState,
+                                rowSpacing = 6.dp,
+                                columnWidth = trackColumnWidth,
+                                key = { _, song -> song.id },
+                                content = rankedTrackRow,
+                            )
+                        }
+                    }
+                }
+
                 if (!launchHold && !catalogAvailable && activeHomeServiceName == null) {
                     item(key = "byos_offline_banner", contentType = "byos_banner") {
                         ByosOfflineBanner(
@@ -1543,26 +1581,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        HomeSection.MostPlayed -> {
-                            mostPlayedSongsForHome?.takeIf { it.isNotEmpty() }?.let { mostPlayed ->
-                                homeItem("most_played_title", revealSeen, "title") {
-                                    HomeSectionTitle(
-                                        title = stringResource(R.string.home_most_played),
-                                        onClick = { navController.navigate("section_detail/most_played") },
-                                    )
-                                }
-                                homeItem("most_played_list", revealSeen, "trackGrid") {
-                                    HomeTrackGrid(
-                                        items = mostPlayed,
-                                        state = quickPicksLazyGridState,
-                                        rowSpacing = 6.dp,
-                                        columnWidth = trackColumnWidth,
-                                        key = { _, song -> song.id },
-                                        content = rankedTrackRow,
-                                    )
-                                }
-                            }
-                        }
+                        HomeSection.MostPlayed -> Unit // rendered immediately after Lyra above
                         HomeSection.History -> {
                             recentHistorySongs?.takeIf { it.isNotEmpty() }?.let { history ->
                                 homeItem("history_title", revealSeen, "title") {
@@ -1966,13 +1985,8 @@ fun HomeScreen(
 
                     // the brand mark over the hero, swapped for a bold home once the hero scrolls away, and it's where the launch intro lands the splash mark
                     Box(contentAlignment = Alignment.CenterStart) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mochy_mark),
-                            contentDescription = "Mochy",
-                            tint = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
+                        HiQoreHomeBrand(
                             modifier = Modifier
-                                .launchMarkTarget()
-                                .size(HomeMarkWidth, HomeMarkHeight)
                                 .graphicsLayer {
                                     val p = topBarProgressState.value
                                     val a = 1f - p

@@ -1,0 +1,92 @@
+package com.mochyy.mochymusic.ui.screens.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.component.SwitchPreference
+import com.mochyy.mochymusic.ui.theme.QoreModeKey
+import com.mochyy.mochymusic.ui.theme.QoreProfileKey
+import com.mochyy.mochymusic.ui.theme.QoreGlobalKey
+import com.mochyy.mochymusic.ui.theme.QoreIntensityKey
+import com.mochyy.mochymusic.ui.theme.QoreShadeKey
+import com.mochyy.mochymusic.ui.theme.QoreMotionKey
+import com.mochyy.mochymusic.utils.rememberPreference
+
+@Composable
+internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val (mode, setMode) = rememberPreference(QoreModeKey, "original")
+    val (profile, setProfile) = rememberPreference(QoreProfileKey, "balanced")
+    val (global, setGlobal) = rememberPreference(QoreGlobalKey, true)
+    val (intensity, setIntensity) = rememberPreference(QoreIntensityKey, 0.68f)
+    val (shade, setShade) = rememberPreference(QoreShadeKey, 0.32f)
+    val (motion, setMotion) = rememberPreference(QoreMotionKey, true)
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Qore Ambient", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(if (expanded) R.string.qore_close else R.string.qore_customize))
+                }
+            }
+            if (expanded) {
+                QoreChoice(stringResource(R.string.qore_environment), mode, listOf(
+                    "original" to "HiQore Original", "dynamic" to "HiQore Dynamic",
+                    "amoled" to "HiQore AMOLED", "cinema" to "HiQore Cinema"
+                ), setMode)
+                QoreChoice(stringResource(R.string.qore_profile), profile, listOf(
+                    "economy" to stringResource(R.string.qore_economy),
+                    "balanced" to stringResource(R.string.qore_balanced),
+                    "immersive" to stringResource(R.string.qore_immersive)
+                ), setProfile)
+                SwitchPreference(title = { Text(stringResource(R.string.qore_global)) }, checked = global, onCheckedChange = setGlobal)
+                SwitchPreference(title = { Text(stringResource(R.string.qore_motion)) }, checked = motion, onCheckedChange = setMotion)
+                QoreSlider(stringResource(R.string.qore_intensity), intensity, setIntensity)
+                QoreSlider(stringResource(R.string.qore_shade), shade, setShade)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QoreChoice(title: String, current: String, options: List<Pair<String, String>>, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(options.firstOrNull { it.first == current }?.second ?: options.first().second)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { onChange(value); open = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun QoreSlider(title: String, value: Float, onChange: (Float) -> Unit) {
+    var pending by remember(value) { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
+    Text(title)
+    Slider(value = pending, onValueChange = { pending = it }, onValueChangeFinished = { onChange(pending) })
+}

@@ -1,4 +1,5 @@
 // App.kt
+// HiQore Music is a GPL-3.0 fork of Mochy Music (realidkroo): https://github.com/realidkroo/mochy-music
 
 package com.mochyy.mochymusic
 

@@ -266,13 +266,17 @@ private fun PlayerSheet(
     // mochy's own styles keep their places and the module ones follow, one card each
     val ownStyles = remember { PlayerStyle.entries.filter { it != PlayerStyle.MODULE } }
     val firstModuleStyle = ownStyles.size
-    // the selector's columns, as indexes into playerStyles: the flagship with its older layouts under it
+    // HiQore's native phone player has one shared editor and a dedicated video view.
+    // Leave underlying style IDs intact: third-party looks, stored preferences and TV layouts
+    // keep their original contract, even though the phone selector is deliberately smaller.
     val selectorColumns = remember(moduleStyles, onTv) {
-        val own = PlayerStyle.selectorColumns.map { column -> column.map { it.ordinal } }
-        // a tv only offers the looks made for it
-        val shown = if (onTv) PlayerStyle.selectorColumns.map { column -> column.filter { it.availableOnTv }.map { it.ordinal } }.filter { it.isNotEmpty() } else own
+        val shown = if (onTv) {
+            PlayerStyle.selectorColumns.map { column -> column.filter { it.availableOnTv }.map { it.ordinal } }.filter { it.isNotEmpty() }
+        } else {
+            listOf(listOf(PlayerStyle.FLAGSHIP.ordinal), listOf(PlayerStyle.VIDEO.ordinal))
+        }
         val modules = moduleStyles.withIndex().groupBy({ it.value.group }, { firstModuleStyle + it.index }).values.toList()
-        modules + shown
+        shown + modules
     }
     val studio = com.mochyy.mochymusic.ui.player.studio.rememberPlayerStudioState(selectorColumns)
     val studioAnchors = remember { com.mochyy.mochymusic.ui.player.studio.StudioAnchors() }
@@ -336,6 +340,9 @@ private fun PlayerSheet(
         .let { if (it == PlayerStyle.MODULE && !hasModuleStyle) PlayerStyle.FLAGSHIP else it }
         // a phone's ipod or turntable picked before the tv had its own list lands on the flagship there
         .let { if (onTv && !it.availableOnTv) PlayerStyle.FLAGSHIP else it }
+        // Preserve the saved value for backwards compatibility; use Signature Player for
+        // former native phone layouts. Explicit full video and module players still work.
+        .let { if (!onTv && it != PlayerStyle.FLAGSHIP && it != PlayerStyle.MODULE && it != PlayerStyle.VIDEO) PlayerStyle.FLAGSHIP else it }
     // on a tv the lyrics are the player: they open with it, and the remote opens and closes them
     if (onTv) {
         val currentStyle by androidx.compose.runtime.rememberUpdatedState(playerStyle)

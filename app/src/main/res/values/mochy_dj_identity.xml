@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="mochy_dj_application_name" translatable="false">Mochi DJ</string></resources>
+<resources>
+    <string name="mochy_dj_application_name" translatable="false">HiQore Music</string>
+    <string name="hiqore_about_version" translatable="false">HiQore Music %1$s</string>
+    <string name="hiqore_about_attribution">Based on Mochy Music by realidkroo · https://github.com/realidkroo/mochy-music</string>
+</resources>
