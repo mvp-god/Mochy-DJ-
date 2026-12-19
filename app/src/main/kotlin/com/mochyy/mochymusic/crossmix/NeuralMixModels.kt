@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.crossmix
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
@@ -36,7 +37,7 @@ internal object NeuralMixModels {
 
     data class State(val installed: Boolean = false, val downloading: Boolean = false,
                      val progress: Float = 0f, val failed: Boolean = false, val enabled: Boolean = false,
-                     val profile: Int = 3)
+                     val profile: Int = 3, val safetyStopped: Boolean = false)
     private val mutable = MutableStateFlow(State())
     val state = mutable.asStateFlow()
     private fun prefs(context: Context) = context.getSharedPreferences("mochi_neural_mix_v1", Context.MODE_PRIVATE)
@@ -46,38 +47,81 @@ internal object NeuralMixModels {
     private fun present(context: Context, asset: Asset) =
         file(context, asset).length() == asset.bytes && prefs(context).getString(asset.file, null) == asset.sha256
     fun installed(context: Context) = assets.all { present(context, it) }
-    fun enabled(context: Context) = prefs(context).getBoolean("enabled", false) && installed(context)
-    fun profile(context: Context) = prefs(context).getInt("profile", 3).coerceIn(0, 3)
+    @Synchronized private fun migrateSafety(context: Context) {
+        val p = prefs(context)
+        if (p.getInt("stability_generation", 0) < 1) {
+            val hadModels = installed(context)
+            p.edit().putInt("stability_generation", 1).putBoolean("enabled", false)
+                .putInt("profile", 3).putBoolean("safety_stopped", hadModels).commit()
+        }
+    }
+    fun enabled(context: Context): Boolean {
+        migrateSafety(context)
+        return prefs(context).getBoolean("enabled", false) && installed(context)
+    }
+    fun profile(context: Context): Int {
+        migrateSafety(context)
+        return prefs(context).getInt("profile", 3).coerceIn(0, 3)
+    }
     fun refresh(context: Context) {
-        mutable.value = mutable.value.copy(installed = installed(context), enabled = enabled(context), profile = profile(context))
+        mutable.value = mutable.value.copy(installed = installed(context), enabled = enabled(context), profile = profile(context),
+            safetyStopped = prefs(context).getBoolean("safety_stopped", false))
     }
     fun setEnabled(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean("enabled", value && installed(context)).apply()
+        migrateSafety(context)
+        prefs(context).edit().putBoolean("enabled", value && installed(context)).putBoolean("safety_stopped", false).apply()
         refresh(context)
     }
     fun setProfile(context: Context, value: Int) {
+        migrateSafety(context)
         prefs(context).edit().putInt("profile", value.coerceIn(0, 3)).apply()
         refresh(context)
     }
     fun model(context: Context, asset: Asset): File? = file(context, asset).takeIf { present(context, asset) }
 
-    /** Local CPU budget. Thermal pressure and system saver always override a performance preference. */
+    /** Called only in playback process; explicitly fail closed when the worker dies or times out. */
+    fun suspendAfterWorkerFailure(context: Context) {
+        prefs(context).edit().putBoolean("enabled", false).putBoolean("safety_stopped", true).apply()
+        refresh(context)
+    }
+    @Volatile private var speechBusy = false
+    @Volatile private var settingsOpen = false
+    fun setSpeechBusy(value: Boolean) { speechBusy = value }
+    fun setSettingsOpen(value: Boolean) { settingsOpen = value }
+    // The worker uses the main process's verified files and an explicit IPC budget, not a stale preference snapshot.
+    fun workerModel(context: Context, asset: Asset): File? = file(context, asset).takeIf { it.isFile && it.length() == asset.bytes }
+
+    /** Sample system pressure at most once per second in each process. */
     private var thermalSampleAt = -1000L
     private var thermalSample = 0
     private var saverSample = false
-    @Synchronized fun budget(context: Context): NeuralThermalPolicy.Budget {
+    private var memorySafe = false
+    @Synchronized private fun sampleResources(context: Context) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < thermalSampleAt || now - thermalSampleAt >= 1000L) {
             val pm = context.getSystemService(PowerManager::class.java)
             thermalSample = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
             saverSample = pm?.isPowerSaveMode == true
+            memorySafe = runCatching {
+                val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
+                val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                NeuralThermalPolicy.memoryAllows(info.availMem, info.threshold, info.lowMemory, am.isLowRamDevice)
+            }.getOrDefault(false)
             thermalSampleAt = now
         }
-        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, profile(context))
+    }
+    @Synchronized fun budget(context: Context): NeuralThermalPolicy.Budget {
+        sampleResources(context)
+        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, profile(context), memorySafe, speechBusy, settingsOpen)
+    }
+    @Synchronized fun workerResourcesAllowed(context: Context): Boolean {
+        sampleResources(context)
+        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, 3, memorySafe).allowed
     }
 
     suspend fun download(context: Context) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            migrateSafety(context)
             if (OfflineMode.isOn) {
                 mutable.value = mutable.value.copy(failed = true, downloading = false)
                 return@withLock
@@ -93,8 +137,8 @@ internal object NeuralMixModels {
                     }
                     done += asset.bytes
                 }
-                prefs(context).edit().putBoolean("enabled", true).apply()
-                mutable.value = State(installed = true, progress = 1f, enabled = true, profile = profile(context))
+                prefs(context).edit().putBoolean("enabled", false).putBoolean("safety_stopped", false).apply()
+                mutable.value = State(installed = true, progress = 1f, enabled = false, profile = profile(context))
             } catch (cancel: CancellationException) {
                 mutable.value = mutable.value.copy(downloading = false)
                 refresh(context)
