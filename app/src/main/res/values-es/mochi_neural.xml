@@ -12,5 +12,6 @@
     <string name="neural_mix_remove">Eliminar modelos</string>
     <string name="neural_mix_download">Descargar modelos (32,2 MB)</string>
     <string name="neural_mix_failed">No se pudo descargar. Comprueba tu conexión e inténtalo de nuevo.</string>
-    <string name="neural_mix_thermal">El análisis se suspende con calor moderado o ahorro de batería del sistema. Las transiciones nativas siguen disponibles.</string>
+    <string name="neural_mix_thermal">El análisis se suspende con calor, poca memoria, ahorro de batería, locuciones o ajustes de Lyra. Las transiciones nativas siguen disponibles.</string>
+    <string name="neural_mix_safety_stopped">El análisis neuronal se desactivó por seguridad. Los modelos se conservan. Vuelve a activarlo solo si la reproducción es estable.</string>
 </resources>
