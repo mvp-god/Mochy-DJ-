@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neural_mix_title">Neural analysis</string>
+    <string name="neural_mix_desc">Beat This! identifies beats; Open-Unmix estimates vocal presence. Optional 32.2 MB download, analysis only.</string>
+    <string name="neural_mix_progress">Downloading: %1$d%%</string>
+    <string name="neural_mix_enable">Use neural analysis</string>
+    <string name="neural_mix_profile">Analysis performance</string>
+    <string name="neural_mix_saver">Battery saver</string>
+    <string name="neural_mix_balanced">Balanced</string>
+    <string name="neural_mix_performance">Performance</string>
+    <string name="neural_mix_automatic">Automatic</string>
+    <string name="neural_mix_remove">Delete models</string>
+    <string name="neural_mix_download">Download models (32.2 MB)</string>
+    <string name="neural_mix_failed">Download failed. Check your connection and try again.</string>
+    <string name="neural_mix_thermal">Analysis pauses during moderate heat or system battery saver. Native transitions remain available.</string>
+</resources>
