@@ -21,10 +21,10 @@ class FmDeliveryDirectorTest {
         assertFalse(saved.contains("música"))
         assertEquals(setOf(0),FmPhraseDiversity(saved).blocked(listOf("La música tiene su espacio.")))
     }
-    @Test fun avoidDoesNotConsumeOrChangePending() {
+    @Test fun newExclusionChangesUnheardPendingWithoutConsumingIt() {
         val r=FmPhraseRotation(draw={0})
         assertEquals(1,r.peek("song",3,setOf(0)))
-        assertEquals(1,r.peek("song",3,setOf(1)))
+        assertEquals(0,r.peek("song",3,setOf(1)))
         r.consume("song",3)
         assertEquals(2,r.peek("song",3,setOf(0,1)))
     }

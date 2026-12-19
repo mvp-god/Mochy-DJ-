@@ -208,7 +208,10 @@ internal object DjVoice {
     suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList(), opening: Boolean = false, ignoreCache: Boolean = false,
         subject: String? = null, genericAlternatives: List<String> = emptyList(),
         fallbackAlternatives: List<String> = emptyList(), dynamic: Boolean = false,
-        libraryDetail: String? = null, greetingFragment: String? = null): PreparedDjSpeech {
+        libraryDetail: String? = null, greetingFragment: String? = null,
+        cacheEligible: (String) -> Boolean = { true },
+        cacheCompatible: (String) -> Boolean = { true },
+        cacheRank: (String) -> Int = { 0 }): PreparedDjSpeech {
         if (provider != "fish") {
             diagnostic(context, "Android TTS · proveedor seleccionado")
             return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
@@ -276,33 +279,55 @@ internal object DjVoice {
                         return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
                     if (reuseCache) {
-                        // Reconstruct compatible hashes from earlier versions before using new metadata.
-                        for (alternative in LyraVoiceLibrary.candidates(message,alternatives).drop(1)) {
-                            if (cached(alternative)) return@withLock "Fish · biblioteca contextual"
-                        }
-                        if (scopeKey != null) {
-                            for (entry in store.compatible(scopeKey)) {
-                                val hit = store.hit(entry.key,context.cacheDir) ?: continue
-                                clips += hit; usedKeys += entry.key; actualText = entry.text
-                                return@withLock "Fish · biblioteca de la canción"
+                        // Choose an unused compatible alternative before older audio.
+                        // A known wrong time-band or unsafe scope is never eligible.
+                        fun allowed(raw: String, allowRepeated: Boolean): Boolean =
+                            cacheCompatible(raw) && (allowRepeated || (cacheEligible(raw) && (!cloudReady || cacheRank(raw) <= cacheRank(message))))
+                        fun alternativesHit(allowRepeated: Boolean): String? {
+                            for (alternative in LyraVoiceLibrary.candidates(message,alternatives).drop(1).sortedBy(cacheRank)) {
+                                if (allowed(alternative, allowRepeated) && cached(alternative))
+                                    return "Fish · biblioteca contextual"
                             }
-                        }
-                        if (!cloudReady) {
-                            if (subject != null) for (other in FmPersonality.values().filter { it != personality }) {
-                                val otherScope = LyraVoiceLibrary.scope(model,id,other.id,subject)
-                                for (entry in store.compatible(otherScope)) {
+                            if (scopeKey != null) {
+                                for (entry in store.compatible(scopeKey).sortedBy { cacheRank(it.text) }) {
+                                    if (!allowed(entry.text, allowRepeated)) continue
                                     val hit = store.hit(entry.key,context.cacheDir) ?: continue
                                     clips += hit; usedKeys += entry.key; actualText = entry.text
-                                    return@withLock "Fish · biblioteca de la canción"
+                                    return "Fish · biblioteca de la canción"
                                 }
                             }
-                            for (alternative in fallbackAlternatives.distinct().take(40)) {
-                                if (cached(alternative)) return@withLock "Fish · biblioteca contextual"
+                            if (!cloudReady && subject != null) {
+                                for (other in FmPersonality.values().filter { it != personality }) {
+                                    val otherScope = LyraVoiceLibrary.scope(model,id,other.id,subject)
+                                    for (entry in store.compatible(otherScope).sortedBy { cacheRank(it.text) }) {
+                                        if (!allowed(entry.text, allowRepeated)) continue
+                                        val hit = store.hit(entry.key,context.cacheDir) ?: continue
+                                        clips += hit; usedKeys += entry.key; actualText = entry.text
+                                        return "Fish · biblioteca de la canción"
+                                    }
+                                }
                             }
-                            // A title/detail clip is valid for the current song, even without its old lead.
+                            if (!cloudReady) {
+                                for (alternative in fallbackAlternatives.distinct().take(40).sortedBy(cacheRank)) {
+                                    if (allowed(alternative, allowRepeated) && cached(alternative))
+                                        return "Fish · biblioteca contextual"
+                                }
+                            }
+                            return null
+                        }
+                        alternativesHit(false)?.let { return@withLock it }
+                        if (!cloudReady) {
+                            // Detail-only playback avoids repeating a long expression.
                             if (libraryDetail != null && cachedSequence(libraryDetail))
                                 return@withLock "Fish · canción guardada"
-                            for (generic in genericAlternatives.distinct().take(8)) {
+                            for (generic in genericAlternatives.distinct().take(8).sortedBy(cacheRank)) {
+                                if (cacheEligible(generic) && cachedSequence(generic))
+                                    return@withLock "Fish · expresión reutilizada"
+                            }
+                            // If nothing fresh is available offline, preserve configured
+                            // Fish playback instead of introducing a loss of announcements.
+                            alternativesHit(true)?.let { return@withLock it }
+                            for (generic in genericAlternatives.distinct().take(8).sortedBy(cacheRank)) {
                                 if (cachedSequence(generic)) return@withLock "Fish · expresión reutilizada"
                             }
                         }
@@ -312,7 +337,7 @@ internal object DjVoice {
                     val candidates = parts.map { spoken(it) }
                     val reuse = reuseCache && FmVoiceModelPolicy.reuseFragments(candidates.size,candidates.all { store.contains(FishCachePolicy.key(model,id,it)) })
                     // Collect creates at most two useful clips for this actual intervention, never a mass download.
-                    val general = greetingFragment ?: genericAlternatives.takeIf { it.isNotEmpty() }?.let {
+                    val general = greetingFragment ?: genericAlternatives.filter { cacheEligible(it) && cacheRank(it) <= cacheRank(message) }.takeIf { it.isNotEmpty() }?.let {
                         it[(message.hashCode() and Int.MAX_VALUE) % it.size]
                     }
                     val reusablePrefix = general != null && store.contains(FishCachePolicy.key(model,id,spoken(general)))
@@ -437,7 +462,7 @@ internal object DjVoice {
                          onReady: (Long?) -> Unit = {}) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
-            val limiter = SpeechAudioProcessor(gain(context))
+            val limiter = SpeechAudioProcessor(gain(context), SpeechMasteringProfile.from(prefs(context).getString("speechMasteringProfile", null)))
             val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
                     enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -540,3 +565,4 @@ internal object DjVoice {
         try { playAll(context, prepared.files) } finally { prepared.files.forEach { removeTemporary(context, it) } }
     }
 }
+

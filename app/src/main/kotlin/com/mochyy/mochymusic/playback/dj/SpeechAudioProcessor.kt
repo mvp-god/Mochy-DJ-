@@ -8,7 +8,8 @@ import java.nio.ByteOrder
 
 @UnstableApi
 @Suppress("DEPRECATION")
-internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
+internal class SpeechAudioProcessor(private val gainDb: Int,
+    private val profile: SpeechMasteringProfile = SpeechMasteringProfile.ADAPTIVE) : AudioProcessor {
     private var pending = AudioProcessor.AudioFormat.NOT_SET
     private var buffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
@@ -54,7 +55,8 @@ internal class SpeechAudioProcessor(private val gainDb: Int) : AudioProcessor {
         ended = false
         if (pending != AudioProcessor.AudioFormat.NOT_SET) {
             frame = ShortArray(pending.channelCount)
-            limiter = SpeechLimiter(gainDb, pending.sampleRate, balance = true)
+            limiter = SpeechLimiter(gainDb, pending.sampleRate, balance = true,
+                profile = profile, channels = pending.channelCount)
         }
     }
     @Deprecated("Deprecated in AudioProcessor")

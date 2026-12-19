@@ -6,7 +6,7 @@ import kotlin.math.pow
 import kotlin.math.tan
 
 /** itu-r bs.1770-4 loudness with ebu r128 gating, plus ebu tech 3342 loudness range, fed every sample */
-internal class LoudnessMeter(private val sampleRate: Int, private val channels: Int) {
+internal class LoudnessMeter(private val sampleRate: Int, private val channels: Int, private val trackHistory: Boolean = true) {
 
     // the k-weighting's two stages for this rate, from their analog prototypes the way libebur128 derives them
     private val shelfB = DoubleArray(3)
@@ -24,6 +24,12 @@ internal class LoudnessMeter(private val sampleRate: Int, private val channels: 
     private var subEnergy = 0.0
     private var subIndex = 0
     private var nextBoundary = boundaryOf(1)
+
+    // Voice mastering only needs a short, K-weighted energy estimate, not a song history.
+    // This 100 ms block is not an integrated EBU R128 measurement.
+    var latestBlockLufs: Float = Float.NEGATIVE_INFINITY
+        private set
+    val completedBlocks: Int get() = subIndex
 
     // the last 30 sub-blocks of 100 ms, enough for a 3 s short-term window
     private val recent = DoubleArray(30)
@@ -81,11 +87,14 @@ internal class LoudnessMeter(private val sampleRate: Int, private val channels: 
 
     // 100 ms are in: one more momentary block (400 ms) and short-term window (3 s), each 75% or more overlapped
     private fun closeSubBlock() {
-        recent[subIndex % recent.size] = subEnergy / subFill
+        val blockEnergy = subEnergy / subFill
+        recent[subIndex % recent.size] = blockEnergy
+        if (!trackHistory) latestBlockLufs = lufs(blockEnergy)
         subIndex++
         nextBoundary = boundaryOf(subIndex + 1)
         subEnergy = 0.0
         subFill = 0
+        if (!trackHistory) return
         if (subIndex >= 4) {
             val block = meanOfLast(4)
             momentary.add(block)

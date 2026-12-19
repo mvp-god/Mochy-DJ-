@@ -313,7 +313,8 @@ fun AlbumMenu(
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = album.album.title,
-                                            items = songs.map(Song::toMediaItem)
+                                            items = songs.map(Song::toMediaItem),
+                                            restrictAutoplay = album.album.isLocal,
                                         )
                                     )
                                 }
@@ -332,13 +333,14 @@ fun AlbumMenu(
                             onClick = {
                                 onDismiss()
                                 if (songs.isNotEmpty()) {
-                                    album.album.playlistId?.let { playlistId ->
+                                    album.album.playlistId?.takeUnless { album.album.isLocal }?.let { playlistId ->
                                         playerConnection.service.getAutomix(playlistId)
                                     }
                                     playerConnection.playQueue(
                                         ListQueue(
                                             title = album.album.title,
-                                            items = songs.shuffled().map(Song::toMediaItem)
+                                            items = songs.shuffled().map(Song::toMediaItem),
+                                            restrictAutoplay = album.album.isLocal,
                                         )
                                     )
                                 }

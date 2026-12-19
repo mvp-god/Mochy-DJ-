@@ -6064,10 +6064,31 @@ class MusicService :
                         candidate.playerError == null) delay(50)
                     samePair() && candidate.playbackState == Player.STATE_READY && candidate.playerError == null
                 } == true
-                if (!ready) return@launch
-                while (samePair() && AdaptiveCrossmixPolicy.remainingWallMs(outgoing.duration,
+                if (!ready) {
+                    if (samePair()) crossmixStatus.tryEmit("CrossMix · respaldo sin pista lista; reproducción normal")
+                    return@launch
+                }
+                while (samePair() && candidate.playerError == null && AdaptiveCrossmixPolicy.remainingWallMs(outgoing.duration,
                     outgoing.currentPosition, outgoing.playbackParameters.speed) > AdaptiveCrossmixPolicy.MaxMs) delay(100)
                 if (!samePair() || !outgoing.isPlaying) return@launch
+
+                // READY at preparation time is not enough if the deck re-buffers later.
+                // Allow recovery only within the existing five-second overlap window,
+                // without reducing the outgoing volume until the incoming deck is ready.
+                fun launchBlocker() = AdaptiveCrossmixPolicy.launchBlocker(
+                    ready = candidate.playbackState == Player.STATE_READY,
+                    hasError = candidate.playerError != null,
+                )
+                if (launchBlocker() == AdaptiveCrossmixPolicy.LaunchBlocker.NOT_READY) {
+                    withTimeoutOrNull(AdaptiveCrossmixPolicy.MaxMs) {
+                        while (samePair() && launchBlocker() == AdaptiveCrossmixPolicy.LaunchBlocker.NOT_READY) delay(50)
+                    }
+                }
+                if (!samePair() || !outgoing.isPlaying) return@launch
+                launchBlocker()?.let { blocker ->
+                    crossmixStatus.tryEmit("CrossMix · respaldo: ${blocker.reason}; reproducción normal")
+                    return@launch
+                }
                 val duration = AdaptiveCrossmixPolicy.duration(outgoing.duration,
                     outgoing.currentPosition, outgoing.playbackParameters.speed) ?: return@launch
                 // Stop speech and release attenuation before the crossfade owns both gains.

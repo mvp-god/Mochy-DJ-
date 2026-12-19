@@ -11,12 +11,25 @@ import com.mochyy.mochymusic.models.MediaMetadata
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 
+/** Imported albums are already complete, and their IDs do not exist in the online catalog. */
+internal fun albumPlaybackQueue(album: AlbumWithSongs, startIndex: Int = 0): Queue =
+    if (album.album.isLocal) {
+        ListQueue(
+            title = album.album.title,
+            items = album.songs.map { it.toMediaItem() },
+            startIndex = startIndex,
+            restrictAutoplay = true,
+        )
+    } else {
+        LocalAlbumRadio(album, startIndex)
+    }
+
 class LocalAlbumRadio(
     private val albumWithSongs: AlbumWithSongs,
     private val startIndex: Int = 0,
 ) : Queue {
     override val preloadItem: MediaMetadata? = null
-    override val continuesAsRadio = true
+    override val continuesAsRadio = !albumWithSongs.album.isLocal
 
     private lateinit var playlistId: String
     private val endpoint: WatchEndpoint
@@ -35,9 +48,11 @@ class LocalAlbumRadio(
         )
     }
 
-    override fun hasNextPage(): Boolean = !firstTimeLoaded || continuation != null
+    override fun hasNextPage(): Boolean = !albumWithSongs.album.isLocal && (!firstTimeLoaded || continuation != null)
 
     override suspend fun nextPage(): List<MediaItem> = withContext(IO) {
+        // Protect callers that build this radio directly with a local album.
+        if (albumWithSongs.album.isLocal) return@withContext emptyList()
         if (!firstTimeLoaded) {
             playlistId = CatalogBackend.album(albumWithSongs.album.id).getOrThrow().album.playlistId
             val nextResult = CatalogBackend.next(endpoint, continuation).getOrThrow()

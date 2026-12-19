@@ -599,6 +599,16 @@ class CrossmixDirector(
             delay(40)
         }
         incoming.removeListener(errorListener)
+
+        // A paused deck may lose READY or its audio format before the scheduled hand-over.
+        // Do not touch the outgoing effect or promote an unready automatic transition.
+        fun automaticLaunchBlocker() = if (hasCustom) null else AdaptiveCrossmixPolicy.launchBlocker(
+            ready = incoming.playbackState == Player.STATE_READY,
+            hasError = incoming.playerError != null,
+            audioReady = inProcessor.configured,
+            audioSupported = !inProcessor.unsupported && outProcessor.canRender,
+        )
+
         // both sides must be able to render the transition, or neither is touched
         if (inProcessor.unsupported) {
             report("Formato de la siguiente pista no compatible con CrossMix", quietWhileMixing = true)
@@ -629,6 +639,12 @@ class CrossmixDirector(
         if (!waitForOutgoing(outgoing, item, estimatedPlayAt - ArmOutBeforePlayMs, requirePlaying = true)) {
             return giveUp(incoming)
         }
+        automaticLaunchBlocker()?.let { blocker ->
+            report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
+            giveUp(incoming)
+            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            return
+        }
 
         val prevSession = running?.takeIf { it.incoming === outgoing }
         val preserveChainDsp = prevSession != null
@@ -653,6 +669,16 @@ class CrossmixDirector(
             // the song changed in the last moment: put everything back
             outProcessor.clear()
             return giveUp(incoming)
+        }
+
+        // READY may change during the final short wait too. Undo our outgoing script
+        // before the fallback can take ownership; never promote a deck in BUFFERING.
+        automaticLaunchBlocker()?.let { blocker ->
+            outProcessor.clear()
+            report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
+            giveUp(incoming)
+            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            return
         }
 
         // If a custom transition arrived slightly after playAt (e.g. tight buffer load), trim initial delay instead of re-seeking

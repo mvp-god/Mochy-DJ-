@@ -21,4 +21,20 @@ class AdaptiveCrossmixPolicyTest {
         assertNull(AdaptiveCrossmixPolicy.duration(180000, 1000, Float.NaN))
         assertNull(AdaptiveCrossmixPolicy.duration(180000, -1, 1f))
     }
+    @Test fun rejectsDeckThatLostReadyBeforeLaunch() {
+        assertNull(AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false))
+        assertEquals(AdaptiveCrossmixPolicy.LaunchBlocker.NOT_READY,
+            AdaptiveCrossmixPolicy.launchBlocker(ready = false, hasError = false))
+    }
+    @Test fun refusesFailedDeckEvenIfItReportsReady() {
+        assertEquals(AdaptiveCrossmixPolicy.LaunchBlocker.PLAYER_ERROR,
+            AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = true))
+    }
+    @Test fun automaticMixNeedsConfiguredSupportedPcmButPlainFallbackDoesNot() {
+        assertEquals(AdaptiveCrossmixPolicy.LaunchBlocker.AUDIO_NOT_READY,
+            AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false, audioReady = false))
+        assertEquals(AdaptiveCrossmixPolicy.LaunchBlocker.AUDIO_UNSUPPORTED,
+            AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false, audioSupported = false))
+        assertNull(AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false))
+    }
 }

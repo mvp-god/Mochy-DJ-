@@ -10,6 +10,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.playback.dj.DjVoice
+import com.mochyy.mochymusic.playback.dj.SpeechMasteringProfile
 import com.mochyy.mochymusic.playback.queues.AdaptiveRadio
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,7 @@ internal fun MochyDjSettings() {
     var clockAligned by remember { mutableStateOf(prefs.getBoolean("clockAligned", true)) }
     var studio by remember { mutableStateOf(com.mochyy.mochymusic.playback.queues.StudioEditionResolver.mode(context)) }
     var gain by remember { mutableStateOf(DjVoice.gain(context).toFloat()) }
+    var mastering by remember { mutableStateOf(SpeechMasteringProfile.from(prefs.getString("speechMasteringProfile", null))) }
     var attack by remember { mutableStateOf(DjVoice.attack(context).toFloat()) }
     var release by remember { mutableStateOf(DjVoice.release(context).toFloat()) }
     var smartIntro by remember { mutableStateOf(prefs.getBoolean("fmSmartIntro", true)) }
@@ -312,11 +314,24 @@ internal fun MochyDjSettings() {
         Text("Música de fondo durante locución: ${music.toInt()} %")
         Slider(value = music, onValueChange = { music = it }, onValueChangeFinished = { prefs.edit().putInt("musicPercent", music.toInt()).apply() }, valueRange = 0f..20f)
         Text("Prioridad de voz: 0 % silencia la música; 5–10 % deja un fondo discreto. El volumen habitual se recupera al terminar.", style = MaterialTheme.typography.bodySmall)
-        Text("El locutor sigue el volumen interno de la música y la salida multimedia. Su voz se nivela automáticamente y tiene un limitador de picos. La ganancia ajusta la siguiente locución; no modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
+        Text("Procesamiento de voz", style = MaterialTheme.typography.titleMedium)
+        SpeechMasteringProfile.entries.forEach { profile ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = mastering == profile, onClick = {
+                    mastering = profile; prefs.edit().putString("speechMasteringProfile", profile.id).apply()
+                })
+                Text(profile.label)
+            }
+        }
+        Text(when (mastering) {
+            SpeechMasteringProfile.NATURAL -> "Ganancia manual y protección de picos, sin nivelación automática."
+            SpeechMasteringProfile.ADAPTIVE -> "Nivelación de sonoridad y compresión suave para equilibrar distintas voces."
+            SpeechMasteringProfile.RADIO -> "Mayor presencia vocal con compresión moderada y protección de picos."
+        } + " Se aplica desde la siguiente locución. No modifica el volumen del DAC.", style = MaterialTheme.typography.bodySmall)
         Text("Última salida solicitada: " + prefs.getString("fmSpeechRoute", "Sin locuciones recientes").orEmpty(), style = MaterialTheme.typography.bodySmall)
         Text("Ganancia del locutor: " + (if (gain > 0) "+" else "") + "${gain.toInt()} dB")
         Slider(value = gain, onValueChange = { gain = it }, onValueChangeFinished = { prefs.edit().putInt("gainDb", gain.toInt()).apply() }, valueRange = -12f..12f, steps = 23)
-        Text("Limitador de voz activo · techo -3 dBFS", style = MaterialTheme.typography.bodySmall)
+        Text("Protección de picos de voz activa; conserva las preferencias de volumen.", style = MaterialTheme.typography.bodySmall)
         Text("Descenso de música: ${attack.toInt()} ms")
         Slider(value = attack, onValueChange = { attack = it }, onValueChangeFinished = { prefs.edit().putInt("attackMs", attack.toInt()).apply() }, valueRange = 100f..1500f, steps = 13)
         Text("Recuperación de música: ${release.toInt()} ms")

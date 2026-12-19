@@ -26,8 +26,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private val rotation = FmPhraseRotation({ prefs.getString("fmRotation_" + it, null) }, { key, value -> prefs.edit().putString("fmRotation_" + key, value).apply() })
     private val intelligence = FmIntelligence(rotation)
     private val temporalCadence = FmTemporalCadence()
-    private val diversity = FmPhraseDiversity(prefs.getString("fmRecentTemplatesV2", null)) {
-        prefs.edit().putString("fmRecentTemplatesV2",it).apply()
+    private val diversity = FmPhraseDiversity(prefs.getString("fmPhraseHistoryV3", null)) {
+        prefs.edit().putString("fmPhraseHistoryV3",it).apply()
+    }
+    private val privateDiversity = FmPhraseDiversity()
+    private val privateRotation = FmPhraseRotation()
+    private fun phraseIndex(key: String, phrases: List<String>, remember: Boolean = historyAllowed()): Int {
+        val memory = if (remember) diversity else privateDiversity
+        val bag = if (remember) rotation else privateRotation
+        return bag.peek(key, phrases.size, memory.blocked(phrases), memory.preferred(phrases))
     }
     private val delivery = FmDeliveryDirector()
     private val continuity = FmContinuity()
@@ -54,7 +61,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     @Volatile var musicMultiplier = 1f
         private set
     private val personalities = FmPersonalityEngine { path -> app.assets.open(path).bufferedReader().use { it.readText() } }
-    private data class TemporalChoice(val key: String, val size: Int, val phrase: String, val band: FmTimeBand)
+    private data class TemporalChoice(val key: String, val size: Int, val phrase: String, val band: FmTimeBand, val index: Int)
 
     private fun temporalPhrase(profile: FmPersonality, hour: Int, mediaId: String): TemporalChoice? {
         if (!temporalCadence.prefersTemporal(mediaId)) return null
@@ -62,8 +69,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val bank = personalities.temporal
         val phrases = bank.entries(band, profile)
         val key = bank.rotationKey(band, profile)
-        val phrase = phrases[rotation.peek(key, phrases.size, diversity.blocked(phrases))]
-        return TemporalChoice(key, phrases.size, phrase, band)
+        val index = phraseIndex(key, phrases)
+        return TemporalChoice(key, phrases.size, phrases[index], band, index)
     }
     private var lastBlocked: String? = null
     private var transitionKey: String? = null
@@ -364,7 +371,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         val phrase=if(prefs.getBoolean("phrasesEnabled",true)) {
                             val contextual=if(historyAllowed()) continuity.prefix(next.mediaId,nextMeta?.artists?.singleOrNull()?.id,nextGenre) else null
                             temporalPhrase(style, localHour, next.mediaId)?.phrase ?: contextual ?:
-                                phrases[rotation.peek(personalities.rotationKey(style,FmIntervention.SONG),phrases.size,diversity.blocked(phrases))]
+                                phrases[phraseIndex(personalities.rotationKey(style,FmIntervention.SONG),phrases)]
                         } else null
                         val nextArtist=next.mediaMetadata.artist?.toString().orEmpty()
                         val text=(phrase?.trimEnd(':','.','…')?.replace("Mochy DJ","Mochi DJ")?.plus(": ") ?: "Suena ")+
@@ -393,11 +400,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val profile = delivery.select(plan, metadata?.let { contextLoader.snapshot(it).genre?.value }, localHour)
         val bank = personalities.bank(profile)
         val phrasesEnabled = prefs.getBoolean("phrasesEnabled", true)
-        val selectedPhrases = mutableListOf<Pair<FmIntervention, String>>()
+        val rememberAtPlan = historyAllowed()
+        val phraseMemory = if (rememberAtPlan) diversity else privateDiversity
+        val selectedPhrases = mutableListOf<FmPhraseUse>()
         fun choose(kind: FmIntervention): String {
             val phrases = bank.entries(kind)
-            val phrase = phrases[rotation.peek(personalities.rotationKey(profile,kind),phrases.size,diversity.blocked(phrases))]
-            selectedPhrases += kind to phrase
+            val rotationKey = personalities.rotationKey(profile, kind)
+            val index = phraseIndex(rotationKey, phrases, rememberAtPlan)
+            val phrase = phrases[index]
+            selectedPhrases += FmPhraseUse(phrase, rotationKey, index, phrases.size)
             return phrase.replace("Mochy DJ", "Mochi DJ")
         }
         val genre = metadata?.let { contextLoader.snapshot(it).genre?.value }
@@ -414,7 +425,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val detail = title + if (artist.isBlank()) "." else ", de " + artist + "."
         val lyraTemplates = if (songDue && lyraKind != null) LyraVoiceComposer.templates(profile,lyraKind) else emptyList()
         val lyraKey = "lyra_" + profile.id + "_" + lyraKind?.name
-        val lyraTemplate = lyraTemplates.takeIf { it.isNotEmpty() }?.let { it[rotation.peek(lyraKey,it.size,diversity.blocked(it))] }
+        val lyraIndex = lyraTemplates.takeIf { it.isNotEmpty() }?.let { phraseIndex(lyraKey,it,rememberAtPlan) }
+        val lyraTemplate = lyraIndex?.let { lyraTemplates[it] }
         val songText = if (opening) null else if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist) }
             ?: (songPhrase?.trimEnd(':', '.', '…')?.plus(": ") ?: "Suena ") + detail else null
         val cal = Calendar.getInstance()
@@ -425,7 +437,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             "radio" -> "En Mochi DJ, " + shortClock.replaceFirstChar { it.lowercase() }
             else -> shortClock
         } else null
-        val greeting = if (greetingDue) LyraVoiceComposer.greeting(cal.get(Calendar.HOUR_OF_DAY)) else null
+        val greeting = if (greetingDue) {
+            val base = LyraVoiceComposer.greeting(cal.get(Calendar.HOUR_OF_DAY))
+            if (phrasesEnabled && !opening) FmExpressiveVoice.render(choose(FmIntervention.GREETING), greeting = base.trimEnd('.')) else base
+        } else null
         val fact = if (factDue) choose(FmIntervention.FACT) else null
         val bulletinText = external?.let { FmExpressiveVoice.render(choose(if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS), data = it.text) }
         val contextText = contextFact?.let { FmExpressiveVoice.render(choose(FmIntervention.CONTEXT), data = it.text) }
@@ -506,11 +521,55 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 // Do not substitute a verified editorial fact during collection. Offline recovery may use
                 // a shorter verified same-song clip instead, and the session transcript follows actual audio.
                 val libraryDetail = titleDetail.takeIf { plainSong && (!opening || script?.fact == null) }
+                val plannedUses = if (opening) emptyList() else selectedPhrases +
+                    listOfNotNull(temporal?.let { FmPhraseUse(it.phrase, it.key, it.index, it.size, true) },
+                        lyraTemplate?.let { FmPhraseUse(it,lyraKey,lyraIndex ?: -1,lyraTemplates.size) })
+                fun songLead(raw: String) = raw.replace("Mochy DJ","Mochi DJ").trimEnd(':','.','…') + ": " + titleDetail
+                val currentBand = FmTimeBand.fromHour(localHour)
+                val renderedUses = buildList<Pair<String,FmPhraseUse>> {
+                    fun addUse(text: String, use: FmPhraseUse) {
+                        add(text to use)
+                        libraryGreeting?.let { add("$it $text" to use) }
+                    }
+                    if (plainSong && !opening && phrasesEnabled) {
+                        if (lyraTemplate != null) lyraTemplates.forEachIndexed { index, raw ->
+                            addUse(LyraVoiceComposer.render(raw,artist), FmPhraseUse(raw,lyraKey,index,lyraTemplates.size))
+                        } else {
+                            val songs = bank.entries(FmIntervention.SONG)
+                            songs.forEachIndexed { index, raw -> addUse(songLead(raw),
+                                FmPhraseUse(raw,personalities.rotationKey(profile,FmIntervention.SONG),index,songs.size)) }
+                            val temporals = personalities.temporal.entries(currentBand,profile)
+                            temporals.forEachIndexed { index, raw -> addUse(songLead(raw),
+                                FmPhraseUse(raw,personalities.temporal.rotationKey(currentBand,profile),index,temporals.size,true)) }
+                        }
+                    }
+                    if (plainSong) {
+                        for (lead in listOf("Suena","Aquí tienes","Abrimos esta sesión con"))
+                            addUse("$lead $titleDetail", FmPhraseUse(lead))
+                        addUse(titleDetail,FmPhraseUse(""))
+                        genericAlternatives.forEach { raw ->
+                            addUse(raw,FmPhraseUse(raw))
+                            addUse("$raw $titleDetail",FmPhraseUse(raw))
+                        }
+                    }
+                }
+                val wrongTimeLeads = if (plainSong) FmTimeBand.values().filter { it != currentBand }
+                    .flatMap { band -> FmPersonality.values().flatMap { personalities.temporal.entries(band,it) } }
+                    .map { FmPhraseDiversity.normalized(it) }.toSet() else emptySet()
+                val knownAlternatives = FmPhraseAlternatives(renderedUses,titleDetail,libraryGreeting,wrongTimeLeads)
+                val eligible = phraseMemory.freshness()
+                val rank = phraseMemory.rankSnapshot()
+                fun equivalent(text: String) = FmPhraseDiversity.normalized(text) == FmPhraseDiversity.normalized(speechText)
+                fun cacheUses(text: String): List<FmPhraseUse> = if (equivalent(text)) plannedUses
+                    else listOfNotNull(knownAlternatives.resolve(text))
                 suspend fun prepareVoice(ignoreCache: Boolean = false) = DjVoice.prepare(app, provider, speechText, prefix.takeIf { split },
                     titleDetail.takeIf { split }, profile, external?.kind == BulletinKind.NEWS, alternatives, opening = opening,
                     ignoreCache = ignoreCache, subject = safeSubject, genericAlternatives = genericAlternatives,
                     fallbackAlternatives = fallbackAlternatives, dynamic = hourDue || external != null,
-                    libraryDetail = libraryDetail, greetingFragment = libraryGreeting)
+                    libraryDetail = libraryDetail, greetingFragment = libraryGreeting,
+                    cacheEligible = { text -> cacheUses(text).all { eligible(it.template) } },
+                    cacheCompatible = { text -> equivalent(text) || knownAlternatives.resolve(text) != null },
+                    cacheRank = { text -> cacheUses(text).maxOfOrNull { rank(it.template) } ?: 0 })
                 var prepared = prepareVoice()
                 clips += prepared.files
                 ensureActive()
@@ -636,20 +695,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").putString("fmVoiceSource", voiceSource).apply()
                             if (songDue) {
                                 if (lyraKind != null && FmLyraReliability.requestConsumed(started, false)) LyraSpeechRequests.consume(id)
-                                if (!opening && lyraTemplate != null) { rotation.consume(lyraKey,lyraTemplates.size); diversity.consume(lyraTemplate) }
                                 gate.started(SystemClock.elapsedRealtime())
-                                temporalCadence.consumed(temporal != null && (prepared.spokenText == null || prepared.spokenText == speechText))
-                                if (temporal != null && (prepared.spokenText == null || prepared.spokenText == speechText)) {
-                                    rotation.consume(temporal.key, temporal.size)
-                                    diversity.consume(temporal.phrase)
-                                }
+                                temporalCadence.consumed(cacheUses(prepared.spokenText ?: speechText).any { it.temporal })
                                 if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
                             }
                             delivery.consumed(profile)
-                            if (prepared.spokenText == null || prepared.spokenText == speechText) selectedPhrases.forEach { (kind,phrase) ->
-                                rotation.consume(personalities.rotationKey(profile,kind),kind.countFor(profile))
-                                diversity.consume(phrase)
-                            }
+                            val spokenUses = cacheUses(prepared.spokenText ?: speechText)
+                            // Keep private announcements only in memory and never write song metadata.
+                            val remember = rememberAtPlan && historyAllowed()
+                            val actualRotation = if (remember) rotation else privateRotation
+                            val actualMemory = if (remember) diversity else privateDiversity
+                            spokenUses.forEach { use -> use.key?.let { actualRotation.consume(it,use.size,use.index) } }
+                            actualMemory.consumeAll(spokenUses.map { it.template })
                             prefs.edit().putString("fmActivePersonality",profile.label).apply()
                             if (factDue) facts.consumed()
                             if (greetingDue || sessionGreeting != null) intelligence.consumeGreeting()
@@ -767,3 +824,4 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     }
     fun close() { cancelForTransport(); scheduler.reset(); intro.clear(); bulletins.close(); contextLoader.clear(); contextEngine.reset(); cancel(); scope.cancel() }
 }
+

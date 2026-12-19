@@ -62,7 +62,7 @@ import com.mochyy.mochymusic.constants.HideExplicitKey
 import com.mochyy.mochymusic.constants.HideVideoSongsKey
 import com.mochyy.mochymusic.db.entities.Album
 import com.mochyy.mochymusic.extensions.toMediaItem
-import com.mochyy.mochymusic.playback.queues.LocalAlbumRadio
+import com.mochyy.mochymusic.playback.queues.albumPlaybackQueue
 import com.mochyy.mochymusic.ui.component.HomeCardHighlight
 import com.mochyy.mochymusic.ui.component.HomeCardSpacing
 import com.mochyy.mochymusic.ui.component.HomeCoverCard
@@ -197,12 +197,22 @@ fun AlbumScreen(
 
     fun play(startIndex: Int = 0, shuffled: Boolean = false) {
         val current = album ?: return
-        playerConnection.service.getAutomix(playlistId)
+        if (!current.album.isLocal) playerConnection.service.getAutomix(playlistId)
+        // The local library can play the complete file album without any catalog lookup.
+        // Keep the chosen disc/track when visibility filters hide earlier songs.
+        val selection = if (current.album.isLocal) current.copy(songs = filteredSongs) else current
+        if (selection.songs.isEmpty()) return
+        val selectedIndex = if (current.album.isLocal) {
+            val selectedId = current.songs.getOrNull(startIndex)?.id
+            selection.songs.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+        } else {
+            startIndex
+        }
         playerConnection.playQueue(
             if (shuffled) {
-                LocalAlbumRadio(current.copy(songs = current.songs.shuffled()))
+                albumPlaybackQueue(selection.copy(songs = selection.songs.shuffled()))
             } else {
-                LocalAlbumRadio(current, startIndex = startIndex)
+                albumPlaybackQueue(selection, startIndex = selectedIndex)
             }
         )
     }

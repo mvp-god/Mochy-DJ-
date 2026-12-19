@@ -54,9 +54,7 @@ internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
     // Changing delivery style must not make those same facts eligible again.
     fun rotationKey(profile: FmPersonality, kind: FmIntervention) =
         if (kind == FmIntervention.FACT) "personality_v2_common_facts"
-        else if (kind == FmIntervention.SONG && profile != FmPersonality.ORIGINAL)
-            "personality_v3_" + profile.id + "_" + kind.id
-        else "personality_v2_" + profile.id + "_" + kind.id
+        else "personality_v4_" + profile.id + "_" + kind.id
 }
 
 internal object FmExpressiveVoice {
@@ -83,3 +81,4 @@ internal object FmAdaptivePolicy {
     fun canResume(sameDeck: Boolean, sameTrack: Boolean, intentUnchanged: Boolean, routeUnchanged: Boolean, ready: Boolean, blocked: Boolean) =
         sameDeck && sameTrack && intentUnchanged && routeUnchanged && ready && !blocked
 }
+

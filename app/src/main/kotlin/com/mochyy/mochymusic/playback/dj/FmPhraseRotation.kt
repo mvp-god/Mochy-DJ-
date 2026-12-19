@@ -13,26 +13,30 @@ internal class FmPhraseRotation(
         Bag(parts.getOrNull(1).orEmpty().split(",").mapNotNull(String::toIntOrNull).filter { it in 0 until size }.toSet(),
             parts.firstOrNull()?.toIntOrNull()?.takeIf { it in 0 until size } ?: -1)
     }
-    fun peek(key: String, size: Int, avoid: Set<Int> = emptySet()): Int {
+    fun peek(key: String, size: Int, avoid: Set<Int> = emptySet(), preferred: Set<Int> = emptySet()): Int {
         require(size in 1..256)
         val b = bag(key, size)
-        b.pending?.takeIf { it in 0 until size }?.let { return it }
-        var options = (0 until size).filter { it !in b.used }
-        if (options.isEmpty()) options = (0 until size).toList()
-        if (options.size > 1) options = options.filter { it != b.last }
-        val fresh = options.filterNot { it in avoid }
-        if (fresh.isNotEmpty()) options = fresh
+        // Daily/family freshness wins over an earlier numeric shuffle cycle. A
+        // prepared but unheard draw cannot override newly consumed exclusions.
+        val all = (0 until size).toList()
+        val allowed = all.filterNot { it in avoid }.ifEmpty { all }
+        val prioritized = allowed.filter { it in preferred }.ifEmpty { allowed }
+        val unseen = prioritized.filterNot { it in b.used }.ifEmpty { prioritized }
+        val options = unseen.filterNot { it == b.last }.ifEmpty { unseen }
+        b.pending?.takeIf { it in options }?.let { return it }
         return options[draw(options.size)].also { b.pending = it }
     }
-    fun consume(key: String, size: Int) {
+    fun consume(key: String, size: Int, actualIndex: Int? = null) {
         val b = bag(key, size)
-        val index = b.pending ?: return
+        val index = actualIndex ?: b.pending ?: return
+        if (index !in 0 until size) return
         if ((0 until size).all { it in b.used }) b.used = emptySet()
         b.used = b.used + index
         b.last = index
         b.pending = null
         write(key, "${b.last};${b.used.joinToString(",")}")
     }
+
 }
 
 internal object FmVariedPhrases {
@@ -60,3 +64,4 @@ internal object FmVariedPhrases {
         return lead[(index - 1).coerceIn(0,3)] + " " + original
     }
 }
+

@@ -6,12 +6,16 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Gain in dB, then linked per-frame limiter with immediate attack and gradual release. */
-internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Boolean = false) {
+internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Boolean = false,
+    profile: SpeechMasteringProfile? = null, channels: Int = 1) {
     private val boost = 10.0.pow(db.coerceIn(-12, 12) / 20.0).toFloat()
-    private val release = (1f / (sampleRate.coerceAtLeast(1) * .060f)).coerceAtMost(1f)
+    private val release = (1f / (sampleRate.coerceAtLeast(1) * (profile?.releaseSeconds ?: .060f))).coerceAtMost(1f)
     private var reduction = 1f
     private val leveler = SpeechLeveler(sampleRate)
-    private val ceiling = if (balance) BalancedCeiling else Ceiling
+    private val mastering = profile?.takeUnless { it == SpeechMasteringProfile.NATURAL }
+        ?.let { SpeechMastering(sampleRate, channels, it) }
+    private val natural = profile == SpeechMasteringProfile.NATURAL
+    private val ceiling = profile?.ceiling ?: if (balance) BalancedCeiling else Ceiling
     private val ceilingInt = ceiling.toInt()
 
     fun apply(frame: ShortArray) {
@@ -22,8 +26,12 @@ internal class SpeechLimiter(db: Int, sampleRate: Int, private val balance: Bool
             if (magnitude > maxSample) maxSample = magnitude
         }
         val peak = maxSample.toFloat()
-        val leveled = if (balance) leveler.gain(frame) else 1f
-        val desiredGain = if (balance) (boost * leveled).coerceAtMost(4f) else boost
+        val desiredGain = when {
+            mastering != null -> mastering.gain(frame, boost, peak)
+            natural -> boost
+            balance -> (boost * leveler.gain(frame)).coerceAtMost(4f)
+            else -> boost
+        }
         val boosted = peak * desiredGain
         val limit = if (boosted > ceiling) ceiling / boosted else 1f
         reduction = min(limit, reduction + (1f - reduction) * release)
