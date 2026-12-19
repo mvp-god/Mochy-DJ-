@@ -92,6 +92,12 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
         }
         return file
     }
+    fun invalidate(key: String) {
+        val name = "$key.mp3"
+        if (!CacheName.matches(name)) return
+        val file = File(dir, name)
+        if (file.delete() || !file.exists()) remove(name)
+    }
     fun contains(key: String): Boolean = verified(key) != null
     fun readForStage(key: String): ByteArray? {
         val file = verified(key) ?: return null
@@ -136,4 +142,4 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
     }
 }
 
-internal data class PreparedDjSpeech(val files: List<File>, val source: String)
+internal data class PreparedDjSpeech(val files: List<File>, val source: String, val cacheKeys: Set<String> = emptySet())
