@@ -52,7 +52,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
 
     fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
         if (windows.isEmpty() || !NeuralMixModels.enabled(context) || jobs.size >= 2) return
-        val task = scope.async(start = CoroutineStart.LAZY) {
+        val task = scope.async<Unit>(start = CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
             fun allowed() = owner?.isActive == true && NeuralMixModels.enabled(context) &&
                 NeuralMixModels.budget(context).allowed
@@ -78,7 +78,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
                 memory.evictAll()
                 android.util.Log.w("NeuralCrossmix", "Optional analysis memory limit", error)
             } finally {
-                jobs.remove(id, owner)
+                jobs.computeIfPresent(id) { _, current -> if (current === owner) null else current }
             }
         }
         val old = jobs.putIfAbsent(id, task)
@@ -109,7 +109,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
 
     private fun read(id: String): NeuralEvidence? = runCatching {
         val file = file(id)
-        if (!file.isFile || file.length() !in 1..65536) return null
+        if (!file.isFile || file.length() !in 1L..65536L) return null
         DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
             require(input.readInt() == 1)
             val complete = input.readBoolean()
