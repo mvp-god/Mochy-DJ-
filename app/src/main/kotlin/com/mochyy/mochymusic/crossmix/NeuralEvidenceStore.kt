@@ -29,7 +29,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
         if (!NeuralMixModels.enabled(context) || !NeuralMixModels.budget(context).allowed) return false
         val cached = memory.get(id)
         if (cached != null && (!whole || cached.complete)) return false
-        if (jobs.containsKey(id) || jobs.size >= 2) return false
+        if (jobs.containsKey(id) || jobs.isNotEmpty()) return false
         val last = attempted.get(token(id, whole)) ?: return true
         return SystemClock.elapsedRealtime() - last > 15 * 60_000L
     }
@@ -52,12 +52,22 @@ internal class NeuralEvidenceStore(private val context: Context) {
 
     fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
         if (windows.isEmpty() || !NeuralMixModels.enabled(context) || jobs.size >= 2) return
+        val budget = NeuralMixModels.budget(context)
+        if (!budget.allowed || windows.any { !NeuralWire.validWindow(it.startMs, it.rate, it.stereo.size, budget.windowSeconds) } ||
+            (windows.size > 1 && !budget.tail)) return
         val task = scope.async<Unit>(start = CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
             fun allowed() = owner?.isActive == true && NeuralMixModels.enabled(context) &&
                 NeuralMixModels.budget(context).allowed
             try {
-                val result = NeuralInference.analyze(context, windows, complete, ::allowed)
+                val result = when (val outcome = NeuralProcessClient.analyze(context, windows, complete, budget, ::allowed)) {
+                    is NeuralProcessClient.Outcome.Ready -> outcome.evidence
+                    NeuralProcessClient.Outcome.Skipped -> null
+                    NeuralProcessClient.Outcome.Failed -> {
+                        NeuralMixModels.suspendAfterWorkerFailure(context)
+                        null
+                    }
+                }
                 if (result != null && allowed()) {
                     val old = memory.get(id)
                     // Don't replace a complete analysis with just a partial head.
@@ -87,7 +97,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
 
     /** Wait a small bounded time only; slow inference never holds the playback transition. */
     suspend fun settle(id: String) {
-        jobs[id]?.let { job -> withTimeoutOrNull(1500L) { job.join() } }
+        jobs[id]?.let { job -> withTimeoutOrNull(250L) { job.join() } }
     }
 
     fun current(id: String): NeuralEvidence? =
@@ -107,57 +117,13 @@ internal class NeuralEvidenceStore(private val context: Context) {
         return File(directory, digest.joinToString("") { "%02x".format(it.toInt() and 255) })
     }
 
-    private fun read(id: String): NeuralEvidence? = runCatching {
-        val file = file(id)
-        if (!file.isFile || file.length() !in 1L..65536L) return null
-        DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
-            require(input.readInt() == 1)
-            val complete = input.readBoolean()
-            val count = input.readInt()
-            require(count in 1..2)
-            fun longs(): LongArray {
-                val n = input.readInt()
-                require(n in 0..200)
-                return LongArray(n) { input.readLong() }
-            }
-            NeuralEvidence(complete, List(count) {
-                val start = input.readLong()
-                val end = input.readLong()
-                require(start >= 0 && end > start && end - start <= 19_000L)
-                val beats = longs()
-                val downs = longs()
-                val bpm = input.readFloat()
-                val confidence = input.readFloat()
-                val n = input.readInt()
-                require(n in 0..20)
-                val voice = FloatArray(n) { input.readFloat() }
-                require(bpm.isFinite() && confidence in 0f..1f && voice.all { it.isFinite() && it in -1f..1f })
-                NeuralSegment(start, end, beats, downs, bpm, confidence, voice)
-            })
-        }
-    }.getOrNull()
+    private fun read(id: String): NeuralEvidence? = NeuralWire.readEvidence(file(id))
 
     private fun write(id: String, value: NeuralEvidence) = runCatching {
         val target = file(id)
         val temp = File(directory, target.name + ".tmp")
         try {
-            DataOutputStream(BufferedOutputStream(temp.outputStream())).use { output ->
-                output.writeInt(1)
-                output.writeBoolean(value.complete)
-                output.writeInt(value.segments.size)
-                for (s in value.segments) {
-                    output.writeLong(s.startMs)
-                    output.writeLong(s.endMs)
-                    output.writeInt(s.beats.size)
-                    s.beats.forEach(output::writeLong)
-                    output.writeInt(s.downbeats.size)
-                    s.downbeats.forEach(output::writeLong)
-                    output.writeFloat(s.bpm)
-                    output.writeFloat(s.confidence)
-                    output.writeInt(s.voice.size)
-                    s.voice.forEach(output::writeFloat)
-                }
-            }
+            NeuralWire.writeEvidence(temp, value)
             require(temp.renameTo(target))
             val files = directory.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: emptyArray()
             if (files.size > 500) files.sortedBy { it.lastModified() }.take(files.size - 450).forEach { it.delete() }
