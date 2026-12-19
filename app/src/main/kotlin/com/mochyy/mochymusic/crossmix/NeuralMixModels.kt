@@ -62,10 +62,18 @@ internal object NeuralMixModels {
     fun model(context: Context, asset: Asset): File? = file(context, asset).takeIf { present(context, asset) }
 
     /** Local CPU budget. Thermal pressure and system saver always override a performance preference. */
-    fun budget(context: Context): NeuralThermalPolicy.Budget {
-        val pm = context.getSystemService(PowerManager::class.java)
-        val heat = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
-        return NeuralThermalPolicy.evaluate(heat, pm?.isPowerSaveMode == true, profile(context))
+    private var thermalSampleAt = -1000L
+    private var thermalSample = 0
+    private var saverSample = false
+    @Synchronized fun budget(context: Context): NeuralThermalPolicy.Budget {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < thermalSampleAt || now - thermalSampleAt >= 1000L) {
+            val pm = context.getSystemService(PowerManager::class.java)
+            thermalSample = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
+            saverSample = pm?.isPowerSaveMode == true
+            thermalSampleAt = now
+        }
+        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, profile(context))
     }
 
     suspend fun download(context: Context) = withContext(Dispatchers.IO) {
