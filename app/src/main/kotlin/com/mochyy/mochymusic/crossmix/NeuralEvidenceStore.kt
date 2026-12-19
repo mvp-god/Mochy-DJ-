@@ -78,7 +78,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
                 memory.evictAll()
                 android.util.Log.w("NeuralCrossmix", "Optional analysis memory limit", error)
             } finally {
-                jobs.computeIfPresent(id) { _, current -> if (current === owner) null else current }
+                jobs[id]?.let { if (it === owner) jobs.remove(id, it) }
             }
         }
         val old = jobs.putIfAbsent(id, task)
