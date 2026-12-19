@@ -6042,7 +6042,8 @@ class MusicService :
                 secondaryPlayer == null && outgoing.playWhenReady &&
                 audioPass.status.value is AudioPass.Status.Off &&
                 audioOutputs.mixer.value?.bitPerfect != true &&
-                outgoing.duration > 0 && outgoing.duration - outgoing.currentPosition > 1000L
+                AdaptiveCrossmixPolicy.duration(outgoing.duration, outgoing.currentPosition,
+                    outgoing.playbackParameters.speed) != null
             if (!samePair()) return@launch
             val candidate = runCatching { host.createIncoming(index, 0L, outgoing.playbackParameters) }.getOrNull()
                 ?: return@launch
@@ -6056,13 +6057,11 @@ class MusicService :
                     samePair() && candidate.playbackState == Player.STATE_READY && candidate.playerError == null
                 } == true
                 if (!ready) return@launch
-                while (samePair() && outgoing.duration - outgoing.currentPosition >
-                    5_000L * outgoing.playbackParameters.speed) delay(100)
+                while (samePair() && AdaptiveCrossmixPolicy.remainingWallMs(outgoing.duration,
+                    outgoing.currentPosition, outgoing.playbackParameters.speed) > AdaptiveCrossmixPolicy.MaxMs) delay(100)
                 if (!samePair() || !outgoing.isPlaying) return@launch
-                val available = ((outgoing.duration - outgoing.currentPosition) /
-                    outgoing.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
-                val duration = available.coerceAtMost(5_000L)
-                if (duration < 1_000L) return@launch
+                val duration = AdaptiveCrossmixPolicy.duration(outgoing.duration,
+                    outgoing.currentPosition, outgoing.playbackParameters.speed) ?: return@launch
                 // Stop speech and release attenuation before the crossfade owns both gains.
                 radioDj?.cancelForTransport()
                 outgoing.volume = targetVolume()
