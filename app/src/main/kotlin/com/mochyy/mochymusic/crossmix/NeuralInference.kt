@@ -100,7 +100,7 @@ internal object NeuralInference {
         val mean = b.map { 1.0 / (1.0 + exp(-beat[it].toDouble())) }.average().toFloat()
         val confidence = stable * mean
         val ms = LongArray(b.size) { startMs + b[it] * 20L }
-        val downs = peaks(down).mapNotNull { frame ->
+        val downs = peaks(down).asList().mapNotNull { frame ->
             val target = startMs + frame * 20L
             ms.minByOrNull { abs(it - target) }?.takeIf { abs(it - target) <= 100L }
         }.distinct().sorted().toLongArray()
