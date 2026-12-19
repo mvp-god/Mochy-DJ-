@@ -12,7 +12,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val neuralVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -310,9 +310,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             updateStatus("Solo introducciones · esperando ventana instrumental")
             return
         }
-        fun speechFitsWindow(durationMs: Long, attackMs: Long): Boolean =
-            FmSpeechWindow.fits(player.currentPosition, player.duration, transitionBoundaryMs(player),
-                player.playbackParameters.speed, durationMs, attackMs, DjVoice.release(app).toLong())
+        fun speechFitsWindow(durationMs: Long, attackMs: Long): Boolean {
+            val position = player.currentPosition
+            val speed = player.playbackParameters.speed
+            val releaseMs = DjVoice.release(app).toLong()
+            if (!FmSpeechWindow.fits(position, player.duration, transitionBoundaryMs(player),
+                    speed, durationMs, attackMs, releaseMs)) return false
+            // Manual overlay and explicit pauses retain their semantics; adaptive mode avoids vocals
+            // only when complete measured evidence exists for the proposed interval.
+            if (opening || mode != "adaptive") return true
+            val end = position + kotlin.math.ceil((durationMs + attackMs + releaseMs) * speed.toDouble()).toLong()
+            return neuralVoiceWindow(player, position, end) != false
+        }
         val mayPauseForPending = introEnabled && mode in setOf("adaptive", "pause") && pauseAllowed(player) &&
             readyKinds.any { it == FmIntervention.SONG || it == FmIntervention.GREETING }
         if (readyKinds.isNotEmpty() && !allowTransitionPreparation && !mayPauseForPending && !speechFitsWindow(6000L, DjVoice.attack(app).toLong())) {
