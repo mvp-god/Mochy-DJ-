@@ -111,6 +111,8 @@ internal object NeuralInference {
         setIntraOpNumThreads(threads)
         setInterOpNumThreads(1)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+        setCPUArenaAllocator(false)
+        setMemoryPatternOptimization(false)
     }
 
     private fun beat(session: OrtSession, window: NeuralPcmCapture.Window,
@@ -174,12 +176,11 @@ internal object NeuralInference {
 
     /** No ORT sessions retained after the job. At most one model resident at a time. */
     fun analyze(context: Context, windows: List<NeuralPcmCapture.Window>,
-                complete: Boolean, stillAllowed: () -> Boolean): NeuralEvidence? {
+                complete: Boolean, budget: NeuralThermalPolicy.Budget, stillAllowed: () -> Boolean): NeuralEvidence? {
         if (windows.isEmpty() || !stillAllowed()) return null
-        val budget = NeuralMixModels.budget(context)
         if (!budget.allowed) return null
-        val beatFile = NeuralMixModels.model(context, NeuralMixModels.beat) ?: return null
-        val vocalFile = NeuralMixModels.model(context, NeuralMixModels.vocal) ?: return null
+        val beatFile = NeuralMixModels.workerModel(context, NeuralMixModels.beat) ?: return null
+        val vocalFile = NeuralMixModels.workerModel(context, NeuralMixModels.vocal) ?: return null
         val env = OrtEnvironment.getEnvironment()
         val grids = arrayOfNulls<BeatGrid>(windows.size)
         val voices = arrayOfNulls<FloatArray>(windows.size)
