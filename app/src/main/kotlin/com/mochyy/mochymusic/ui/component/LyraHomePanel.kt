@@ -393,6 +393,7 @@ internal fun LyraHomePanel(
             preparing = preparing, visualVisible = !open)
     } else {
         val shape = RoundedCornerShape(22.dp)
+        val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current.value
         val pages = rememberPagerState(pageCount = { 2 })
         val examples = remember(es) { LyraCommandGuide.examples.map { if (es) it.es else it.en } }
         var sample by remember { mutableIntStateOf(0) }
@@ -425,7 +426,7 @@ internal fun LyraHomePanel(
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                             }
                             LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel,
-                                preparing = preparing, visible = !open && pages.currentPage == page && !guide)
+                                preparing = preparing, visible = !open && !obscured && pages.currentPage == page && !guide)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,

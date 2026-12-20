@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyraExperienceVisualTest {
+    @Test fun qoreMotionPreferenceStopsDecorativeLyraAnimation() {
+        for (state in listOf(LyraVisualState.Listening, LyraVisualState.Speaking, LyraVisualState.Thinking)) {
+            assertFalse(LyraMotionPolicy.mayAnimate(state, true, true, false, 1f, motionEnabled = false))
+            assertTrue(LyraMotionPolicy.mayAnimate(state, true, true, false, 1f, motionEnabled = true))
+        }
+    }
+
     @Test fun holdAndDragAreMutuallyExclusive() {
         assertTrue(LyraFloatingPolicy.isHold(3f,3f,8f))
         assertTrue(LyraFloatingPolicy.isDrag(7f,7f,8f))

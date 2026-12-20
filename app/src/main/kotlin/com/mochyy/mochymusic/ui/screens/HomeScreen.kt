@@ -516,7 +516,7 @@ private fun HiQoreHomeBrand(modifier: Modifier = Modifier) {
             modifier = Modifier.launchMarkTarget().size(HomeMarkWidth, HomeMarkHeight),
         )
         Text(
-            text = "HiQore Music",
+            text = stringResource(R.string.mochy_dj_application_name),
             color = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Bold,

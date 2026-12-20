@@ -76,8 +76,8 @@ internal object LyraMotionPolicy {
     fun active(state: LyraVisualState): Boolean =
         state == LyraVisualState.Listening || state == LyraVisualState.Thinking || state == LyraVisualState.Speaking
 
-    fun mayAnimate(state: LyraVisualState, foreground: Boolean, visible: Boolean, economy: Boolean, scale: Float): Boolean =
-        active(state) && foreground && visible && !economy && scale.isFinite() && scale > 0f
+    fun mayAnimate(state: LyraVisualState, foreground: Boolean, visible: Boolean, economy: Boolean, scale: Float, motionEnabled: Boolean = true): Boolean =
+        active(state) && foreground && visible && !economy && motionEnabled && scale.isFinite() && scale > 0f
 
     fun periodMs(state: LyraVisualState, preparing: Boolean, scale: Float): Long {
         val duration = when (state) {
@@ -156,7 +156,7 @@ internal fun LyraEmblem(
     val appearance = LocalQoreAppearance.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
-    val canAnimate = LyraMotionPolicy.mayAnimate(state, foreground, visible, appearance.economy, motion)
+    val canAnimate = LyraMotionPolicy.mayAnimate(state, foreground, visible, appearance.economy, motion, appearance.motion)
     var phase by remember { mutableFloatStateOf(0f) }
     var fullBudget by remember { mutableStateOf(false) }
     var severe by remember { mutableStateOf(false) }
@@ -183,7 +183,8 @@ internal fun LyraEmblem(
                 // Decorative highlight runs on display frames; the balanced / thermal profile
                 // waits between frames rather than continuously waking the rendering pipeline.
                 val interval = LyraMotionPolicy.frameIntervalMs(appearance.immersive, fullBudget, severe)
-                if (!appearance.immersive || !fullBudget) delay((interval - 8L).coerceAtLeast(1L))
+                // Throttle even on 120 Hz screens; align actual drawing to the next display frame.
+                delay((interval - 4L).coerceAtLeast(1L))
                 withFrameNanos {
                     val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
                     phase = (elapsed % period).toFloat() / period

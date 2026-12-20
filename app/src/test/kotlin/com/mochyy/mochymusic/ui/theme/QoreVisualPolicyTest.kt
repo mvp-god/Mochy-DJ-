@@ -6,6 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QoreVisualPolicyTest {
+    @Test fun saverAndSevereThermalUseTemporaryEconomyProfile() {
+        val requested = QoreAppearance(profile = "immersive", mode = "cinema", intensity = .7f)
+        assertEquals(requested.copy(profile = "economy"), QoreVisualBudgetPolicy.effective(requested, true, 0))
+        assertEquals(requested.copy(profile = "economy"), QoreVisualBudgetPolicy.effective(requested, false, 3))
+        assertEquals("immersive", requested.profile)
+    }
+
+    @Test fun moderateThermalLimitsOnlyImmersiveAndRecoveryRestoresPreference() {
+        val requested = QoreAppearance(profile = "immersive", motion = false)
+        assertEquals(requested.copy(profile = "balanced"), QoreVisualBudgetPolicy.effective(requested, false, 2))
+        assertEquals(requested, QoreVisualBudgetPolicy.effective(requested, false, 0))
+        val balanced = requested.copy(profile = "balanced")
+        assertEquals(balanced, QoreVisualBudgetPolicy.effective(balanced, false, 2))
+    }
+
     @Test fun economyAvoidsLiveGlassAndDecorativeMotion() {
         val appearance = QoreAppearance(profile = "economy")
         val glass = QoreGlassPolicy.tokens(appearance)

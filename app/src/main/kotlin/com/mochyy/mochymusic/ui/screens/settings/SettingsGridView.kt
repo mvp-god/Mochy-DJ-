@@ -71,7 +71,6 @@ import com.mochyy.mochymusic.ui.component.SettingsHighlight
 import com.mochyy.mochymusic.ui.component.containerTransformSource
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
 import com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute
-import com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationsRoute
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsGridPages
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModulesRoute
@@ -231,17 +230,8 @@ internal fun SettingsGridContent(
                     selected = selected == NowPlayingSettingsRoute,
                     transformKey = if (enableExpandTransform) settingsCardTransformKey(NowPlayingSettingsRoute) else null,
                     onClick = { openFromGridCard(NowPlayingSettingsRoute) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     artwork = { NowPlayingCardArtwork() },
-                )
-                SettingsGridCard(
-                    title = stringResource(R.string.app_manager),
-                    iconRes = R.drawable.network_node,
-                    selected = selected == AppManagerRoute,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(AppManagerRoute) else null,
-                    onClick = { openFromGridCard(AppManagerRoute) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { AppManagerCardArtwork() },
                 )
             }
             Row(

@@ -63,7 +63,7 @@ internal fun LyraSessionHost(service: MusicService) {
         LyraSessionStage.READY -> label("Tu sesión está lista", "Your session is ready")
         LyraSessionStage.SPEAKING -> label("Lyra presenta", "Lyra introduces")
     }
-    val motion = AppMotion.durationScale.scaleFactor
+    val motion = if (com.mochyy.mochymusic.ui.theme.qoreMotionActive(respectGlobal = false)) AppMotion.durationScale.scaleFactor else 0f
     val visual = when {
         frame.stage == LyraSessionStage.SPEAKING -> LyraVisualState.Speaking
         frame.stage == LyraSessionStage.READY -> LyraVisualState.Ready

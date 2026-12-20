@@ -12,9 +12,9 @@
 
     <!-- importación local -->
     <plurals name="local_import_skipped_formats">
-        <item quantity="one">Se omitió %1$d archivo que Mochy no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
-        <item quantity="many">Se omitieron %1$d archivos que Mochy no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
-        <item quantity="other">Se omitieron %1$d archivos que Mochy no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
+        <item quantity="one">Se omitió %1$d archivo que HiQore Music no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
+        <item quantity="many">Se omitieron %1$d archivos que HiQore Music no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
+        <item quantity="other">Se omitieron %1$d archivos que HiQore Music no puede reproducir aún (WMA, AIFF, APE, WavPack o DSD)</item>
     </plurals>
     <string name="local_import_folder_cap">Esa carpeta tiene más de %1$d canciones. Solo se añadieron las primeras %1$d.</string>
     <string name="local_import_pick_folder_hint">Para esta cantidad de canciones, añade la carpeta completa.</string>

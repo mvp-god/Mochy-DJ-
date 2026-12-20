@@ -41,6 +41,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
+import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +90,8 @@ internal val IconBgColor = Color(0xFF333338)
 @Composable
 fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null) {
     val focusManager = LocalFocusManager.current
+    val motionEnabled = qoreMotionActive()
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     val sheets = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
     val updateState by rememberUpdateState()
     val openDevSpace: (Int) -> Unit = { personIndex ->
@@ -112,7 +119,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                 navController.openSettingsPage(route)
             }
             else -> {
-                SettingsGridTransition.arm(route)
+                if (motionEnabled) SettingsGridTransition.arm(route) else SettingsGridTransition.clearPending()
                 navController.navigate(route)
             }
         }
@@ -157,7 +164,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
     // Animated fade for content when search bar is tapped
     val contentAlpha by animateFloatAsState(
         targetValue = if (isSearching) 0f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = if (motionEnabled) tween(durationMillis = 180, easing = FastOutSlowInEasing) else snap(),
         label = "contentAlpha"
     )
     // flips only at the ends of the fade, so the page isn't recomposed on every frame of it
@@ -187,9 +194,9 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
             // Search results view when user types
             AnimatedVisibility(
                 visible = query.text.isNotBlank(),
-                enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 20 },
-                exit = fadeOut(tween(120, easing = FastOutSlowInEasing))
+                enter = if (motionEnabled) fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(160, easing = FastOutSlowInEasing)) { 20 } else EnterTransition.None,
+                exit = if (motionEnabled) fadeOut(tween(120, easing = FastOutSlowInEasing)) else ExitTransition.None
             ) {
                 Column(
                     modifier = Modifier
@@ -345,8 +352,9 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                     AnimatedContent(
                         targetState = isGridView,
                         transitionSpec = {
-                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                            if (motionEnabled) fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
                                 fadeOut(tween(130, easing = FastOutSlowInEasing))
+                            else EnterTransition.None togetherWith ExitTransition.None
                         },
                         label = "settingsViewMode",
                     ) { gridMode ->
@@ -354,7 +362,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                             SettingsGridContent(
                                 recommendations = emptyList(),
                                 selected = selected,
-                                enableExpandTransform = pane == null,
+                                enableExpandTransform = pane == null && motionEnabled,
                                 open = open,
                                 openFromGridCard = openFromGridCard,
                             )
@@ -445,14 +453,6 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                         onClick = { open("modules") }
                                     )
 
-                                    // the whole app as nodes: which module answers search, streams, lyrics and the rest
-                                    CategoryBubble(
-                                        title = stringResource(R.string.app_manager),
-                                        iconRes = R.drawable.network_node,
-                                        selected = false,
-                                        onClick = { open(com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute) }
-                                    )
-
                                     // pages the modules that are on bring to settings, right under modules
                                     com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsPages(open = open, selected = selected)
                                 }
@@ -465,17 +465,37 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CategoryBubble(
-                            title = stringResource(R.string.hiqore_developer_settings),
+                            title = stringResource(R.string.advanced),
                             iconRes = R.drawable.settings,
-                            selected = selected == "experimental_settings",
-                            onClick = { open("experimental_settings") },
+                            selected = advancedExpanded,
+                            onClick = { advancedExpanded = !advancedExpanded },
                         )
-                        CategoryBubble(
-                            title = stringResource(R.string.hiqore_developer_playground),
-                            iconRes = R.drawable.settings,
-                            selected = selected == DevPlaygroundRoute,
-                            onClick = { open(DevPlaygroundRoute) },
-                        )
+                        AnimatedVisibility(
+                            visible = advancedExpanded,
+                            enter = if (motionEnabled) fadeIn(tween(180)) else EnterTransition.None,
+                            exit = if (motionEnabled) fadeOut(tween(120)) else ExitTransition.None,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CategoryBubble(
+                                    title = stringResource(R.string.app_manager),
+                                    iconRes = R.drawable.network_node,
+                                    selected = selected == com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute,
+                                    onClick = { open(com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute) },
+                                )
+                                CategoryBubble(
+                                    title = stringResource(R.string.hiqore_developer_settings),
+                                    iconRes = R.drawable.settings,
+                                    selected = selected == "experimental_settings",
+                                    onClick = { open("experimental_settings") },
+                                )
+                                CategoryBubble(
+                                    title = stringResource(R.string.hiqore_developer_playground),
+                                    iconRes = R.drawable.settings,
+                                    selected = selected == DevPlaygroundRoute,
+                                    onClick = { open(DevPlaygroundRoute) },
+                                )
+                            }
+                        }
                         CategoryBubble(
                             title = stringResource(R.string.hiqore_updates_title),
                             iconRes = R.drawable.update,

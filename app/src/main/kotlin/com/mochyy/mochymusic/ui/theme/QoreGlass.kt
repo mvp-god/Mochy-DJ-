@@ -66,7 +66,7 @@ fun Modifier.qoreGlassSurface(
             .then(if (border == null) Modifier else Modifier.border(border, shape))
     }
     val appearance = LocalQoreAppearance.current
-    val seed = LocalQoreArtworkSeed.current
+    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
     val tokens = remember(appearance.mode, appearance.profile) { QoreGlassPolicy.tokens(appearance) }
     val foundation = remember(tones, tokens, appearance.shade) {

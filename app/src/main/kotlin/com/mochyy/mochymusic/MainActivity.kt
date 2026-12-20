@@ -609,29 +609,26 @@ class MainActivity : ComponentActivity() {
 
             // pause dynamic theme extraction while the activity is stopped so background track changes don't decode covers or recompose hidden ui
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                playerConnection.service.currentMediaMetadata.collectLatest { song ->
-                    if (song?.thumbnailUrl != null) {
-                        withContext(Dispatchers.IO) {
-                            try {
-                                val result = imageLoader.execute(
-                                    ImageRequest.Builder(this@MainActivity)
-                                        .data(song.thumbnailUrl)
-                                        .size(112, 112)
-                                        .allowHardware(false)
-                                        .memoryCachePolicy(CachePolicy.DISABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .networkCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                )
-                                themeColor = result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
-                            } catch (e: Exception) {
-
-                                themeColor = selectedThemeColor
-                            }
+                playerConnection.service.currentMediaMetadata.map { it?.thumbnailUrl }.distinctUntilChanged().collectLatest { thumbnail ->
+                    themeColor = if (thumbnail == null) selectedThemeColor else withContext(Dispatchers.IO) {
+                        try {
+                            val result = imageLoader.execute(
+                                ImageRequest.Builder(this@MainActivity)
+                                    .data(thumbnail)
+                                    .size(112, 112)
+                                    .allowHardware(false)
+                                    .memoryCachePolicy(CachePolicy.DISABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .networkCachePolicy(CachePolicy.ENABLED)
+                                    .crossfade(false)
+                                    .build()
+                            )
+                            result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            selectedThemeColor
                         }
-                    } else {
-                        themeColor = selectedThemeColor
                     }
                     themeSettled = true
                 }
@@ -639,10 +636,26 @@ class MainActivity : ComponentActivity() {
         }
 
         val qoreAppearance = com.mochyy.mochymusic.ui.theme.rememberQoreAppearance()
+        val visualPower = remember { getSystemService(android.os.PowerManager::class.java) }
+        var visualSaver by remember { mutableStateOf(visualPower?.isPowerSaveMode == true) }
+        var visualThermal by remember {
+            mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0)
+        }
+        // Foreground-only environmental sampling; no service, audio or recommendation work.
+        LaunchedEffect(visualPower) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    visualSaver = visualPower?.isPowerSaveMode == true
+                    visualThermal = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
+                    delay(5_000L)
+                }
+            }
+        }
+        val visualAppearance = com.mochyy.mochymusic.ui.theme.QoreVisualBudgetPolicy.effective(qoreAppearance, visualSaver, visualThermal)
         MochyTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
-            qore = qoreAppearance,
+            qore = visualAppearance,
             artworkColor = themeColor,
         ) {
             // a look theme's paper goes behind everything, and its screen shader over everything
@@ -694,8 +707,9 @@ class MainActivity : ComponentActivity() {
                 val lookStartup = remember { introRequested && com.mochyy.mochymusic.ui.launch.LookStartup.armed(this@MainActivity) }
 
                 // the intro flies the splash mark into Home's logo, so it plays only when Home is first
+                val allowIntroMotion = com.mochyy.mochymusic.ui.theme.qoreMotionActive(respectGlobal = false)
                 val launchIntro = remember {
-                    val plays = introRequested && !lookStartup && (tabOpenedFromShortcut ?: defaultOpenTab) == NavigationTab.HOME
+                    val plays = introRequested && allowIntroMotion && !lookStartup && (tabOpenedFromShortcut ?: defaultOpenTab) == NavigationTab.HOME
                     introPlays = plays
                     if (introRequested && !plays) LaunchGate.skip()
                     // an anime icon's splash shows the icon itself, so the intro bounces out of it; every other launch starts from the bare mark

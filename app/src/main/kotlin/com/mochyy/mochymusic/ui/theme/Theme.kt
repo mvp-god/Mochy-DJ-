@@ -48,7 +48,7 @@ fun MochyTheme(
     val context = LocalContext.current
 
     // dynamic material you colour is deliberately not used since the app ships its own palette, the branch is gone rather than dead but present because the dynamic color schemes are api 31
-    val baseColorScheme = run {
+    val baseColorScheme = remember(darkTheme) {
 
         if (darkTheme) {
             darkColorScheme(
