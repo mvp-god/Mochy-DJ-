@@ -59,8 +59,16 @@ data class QoreAppearance(
 
 /** Apply transient power/thermal limits to visual effects only, never write saved preferences. */
 internal object QoreVisualBudgetPolicy {
-    fun effective(appearance: QoreAppearance, saver: Boolean, thermal: Int): QoreAppearance = when {
+    fun effective(
+        appearance: QoreAppearance,
+        saver: Boolean,
+        thermal: Int,
+        highVisualCapability: Boolean = false,
+    ): QoreAppearance = when {
         saver || thermal >= 3 -> appearance.copy(profile = "economy")
+        appearance.profile == "auto" -> appearance.copy(
+            profile = if (highVisualCapability && thermal == 0) "immersive" else "balanced"
+        )
         thermal >= 2 && appearance.immersive -> appearance.copy(profile = "balanced")
         else -> appearance
     }

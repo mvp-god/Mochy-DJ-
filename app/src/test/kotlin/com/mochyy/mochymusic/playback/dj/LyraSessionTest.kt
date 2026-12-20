@@ -2,6 +2,11 @@ package com.mochyy.mochymusic.playback.dj
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.collect
 
 class LyraSessionTest {
     private val track = FmContextSnapshot("a", "Sol", "Río",
@@ -46,6 +51,43 @@ class LyraSessionTest {
         val s = LyraSession()
         s.finishSelection(s.selecting())
         assertNull(s.state.value)
+    }
+    @Test fun completedPlaybackEmitsOneEventAndNeverReplaysIt() = runBlocking {
+        val s = LyraSession()
+        val events = mutableListOf<LyraSessionCompletion>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) { s.completed.collect { events += it } }
+        try {
+            val id = s.open("Sol", "Río")
+            assertFalse(s.complete(id, "track"))
+            s.advance(id, LyraSessionStage.VOICE)
+            s.advance(id, LyraSessionStage.READY)
+            assertFalse(s.complete(id, "track"))
+            s.advance(id, LyraSessionStage.SPEAKING)
+            assertTrue(s.complete(id, "track"))
+            assertFalse(s.complete(id, "track"))
+            yield()
+            assertEquals(listOf(LyraSessionCompletion(id, "track")), events)
+            assertNull(s.state.value)
+            assertTrue(s.completed.replayCache.isEmpty())
+        } finally {
+            collector.cancel()
+        }
+    }
+    @Test fun canceledOrSupersededOpeningCannotEmitPlayerEvent() {
+        val s = LyraSession()
+        val old = s.selecting()
+        val newer = s.selecting()
+        s.open("New", "Artist", newer)
+        s.open("Old", "Artist", old)
+        assertEquals(newer, s.state.value?.id)
+        assertFalse(s.complete(old, "track"))
+        s.close(newer)
+        assertFalse(s.complete(newer, "track"))
+    }
+    @Test fun presentationModesPreserveManualOption() {
+        assertEquals(LyraPresentationMode.AUTO_OPEN, LyraPresentationMode.from(null))
+        assertFalse(LyraPresentationMode.from("CLASSIC").opensPlayer)
+        assertTrue(LyraPresentationMode.from("CINEMATIC").opensPlayer)
     }
     @Test fun explicitSongStaysBrief() {
         val line = compose(kind = LyraSpeechKind.SONG)

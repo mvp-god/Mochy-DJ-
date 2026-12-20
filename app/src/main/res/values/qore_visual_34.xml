@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_visual_auto">Automatic</string>
+    <string name="qore_visual_auto_desc">Adjusts effects to device capability, temperature and power saving.</string>
+    <string name="qore_cover_studio">Cover Studio</string>
+    <string name="qore_cover_studio_mode">Signature backdrop</string>
+    <string name="qore_cover_studio_note">Shows still artwork when motion, power or data settings prevent live media.</string>
+    <string name="qore_cover_studio_zoom">Cover size</string>
+</resources>

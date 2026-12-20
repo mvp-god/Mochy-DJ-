@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_visual_auto">Automático</string>
+    <string name="qore_visual_auto_desc">Ajusta los efectos según la capacidad, temperatura y ahorro de energía del dispositivo.</string>
+    <string name="qore_cover_studio">Cover Studio</string>
+    <string name="qore_cover_studio_mode">Fondo de Signature</string>
+    <string name="qore_cover_studio_note">Muestra la carátula fija cuando los ajustes de movimiento, energía o datos limitan los fondos animados.</string>
+    <string name="qore_cover_studio_zoom">Tamaño de la carátula</string>
+</resources>

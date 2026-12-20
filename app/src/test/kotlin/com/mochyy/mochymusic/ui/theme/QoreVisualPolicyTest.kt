@@ -21,6 +21,28 @@ class QoreVisualPolicyTest {
         assertEquals(balanced, QoreVisualBudgetPolicy.effective(balanced, false, 2))
     }
 
+    @Test fun automaticVisualProfileIsConservativeAndRecoversWithoutPersistence() {
+        val requested = QoreAppearance(profile = "auto")
+        assertEquals("balanced", QoreVisualBudgetPolicy.effective(requested, false, 0).profile)
+        assertEquals("immersive", QoreVisualBudgetPolicy.effective(requested, false, 0, true).profile)
+        assertEquals("balanced", QoreVisualBudgetPolicy.effective(requested, false, 1, true).profile)
+        assertEquals("economy", QoreVisualBudgetPolicy.effective(requested, false, 3, true).profile)
+        assertEquals("economy", QoreVisualBudgetPolicy.effective(requested, true, 0, true).profile)
+        assertEquals("auto", requested.profile)
+    }
+
+    @Test fun opticalLensOnlyRunsForCapableNativeImmersiveGlass() {
+        val immersive = QoreAppearance(profile = "immersive")
+        assertEquals(.5f, QoreGlassPolicy.refraction(immersive, true, 33), .001f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive, false, 33), 0f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive, true, 32), 0f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive.copy(glassBlur = false), true, 33), 0f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive.copy(mode = "amoled"), true, 33), 0f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive.copy(profile = "economy"), true, 33), 0f)
+        assertEquals(0f, QoreGlassPolicy.refraction(immersive.copy(glassEdge = 0f), true, 33), 0f)
+        assertEquals(.5f, QoreGlassPolicy.refraction(immersive.copy(glassEdge = Float.NaN), true, 33), .001f)
+    }
+
     @Test fun economyAvoidsLiveGlassAndDecorativeMotion() {
         val appearance = QoreAppearance(profile = "economy")
         val glass = QoreGlassPolicy.tokens(appearance)

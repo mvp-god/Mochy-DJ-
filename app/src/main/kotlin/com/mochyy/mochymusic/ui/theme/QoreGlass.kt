@@ -57,6 +57,14 @@ internal object QoreGlassPolicy {
         return (base + (qoreUnit(appearance.glassOpacity) - .5f) * .24f).coerceIn(.68f, 1f)
     }
 
+    /**
+     * A native chrome-only lens: one bounded extra GPU pass on Android 13+,
+     * never on OLED black, economy, blur-disabled or legacy glass.
+     */
+    fun refraction(appearance: QoreAppearance, nativeGlass: Boolean, api: Int): Float =
+        if (api >= 33 && nativeGlass && appearance.glassEnabled && appearance.immersive &&
+            tokens(appearance).nativeBlur) qoreUnit(appearance.glassEdge) else 0f
+
     fun enabled(appearance: QoreAppearance, respectGlobal: Boolean, lookOverride: Boolean): Boolean =
         appearance.glassEnabled && (!respectGlobal || appearance.global) && !lookOverride
 

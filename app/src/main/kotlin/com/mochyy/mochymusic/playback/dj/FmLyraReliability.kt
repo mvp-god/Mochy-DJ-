@@ -4,6 +4,15 @@ package com.mochyy.mochymusic.playback.dj
 internal object FmLyraReliability {
     const val ClockPreferenceMs = 8_000L
     const val SignalDeadlineMs = 4_000L
+    const val ClockStartupReserveMs = 1000L
+
+    // The voice is already audible when the clock duck begins; keep the attack
+    // brief to avoid obscuring the first spoken words while music is still at full gain.
+    fun clockAttackMs(configured: Int): Int = configured.coerceIn(100, 200)
+
+    // Decoding may fill the sink before playback reaches a silent prefix's end.
+    fun signalReached(firstSignalPositionMs: Long?, currentPositionMs: Long): Boolean =
+        firstSignalPositionMs != null && firstSignalPositionMs >= 0L && currentPositionMs >= firstSignalPositionMs
     fun estimatedSpeechMs(song: Boolean, greeting: Boolean, hour: Boolean): Long =
         if (song || greeting) 4_000L else if (hour) 2_200L else 6_000L
 

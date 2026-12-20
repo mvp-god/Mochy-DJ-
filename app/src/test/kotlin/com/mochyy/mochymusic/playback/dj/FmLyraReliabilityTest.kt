@@ -60,6 +60,31 @@ class FmLyraReliabilityTest {
         assertEquals(FishCachePolicy.retryMs(401,null,0), FmLyraReliability.retryMs(401,null,0,true,true))
         assertEquals(FishCachePolicy.retryMs(0,null,0), FmLyraReliability.retryMs(0,null,0,false,true))
     }
+    @Test fun queuedPcmFromAfterASilentPrefixDoesNotOpenClockDuck() {
+        assertFalse(FmLyraReliability.signalReached(null, 2_000L))
+        assertFalse(FmLyraReliability.signalReached(1_600L, 1_599L))
+        assertTrue(FmLyraReliability.signalReached(1_600L, 1_600L))
+        assertFalse(FmLyraReliability.voiceStarted(false, true, 1f))
+    }
+    @Test fun measuredClockNeedsAStartupReserveAndBriefAttack() {
+        assertFalse(FmSpeechWindow.fits(115_000L,120_000L,null,1f,3_000L + FmLyraReliability.ClockStartupReserveMs,400L,800L))
+        assertTrue(FmSpeechWindow.fits(110_000L,120_000L,null,1f,3_000L + FmLyraReliability.ClockStartupReserveMs,400L,800L))
+        assertEquals(100, FmLyraReliability.clockAttackMs(100))
+        assertEquals(200, FmLyraReliability.clockAttackMs(400))
+        assertEquals(200, FmLyraReliability.clockAttackMs(1500))
+    }
+    @Test fun clockDeferredAtHandoffRemainsDueUntilSuccessfulPlayback() {
+        val h = HourSchedule(240_000L)
+        val slot = HourSchedule.clockSlot(1_700_000_000_000L,5)
+        h.tick(0,slot+299_000,true,true,5,true)
+        assertTrue(h.tick(1_000,slot+300_000,true,true,5,true))
+        assertFalse(FmSpeechWindow.fits(118_000L,120_000L,null,1f,3_000L,400L,800L))
+        assertTrue(h.pending(1_000))
+        assertTrue(h.tick(7_000,slot+306_000,true,true,5,true))
+        assertTrue(FmSpeechWindow.fits(2_000L,120_000L,null,1f,3_000L,400L,800L))
+        h.consumed()
+        assertFalse(h.pending(7_000))
+    }
     @Test fun clockBoundaryWhileBufferingKeepsOneDueEvent() {
         val h = HourSchedule()
         val slot = HourSchedule.clockSlot(1_700_000_000_000L,5)

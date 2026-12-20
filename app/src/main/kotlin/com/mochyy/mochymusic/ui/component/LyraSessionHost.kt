@@ -38,22 +38,42 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.mochyy.mochymusic.playback.MusicService
+import com.mochyy.mochymusic.playback.dj.DjVoice
+import com.mochyy.mochymusic.playback.dj.LyraPresentationMode
 import com.mochyy.mochymusic.playback.dj.LyraSessionStage
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 /** One window for both entry points. Dismissing it never changes playback. */
 @Composable
-internal fun LyraSessionHost(service: MusicService) {
+internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Unit) {
     var hiddenId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycle by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val openPlayer by rememberUpdatedState(onOpenPlayer)
+    LaunchedEffect(service, lifecycleOwner) {
+        // A hidden session, background completion or previous command must not reopen the player.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            service.lyraSessionCompleted.collect { completion ->
+                val mode = LyraPresentationMode.from(DjVoice.prefs(service).getString(LyraPresentationMode.Preference, null))
+                if (mode.opensPlayer && completion.id != hiddenId && service.lyraSession.value == null)
+                    openPlayer(completion.mediaId)
+            }
+        }
+    }
     if (!lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
     val session by service.lyraSession.collectAsState()
     val frame = session ?: return
     if (frame.id == hiddenId) return
     val speaking by LyraSpeechMeter.active.collectAsState()
+    val mode = remember(frame.id) {
+        LyraPresentationMode.from(DjVoice.prefs(service).getString(LyraPresentationMode.Preference, null))
+    }
+    val cinematic = mode == LyraPresentationMode.CINEMATIC && frame.stage == LyraSessionStage.SPEAKING
 
     val config = LocalConfiguration.current
     val es = config.locales[0].language == "es"
@@ -79,6 +99,12 @@ internal fun LyraSessionHost(service: MusicService) {
     }
     key(frame.id) {
         Dialog(onDismissRequest = hide, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(
+                modifier = if (cinematic) Modifier.fillMaxSize().background(
+                    Brush.radialGradient(listOf(LyraPalette.rim.copy(alpha = .55f), LyraPalette.ink))
+                ) else Modifier.wrapContentSize(),
+                contentAlignment = Alignment.Center,
+            ) {
             Column(
                 modifier = Modifier.padding(16.dp).widthIn(max = 408.dp).fillMaxWidth()
                     .clip(shape).background(LyraPalette.panel).background(sheen)
@@ -87,7 +113,13 @@ internal fun LyraSessionHost(service: MusicService) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (cinematic) {
+                    SessionEmblem(frame.stage, visual, Modifier.size(if (config.screenHeightDp < 420) 80.dp else 176.dp))
+                    Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.semantics { heading() })
+                    Text(status, color = LyraPalette.pale, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SessionEmblem(frame.stage, visual, Modifier.size(if (config.screenHeightDp < 420) 48.dp else 76.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Lyra", color = Color.White, style = MaterialTheme.typography.headlineSmall,
@@ -126,6 +158,7 @@ internal fun LyraSessionHost(service: MusicService) {
                 TextButton(onClick = hide, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(label("Ocultar", "Hide"), color = Color.White)
                 }
+            }
             }
         }
     }

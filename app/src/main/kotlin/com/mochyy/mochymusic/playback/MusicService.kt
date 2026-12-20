@@ -254,7 +254,9 @@ import com.mochyy.mochymusic.module.catalog.BackendAudioStream
 import com.mochyy.mochymusic.constants.ShowStreamSourceToastKey
 import com.mochyy.mochymusic.constants.YtReportPlaysKey
 import com.mochyy.mochymusic.constants.ForcePlaybackKey
-import com.mochyy.mochymusic.constants.transitionModeOf
+import com.mochyy.mochymusic.constants.QoreAudioProfile
+import com.mochyy.mochymusic.constants.qoreAudioProfileOf
+import com.mochyy.mochymusic.constants.effectiveTransitionModeOf
 import com.mochyy.mochymusic.constants.CrossmixAlwaysMixKey
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
@@ -288,6 +290,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -408,6 +411,7 @@ class MusicService :
     private var crossfadeEnabled = false
     private var crossfadeDuration = 5000f
     private var crossfadeGapless = true
+    private val audioProfile = MutableStateFlow(QoreAudioProfile.IMMERSIVE_DJ)
     private var crossmixMode = CrossmixMode.OFF
     private var crossmixSettings = CrossmixSettings.Default
     private var crossfadeTriggerJob: Job? = null
@@ -476,6 +480,7 @@ class MusicService :
         get() = radioDj?.preparingOpening ?: lyraIdleSpeechState
     private val lyraSessions = com.mochyy.mochymusic.playback.dj.LyraSession()
     internal val lyraSession get() = lyraSessions.state
+    internal val lyraSessionCompleted get() = lyraSessions.completed
     internal fun selectingLyraSession(): Long {
         val id = lyraSessions.selecting()
         // The UI can disappear during queue construction; a failed or remote handoff must not strand the window.
@@ -778,7 +783,7 @@ class MusicService :
         outAnalysis: com.mochyy.mochymusic.crossmix.TrackAnalysis?,
         inAnalysis: com.mochyy.mochymusic.crossmix.TrackAnalysis?,
     ) {
-        mixItPreview.start(outItem, inItem, transition, outDurationMs, inDurationMs, outAnalysis, inAnalysis)
+        if (audioProfile.value.allowNeuralMix) mixItPreview.start(outItem, inItem, transition, outDurationMs, inDurationMs, outAnalysis, inAnalysis)
     }
 
     fun stopMixItPreview() {
@@ -847,7 +852,7 @@ class MusicService :
     val crossmixStatus = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     /** plans this song's Crossmix hand-over, then jumps to just before it: for trying mixes out */
-    fun testCrossmix() = crossmixDirector.testMix()
+    fun testCrossmix() { if (audioProfile.value.allowNeuralMix) crossmixDirector.testMix() }
 
     /** the stream each song was handed to the player as, when it wasn't the plain YouTube one */
     private val playingStreams = java.util.concurrent.ConcurrentHashMap<String, com.mochyy.mochymusic.playback.custom.CustomStreamResult>()
@@ -1200,6 +1205,9 @@ class MusicService :
         audioOutputs.resampler = dataStore.get(HiFiResamplerKey, false)
         audioOutputs.start()
         audioPass.start()
+        audioProfile.value = qoreAudioProfileOf(com.mochyy.mochymusic.utils.PreferencesCache.current(dataStore))
+        audioLab.setProfileBypassed(audioProfile.value.bypassStudioEffects)
+        audioFx.normalize = !audioProfile.value.bypassStudioEffects && dataStore.get(AudioNormalizationKey, true)
         player = createExoPlayer()
         player.addListener(this@MusicService)
         radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database, { audioOutputs.activeDevice() }, { deck ->
@@ -1256,6 +1264,20 @@ class MusicService :
             }
         }
         scope.launch {
+            dataStore.data.map(::qoreAudioProfileOf).distinctUntilChanged().collect { profile ->
+                if (audioProfile.value != profile) {
+                    audioProfile.value = profile
+                    audioLab.setProfileBypassed(profile.bypassStudioEffects)
+                    if (profile.bypassStudioEffects) audioFx.normalize = false
+                    if (!profile.allowNeuralMix) stopMixItPreview()
+                    crossmixDirector.onSettingsChanged()
+                    scheduleCrossfade()
+                    updateEightDReverb(audioLab.eightD.value)
+                    updateHifiPlaylistPreload()
+                }
+            }
+        }
+        scope.launch {
             audioLab.eightD.collect(::updateEightDReverb)
         }
         observeOutputSettings()
@@ -1268,7 +1290,7 @@ class MusicService :
             dataStore.data
                 .map { prefs ->
                     Triple(
-                        prefs[MusicHapticsEnabledKey] ?: false,
+                        !qoreAudioProfileOf(prefs).bypassStudioEffects && (prefs[MusicHapticsEnabledKey] ?: false),
                         prefs[MusicHapticsSensitivityKey]?.toEnum(HapticSensitivity.MEDIUM) ?: HapticSensitivity.MEDIUM,
                         prefs[com.mochyy.mochymusic.constants.HapticFocusKey]?.toEnum(com.mochyy.mochymusic.constants.HapticFocus.VIBE)
                             ?: com.mochyy.mochymusic.constants.HapticFocus.VIBE,
@@ -1359,6 +1381,14 @@ class MusicService :
 
         // prune unbounded per-track caches when the ui hides while leaving playback and dac intact
         unregisterMemoryTrim = com.mochyy.mochymusic.utils.AppMemory.register { level ->
+            if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE
+            ) scope.launch {
+                smartBufferPressureUntil = android.os.SystemClock.elapsedRealtime() + 30_000L
+                prefetchJob?.cancel()
+                updateHifiPlaylistPreload()
+            }
             if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
                 scope.launch { trimServiceCaches() }
             }
@@ -1381,8 +1411,9 @@ class MusicService :
         // audio fx speed and pitch go on the playing player, the equalizer and effects update live without a reload
         scope.launch {
             // a song with its own speed and pitch plays at those, every other song at audio lab's
-            combine(audioLab.playback, songTuning.all, currentMediaMetadata) { settings, tunings, metadata ->
-                tunings[metadata?.id]?.let { PlaybackParameters(it.speed, it.pitch) }
+            combine(audioLab.playback, songTuning.all, currentMediaMetadata, audioProfile) { settings, tunings, metadata, profile ->
+                if (profile.bypassStudioEffects) PlaybackParameters.DEFAULT
+                else tunings[metadata?.id]?.let { PlaybackParameters(it.speed, it.pitch) }
                     ?: PlaybackParameters(settings.speed, settings.pitch)
             }
                 .distinctUntilChanged()
@@ -1419,6 +1450,8 @@ class MusicService :
         scope.launch {
             connectivityObserver.networkStatus.collect { isConnected ->
                 isNetworkConnected.value = isConnected
+                if (!isConnected) prefetchJob?.cancel()
+                updateHifiPlaylistPreload()
                 if (isConnected && waitingForNetworkConnection.value) {
                     triggerRetry()
                 }
@@ -1537,7 +1570,7 @@ class MusicService :
         combine(dataStore.data, labSound, playerVolume, activePlaylistMixItEnabledFlow) { prefs, lab, volume, mixIt ->
             val blockers = passBlockersOf(prefs, lab, volume)
             // its own reason: the crossfade switch can't turn a playlist's mix it off, so naming it crossfade left people stuck
-            if (mixIt) blockers + com.mochyy.mochymusic.playback.audio.pass.PassBlocker.PLAYLIST_MIX_IT else blockers
+            if (mixIt && qoreAudioProfileOf(prefs).allowNeuralMix) blockers + com.mochyy.mochymusic.playback.audio.pass.PassBlocker.PLAYLIST_MIX_IT else blockers
         }
             .distinctUntilChanged()
             .collect(scope) { _passBlockers.value = it }
@@ -1582,9 +1615,9 @@ class MusicService :
         dataStore.data
             .map { prefs ->
                 Triple(
-                    prefs[TransportFadeEnabledKey] ?: true,
+                    qoreAudioProfileOf(prefs).allowTransitions && (prefs[TransportFadeEnabledKey] ?: true),
                     prefs[TransportFadeSecondsKey] ?: TransportFadeDefaultSeconds,
-                    prefs[TransportEffectKey].toEnum(TransportEffect.OFF),
+                    if (qoreAudioProfileOf(prefs).bypassStudioEffects) TransportEffect.OFF else prefs[TransportEffectKey].toEnum(TransportEffect.OFF),
                 )
             }
             .distinctUntilChanged()
@@ -1595,7 +1628,7 @@ class MusicService :
             }
 
         dataStore.data
-            .map { (it[SkipSilenceKey] ?: false) to (it[SkipSilenceInstantKey] ?: false) }
+            .map { (!qoreAudioProfileOf(it).bypassStudioEffects && (it[SkipSilenceKey] ?: false)) to (it[SkipSilenceInstantKey] ?: false) }
             .distinctUntilChanged()
             .collectLatest(scope) { (skipSilence, instantSkip) ->
                 player.skipSilenceEnabled = skipSilence
@@ -1627,7 +1660,7 @@ class MusicService :
         combine(
             currentFormat,
             dataStore.data
-                .map { it[AudioNormalizationKey] ?: true }
+                .map { !qoreAudioProfileOf(it).bypassStudioEffects && (it[AudioNormalizationKey] ?: true) }
                 .distinctUntilChanged(),
         ) { format, normalizeAudio ->
             format to normalizeAudio
@@ -1639,11 +1672,12 @@ class MusicService :
         // offload skips the app's own audio processing, so the equalizer and effects would go silent
         combine(
             dataStore.data.map { it[AudioOffload] ?: false },
-            dataStore.data.map { transitionModeOf(it) != CrossmixMode.OFF },
+            dataStore.data.map { effectiveTransitionModeOf(it) != CrossmixMode.OFF },
             audioLab.shapesSound,
             activePlaylistMixItEnabledFlow,
-        ) { offloadPref, transitions, shapesSound, mixIt ->
-             offloadPref && !transitions && !shapesSound && !mixIt
+            audioProfile,
+        ) { offloadPref, transitions, shapesSound, mixIt, profile ->
+             offloadPref && !transitions && (!shapesSound || profile.bypassStudioEffects) && (!mixIt || !profile.allowNeuralMix)
         }.distinctUntilChanged()
         .collectLatest(scope) { useOffload ->
              player.setOffloadEnabled(useOffload)
@@ -1684,7 +1718,7 @@ class MusicService :
             }
 
         dataStore.data.map { prefs ->
-            val mode = transitionModeOf(prefs)
+            val mode = effectiveTransitionModeOf(prefs)
             val enabled = mode != CrossmixMode.OFF
             val duration = when (mode) {
                 CrossmixMode.AUTO_CROSSFADE -> 5f
@@ -1707,6 +1741,7 @@ class MusicService :
                 if (changed) {
                     crossmixDirector.onSettingsChanged()
                     scheduleCrossfade()
+                    updateHifiPlaylistPreload()
                 }
             }
 
@@ -1728,7 +1763,7 @@ class MusicService :
             }
 
         dataStore.data
-            .map { Triple(it[SkipBlendKey] ?: false, it[StudioForVideosKey] ?: false, it[SkipBlendAheadKey] ?: 1) }
+            .map { Triple(qoreAudioProfileOf(it).allowTransitions && (it[SkipBlendKey] ?: false), it[StudioForVideosKey] ?: false, it[SkipBlendAheadKey] ?: 1) }
             .distinctUntilChanged()
             .collect(scope) { (blend, studio, ahead) ->
                 val studioChanged = studioForVideos != studio
@@ -1828,6 +1863,7 @@ class MusicService :
             while (isActive) {
                 isPlayingFlow.first { it }
                 delay(30.seconds)
+                if (player.isPlaying) updateHifiPlaylistPreload()
                 if (dataStore.get(PersistentQueueKey, true) && player.isPlaying) {
                     saveQueueToDisk(onlyChanges = true)
                 }
@@ -1905,7 +1941,7 @@ class MusicService :
             }
         }
 
-        val skipSilence = dataStore.get(SkipSilenceKey, false)
+        val skipSilence = !audioProfile.value.bypassStudioEffects && dataStore.get(SkipSilenceKey, false)
         val instantSkip = dataStore.get(SkipSilenceInstantKey, false)
         silenceProcessor.instantModeEnabled = skipSilence && instantSkip
 
@@ -1977,9 +2013,9 @@ class MusicService :
         player.apply {
                 val prefs = com.mochyy.mochymusic.utils.PreferencesCache.current(dataStore)
                 val offload = prefs[AudioOffload] ?: false
-                val transitions = transitionModeOf(prefs) != CrossmixMode.OFF || activePlaylistMixItEnabled
+                val transitions = effectiveTransitionModeOf(prefs) != CrossmixMode.OFF || (qoreAudioProfileOf(prefs).allowNeuralMix && activePlaylistMixItEnabled)
                 setOffloadEnabled(if (transitions) false else offload)
-                skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
+                skipSilenceEnabled = !qoreAudioProfileOf(prefs).bypassStudioEffects && (prefs[SkipSilenceKey] ?: false)
                 addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
 
             }
@@ -1998,17 +2034,19 @@ class MusicService :
                 audioOutputs.resampler = resampler
             }
         val wantsFloat = dataStore.data.map { prefs ->
+            val profile = qoreAudioProfileOf(prefs)
             (prefs[HiResOutputKey] ?: false) &&
-                !(prefs[SkipSilenceKey] ?: false) &&
-                !(prefs[MusicHapticsEnabledKey] ?: false) &&
-                prefs[TransportEffectKey].toEnum(TransportEffect.OFF) == TransportEffect.OFF &&
-                transitionModeOf(prefs) != CrossmixMode.CROSSMIX
+                (profile.bypassStudioEffects || (
+                    !(prefs[SkipSilenceKey] ?: false) &&
+                    !(prefs[MusicHapticsEnabledKey] ?: false) &&
+                    prefs[TransportEffectKey].toEnum(TransportEffect.OFF) == TransportEffect.OFF
+                )) && effectiveTransitionModeOf(prefs) != CrossmixMode.CROSSMIX
         }
         combine(
             wantsFloat,
-            audioLab.shapesSound,
-            audioLab.playback,
-            activePlaylistMixItEnabledFlow,
+            combine(audioLab.shapesSound, audioProfile) { shapesSound, profile -> shapesSound && !profile.bypassStudioEffects },
+            combine(audioLab.playback, audioProfile) { playback, profile -> if (profile.bypassStudioEffects) com.mochyy.mochymusic.eq.PlaybackSettings() else playback },
+            combine(activePlaylistMixItEnabledFlow, audioProfile) { mixIt, profile -> mixIt && profile.allowNeuralMix },
             mixItPreviewActiveFlow,
         ) { wants, shapesSound, playback, mixIt, previewing ->
             wants && !shapesSound && playback.speed == 1f && playback.pitch == 1f && !mixIt && !previewing
@@ -2019,7 +2057,7 @@ class MusicService :
             audioLab.setStageOutput(com.mochyy.mochymusic.eq.stage.StageOutput.of(this, audioOutputs.activeDevice()))
         }
         // the room and the mixer render at 48 khz at most: at 192 khz they'd cost four to sixteen times the work for nothing anyone hears
-        combine(audioLab.stage.map { it.enabled }, audioLab.mixer.state.map { it.enabled }) { stage, mixer -> stage || mixer }.distinctUntilChanged().collect(scope) { on ->
+        combine(audioLab.stage.map { it.enabled }, audioLab.mixer.state.map { it.enabled }, audioProfile) { stage, mixer, profile -> (stage || mixer) && !profile.bypassStudioEffects }.distinctUntilChanged().collect(scope) { on ->
             audioOutputs.effectRateCap = if (on) 48_000 else null
         }
     }
@@ -3809,9 +3847,9 @@ class MusicService :
                 }
 
                 val normalizeAudio = withContext(Dispatchers.IO) {
-                    dataStore.data.map { it[AudioNormalizationKey] ?: true }.first()
+                    dataStore.data.map { !qoreAudioProfileOf(it).bypassStudioEffects && (it[AudioNormalizationKey] ?: true) }.first()
                 }
-                audioFx.normalize = normalizeAudio
+                audioFx.normalize = normalizeAudio && !audioProfile.value.bypassStudioEffects
 
                 // youtube's loudness numbers are for youtube's stream, a module song is another master and uses its own replaygain
                 val fromModule = currentMediaId != null &&
@@ -3861,7 +3899,7 @@ class MusicService :
     private fun updateEightDReverb(settings: com.mochyy.mochymusic.eq.EightDSettings) {
         val level = settings.reverbLevel.coerceIn(0f, 1f)
         val sessionId = player.audioSessionId
-        if (!settings.enabled || level <= 0f || player.playbackState == Player.STATE_IDLE ||
+        if (audioProfile.value.bypassStudioEffects || !settings.enabled || level <= 0f || player.playbackState == Player.STATE_IDLE ||
             player.playbackState == Player.STATE_ENDED || sessionId <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET
         ) {
             releaseEightDReverb()
@@ -4095,7 +4133,11 @@ class MusicService :
                 Player.EVENT_PLAY_WHEN_READY_CHANGED
             )
         ) {
-            updateHifiPlaylistPreload()
+            if (player.playbackState == Player.STATE_READY && player.playWhenReady) prefetchNeighbours()
+            else {
+                prefetchJob?.cancel()
+                updateHifiPlaylistPreload()
+            }
             scheduleCrossfade()
             val isBufferingOrReady =
                 player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY
@@ -4108,6 +4150,11 @@ class MusicService :
                 closeAudioEffectSession()
             }
         }
+        if (events.containsAny(
+                Player.EVENT_IS_LOADING_CHANGED, Player.EVENT_TRACKS_CHANGED,
+                Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED
+            )
+        ) updateHifiPlaylistPreload()
         if (events.containsAny(EVENT_TIMELINE_CHANGED, EVENT_POSITION_DISCONTINUITY)) {
             currentMediaMetadata.value = player.currentMetadata
         }
@@ -5654,6 +5701,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        prefetchJob?.cancel()
         lyraResumeGuard = null
         studioScanJob?.cancel()
         radioDjJob?.cancel()
@@ -5986,15 +6034,15 @@ class MusicService :
         crossfadeTriggerJob?.cancel()
         crossfadeTriggerJob = null
         // repeat one goes straight round on the same player; crossfaded into itself, the second time round played silent
-        if (player.repeatMode == REPEAT_MODE_ONE || !player.hasNextMediaItem()) return
+        if (!audioProfile.value.allowTransitions || player.repeatMode == REPEAT_MODE_ONE || !player.hasNextMediaItem()) return
         val currentId = player.currentMediaItem?.mediaId
         val nextIdx = player.nextMediaItemIndex
         val nextId = if (nextIdx != C.INDEX_UNSET) player.getMediaItemAt(nextIdx).mediaId else null
         // If this pair has a custom Mix It transition, CrossmixDirector owns it exclusively
-        if (activePlaylistMixItEnabled && currentId != null && nextId != null &&
+        if (audioProfile.value.allowNeuralMix && activePlaylistMixItEnabled && currentId != null && nextId != null &&
             activePlaylistTransitions.containsKey(currentId to nextId)
         ) return
-        val effectiveFallback = if (activePlaylistMixItEnabled) activePlaylistFallback else com.mochyy.mochymusic.mixit.MixItFallbackMode.APP_DEFAULT
+        val effectiveFallback = if (audioProfile.value.allowNeuralMix && activePlaylistMixItEnabled) activePlaylistFallback else com.mochyy.mochymusic.mixit.MixItFallbackMode.APP_DEFAULT
         val effectiveMode = when (effectiveFallback) {
             com.mochyy.mochymusic.mixit.MixItFallbackMode.CROSSMIX -> CrossmixMode.CROSSMIX
             com.mochyy.mochymusic.mixit.MixItFallbackMode.AUTO_CROSSFADE -> CrossmixMode.AUTO_CROSSFADE
@@ -6022,12 +6070,21 @@ class MusicService :
         }
     }
 
+    // Imported albums carry stable database identity, including albums sharing the same title.
+    // Streaming items retain their previous title-based fallback when no local identity exists.
+    private fun continuityAlbumOf(item: MediaItem): String? {
+        val metadata = item.metadata
+        return if (metadata?.localUri != null && !metadata.album?.id.isNullOrBlank()) {
+            "local:" + metadata.album?.id
+        } else item.mediaMetadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+    }
+
     private fun isNextItemGapless(): Boolean {
-        val current = player.currentMediaItem?.mediaMetadata ?: return false
+        val current = player.currentMediaItem ?: return false
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return false
-        val next = player.getMediaItemAt(nextIndex).mediaMetadata
-        return current.albumTitle != null && current.albumTitle == next.albumTitle
+        val album = continuityAlbumOf(current) ?: return false
+        return album == continuityAlbumOf(player.getMediaItemAt(nextIndex))
     }
 
     /** Only after an explicit automatic CrossMix failure. Never promote an unready deck. */
@@ -6107,7 +6164,7 @@ class MusicService :
 
     /** the plain fixed-length crossfade (Auto and Manual): two equal-power volume ramps */
     private fun startCrossfade(durationMs: Long = crossfadeDuration.toLong()) {
-        if (isCrossfading || crossmixDirector.isTransitioning) return
+        if (!audioProfile.value.allowTransitions || isCrossfading || crossmixDirector.isTransitioning) return
         val targetIndex = player.nextMediaItemIndex
         if (targetIndex == C.INDEX_UNSET) return
         crossfadeTo(targetIndex, durationMs)
@@ -6115,7 +6172,7 @@ class MusicService :
 
     // "blend skips" can cross over right now: it's on, a song is really playing, and nothing else is mixing or casting; crossmix still gets the song endings
     private fun canBlendSkip(): Boolean =
-        skipBlend && !isCrossfading && !crossmixDirector.isTransitioning &&
+        audioProfile.value.allowTransitions && skipBlend && !isCrossfading && !crossmixDirector.isTransitioning &&
             castConnectionHandler?.isCasting?.value != true && player.isPlaying
 
     // the blend lasts as long as the fade's Length slider says, not a fixed second and a half
@@ -6166,28 +6223,85 @@ class MusicService :
         return first != null && first != com.mochyy.mochymusic.modules.SourceModules.YouTubeId
     }
 
-    private fun hifiExtraWorkAllowed(): Boolean =
-        com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.allowExtraWork(
-            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch,
-            com.mochyy.mochymusic.utils.OfflineMode.isOn,
-            com.mochyy.mochymusic.utils.DataSaver.isActive(this),
-            !::connectivityManager.isInitialized || connectivityManager.isActiveNetworkMetered
+    private var smartBufferMemoryCheckedAt = -30_000L
+    private var smartBufferLowMemory = false
+    private var smartBufferLowRam = false
+    private var smartBufferPressureUntil = 0L
+
+    // All calls to the resource snapshot are on the service's main thread. Reuse the RAM snapshot
+    // between playback callbacks rather than repeatedly asking the system for memory info.
+    private fun smartBufferEnvironment(): com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.Environment {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - smartBufferMemoryCheckedAt >= 15_000L) {
+            smartBufferMemoryCheckedAt = now
+            runCatching {
+                getSystemService<android.app.ActivityManager>()?.let { manager ->
+                    val memory = android.app.ActivityManager.MemoryInfo()
+                    manager.getMemoryInfo(memory)
+                    smartBufferLowMemory = memory.lowMemory || memory.availMem < memory.threshold
+                    smartBufferLowRam = manager.isLowRamDevice
+                }
+            }
+        }
+        val manager = if (::connectivityManager.isInitialized) connectivityManager else null
+        val capabilities = runCatching {
+            manager?.let { cm -> cm.activeNetwork?.let(cm::getNetworkCapabilities) }
+        }.getOrNull()
+        val connected = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val profile = audioProfile.value
+        return com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.Environment(
+            extraBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch,
+            offline = com.mochyy.mochymusic.utils.OfflineMode.isOn,
+            dataSaver = com.mochyy.mochymusic.utils.DataSaver.isActive(this),
+            metered = manager?.isActiveNetworkMetered != false,
+            energySaver = profile.minimizeOptionalWork,
+            connected = connected,
+            lowMemory = smartBufferLowMemory || now < smartBufferPressureUntil,
+            lowRamDevice = smartBufferLowRam,
+            downstreamKbps = capabilities?.linkDownstreamBandwidthKbps?.takeIf { it > 0 },
         )
+    }
+
+    private fun hifiExtraWorkAllowed(): Boolean =
+        com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.allowOptionalWork(smartBufferEnvironment())
+
+    private fun smartBufferForegroundReady(deck: ExoPlayer): Boolean =
+        com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.foregroundBuffered(
+            deck.bufferedPosition - deck.currentPosition,
+            deck.duration > 0 && deck.bufferedPosition >= deck.duration,
+        )
+
+    // Actual bitrate when published by the decoder; PCM-rate proxy otherwise. This only
+    // budgets speculative work: the next item's true encoded bitrate is unknown.
+    private fun smartBufferBitrateBps(deck: ExoPlayer): Long? {
+        val format = StreamFacts.selectedAudio(deck.currentTracks)
+        return format?.averageBitrate?.takeIf { it > 0 }?.toLong()
+            ?: format?.peakBitrate?.takeIf { it > 0 }?.toLong()
+            ?: format?.takeIf { it.sampleRate > 0 && it.channelCount > 0 }
+                ?.let { it.sampleRate.toLong() * it.channelCount * 24L }
+    }
 
     private var hifiPreloadPlayer: ExoPlayer? = null
     private var hifiPreloadUs: Long = -1L
     private fun updateHifiPlaylistPreload() {
         if (!playerInitialized.value) return
         val deck = player
-        val target = com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.playlistPreloadUs(
-            externalSourceFirst(), hifiExtraWorkAllowed(),
+        val baseTarget = com.mochyy.mochymusic.playback.audio.HiFiPreloadPolicy.playlistPreloadUs(
+            externalSourceFirst(), true,
             deck.playWhenReady && deck.playbackState == Player.STATE_READY &&
                 castConnectionHandler?.isCasting?.value != true &&
                 audioPass.status.value is AudioPass.Status.Off &&
-                audioOutputs.mixer.value?.bitPerfect != true,
-            crossmixMode != CrossmixMode.OFF || crossfadeEnabled || skipBlend || activePlaylistMixItEnabled,
-            deck.repeatMode == REPEAT_MODE_ONE
+                audioOutputs.mixer.value?.bitPerfect != true && deck.hasNextMediaItem(),
+            crossmixMode != CrossmixMode.OFF || crossfadeEnabled || skipBlend ||
+                (activePlaylistMixItEnabled && audioProfile.value.allowNeuralMix),
+            deck.repeatMode == REPEAT_MODE_ONE,
         )
+        val target = if (baseTarget > 0L) {
+            val environment = smartBufferEnvironment()
+            minOf(baseTarget, com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.playlistDurationUs(
+                environment, smartBufferForegroundReady(deck), smartBufferBitrateBps(deck)
+            ))
+        } else 0L
         if (hifiPreloadPlayer === deck && hifiPreloadUs == target) return
         deck.setPreloadConfiguration(if (target > 0L) ExoPlayer.PreloadConfiguration(target)
             else ExoPlayer.PreloadConfiguration.DEFAULT)
@@ -6198,29 +6312,54 @@ class MusicService :
     private fun prefetchNeighbours() {
         updateHifiPlaylistPreload()
         prefetchJob?.cancel()
-        if (player.mediaItemCount == 0 || !player.playWhenReady || player.playbackState != Player.STATE_READY) return
-        val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this)
-        if (budget.studioSearches == 0) return
-        // Keep one next-track warmup; avoid extra speculative transfers in saver/thermal pressure.
-        val ahead = if (!skipBlend || !budget.extraPrefetch || com.mochyy.mochymusic.utils.DataSaver.isActive(this)) 1 else blendAhead
+        if (!playerInitialized.value || player.mediaItemCount == 0 ||
+            !player.playWhenReady || player.playbackState != Player.STATE_READY) return
+        // Only one speculative strategy should be active for the same deck.
+        if (hifiPreloadPlayer === player && hifiPreloadUs > 0L) return
+        val environment = smartBufferEnvironment()
+        val bufferPolicy = com.mochyy.mochymusic.playback.audio.SmartBufferPolicy
+        if (!bufferPolicy.allowOptionalWork(environment)) return
+        val extraNeighbours = bufferPolicy.allowExtraNeighbours(environment)
+        // Retain one next-track warmup on a normal budget; more only for blended skips on
+        // a stronger unmetered link and normal-memory hardware.
+        val ahead = if (!skipBlend || !extraNeighbours) 1 else blendAhead
         val upcoming = upcomingIndices(ahead)
-        // the previous song only matters for a blended skip back, a plain one finds it in the cache from when it just played
-        val previous = if (skipBlend && budget.extraPrefetch) listOf(player.previousMediaItemIndex) else emptyList()
-        // the next one first, then back, then the rest coming up
+        val previous = if (skipBlend && extraNeighbours) listOf(player.previousMediaItemIndex) else emptyList()
         val ids = (upcoming.take(1) + previous + upcoming.drop(1))
             .filter { it != C.INDEX_UNSET && it < player.mediaItemCount }
             .map { player.getMediaItemAt(it).mediaId }
             .distinct()
         if (ids.isEmpty()) return
+        val deck = player
+        val origin = deck.currentMediaItem?.mediaId
         prefetchJob = scope.launch(Dispatchers.IO) {
             // asking a pack whether it's signed in is a call into its sandbox, so it's asked here and not on the main thread at every song change
             if (!canFetchAhead()) return@launch
             // the playing song's own start gets the network first
             delay(PrefetchDelayMs)
-            for (id in ids) {
-                if (!isActive || com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this@MusicService).studioSearches == 0) break
+            for ((index, id) in ids.withIndex()) {
+                if (!isActive) break
+                val allowed = withContext(Dispatchers.Main) {
+                    val env = smartBufferEnvironment()
+                    deck === player && origin == deck.currentMediaItem?.mediaId &&
+                        !(hifiPreloadPlayer === deck && hifiPreloadUs > 0L) &&
+                        deck.playWhenReady && deck.playbackState == Player.STATE_READY &&
+                        bufferPolicy.allowNativeWarmup(env, smartBufferForegroundReady(deck), smartBufferBitrateBps(deck)) &&
+                        (index == 0 || bufferPolicy.allowExtraNeighbours(env)) &&
+                        (upcomingIndices(ahead) + (if (skipBlend && extraNeighbours)
+                            listOf(deck.previousMediaItemIndex) else emptyList()))
+                            .any { it != C.INDEX_UNSET && it < deck.mediaItemCount &&
+                                deck.getMediaItemAt(it).mediaId == id }
+                }
+                if (!allowed) break
                 if (onThePhone(id)) continue
-                runCatching { warmStart(id) }.onFailure { Timber.tag(TAG).d(it, "Couldn't fetch the start of $id ahead") }
+                try {
+                    warmStart(id)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Timber.tag(TAG).d(error, "Couldn't fetch the start of $id ahead")
+                }
             }
         }
     }
@@ -6262,7 +6401,8 @@ class MusicService :
     }
 
     // reads a song's first bytes through the player's own data source, which keeps them in the player's cache
-    private fun warmStart(mediaId: String) {
+    private suspend fun warmStart(mediaId: String) {
+        currentCoroutineContext().ensureActive()
         if (playerCache.isCached(mediaId, 0, PrefetchBytes)) return
         val source = createDataSourceFactory().createDataSource()
         try {
@@ -6276,8 +6416,9 @@ class MusicService :
             val buffer = ByteArray(32 * 1024)
             var total = 0L
             while (total < PrefetchBytes) {
-                val read = source.read(buffer, 0, buffer.size)
-                if (read == C.RESULT_END_OF_INPUT) break
+                currentCoroutineContext().ensureActive()
+                val read = source.read(buffer, 0, minOf(buffer.size.toLong(), PrefetchBytes - total).toInt())
+                if (read <= 0) break
                 total += read
             }
         } finally {
@@ -7037,11 +7178,12 @@ class MusicService :
         }
 
         override fun customTransition(outMediaId: String, inMediaId: String): com.mochyy.mochymusic.db.entities.PlaylistTransition? {
-            if (!activePlaylistMixItEnabled) return null
+            if (!audioProfile.value.allowNeuralMix || !activePlaylistMixItEnabled) return null
             return activePlaylistTransitions[outMediaId to inMediaId]
         }
 
         override fun crossmixBlocker(hasCustomTransition: Boolean): String? {
+            if (!audioProfile.value.allowNeuralMix) return "Neural CrossMix is suspended by the Qore audio profile"
             when {
                 isCrossfading -> return "A plain crossfade is running"
                 player.repeatMode == REPEAT_MODE_ONE -> return "Repeat one plays the song straight round"
@@ -7067,7 +7209,7 @@ class MusicService :
         // with gapless albums on the director only plays songs from one album straight through when their audio really runs together
         override fun albumOf(index: Int): String? {
             if (!crossfadeGapless || index !in 0 until player.mediaItemCount) return null
-            return player.getMediaItemAt(index).mediaMetadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+            return continuityAlbumOf(player.getMediaItemAt(index))
         }
 
         override fun onStatus(status: String) {

@@ -63,6 +63,11 @@ fun DevPlaygroundScreen(navController: NavController) {
             RepoIssuesSection(stats = stats, loading = loading, error = error, onRetry = { reload++ })
             Spacer(Modifier.height(6.dp))
             CategoryBubble(
+                title = stringResource(R.string.qore_bug_report_title),
+                iconRes = R.drawable.bug_report,
+                onClick = { navController.navigate("playback_diagnostics") },
+            )
+            CategoryBubble(
                 title = stringResource(R.string.dev_experimental_settings_bubble),
                 iconRes = R.drawable.biotech,
                 onClick = { navController.navigate("experimental_settings") },

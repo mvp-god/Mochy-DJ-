@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_audio_profiles">Perfiles de audio Qore</string>
+    <string name="qore_profile_pure">Studio Pure</string>
+    <string name="qore_profile_pure_desc">Reproducción directa. Suspende efectos de estudio, normalización, cambios de velocidad y tono, háptica, Lyra y transiciones.</string>
+    <string name="qore_profile_dj">Immersive DJ</string>
+    <string name="qore_profile_dj_desc">Tus ajustes de sonido habituales, Lyra y mezclas inteligentes cuando estén activadas.</string>
+    <string name="qore_profile_adaptive">Adaptive Hi-Fi</string>
+    <string name="qore_profile_adaptive_desc">Conserva tus ajustes de sonido y Lyra, usando fundidos convencionales en lugar de mezcla neuronal para reducir el procesamiento.</string>
+    <string name="qore_profile_energy">Energy Saver</string>
+    <string name="qore_profile_energy_desc">Suspende efectos de estudio y transiciones, reduce la preparación opcional y mantiene disponible Lyra si la salida lo permite.</string>
+    <string name="qore_profile_footnote">Los perfiles aplican una política de reproducción temporal; tus ajustes personales se conservan. El hardware, Bluetooth, casting y la fuente todavía pueden modificar la señal.</string>
+    <string name="qore_audio_diagnostics">Diagnóstico de audio en vivo</string>
+    <string name="qore_diag_source">Fuente (audio seleccionado)</string>
+    <string name="qore_diag_decoded">PCM decodificado</string>
+    <string name="qore_diag_output">Salida configurada</string>
+    <string name="qore_diag_route">Ruta indicada por Android</string>
+    <string name="qore_diag_capability">Capacidad anunciada por el dispositivo</string>
+    <string name="qore_diag_mixer">Configuración del mezclador USB</string>
+    <string name="qore_diag_unknown">Sin datos</string>
+    <string name="qore_diag_no_playback">Reproduce una canción para ver su señal.</string>
+    <string name="qore_diag_bits">%1$d bits</string>
+    <string name="qore_diag_rate">%1$d Hz</string>
+    <string name="qore_diag_pcm_float">PCM flotante de 32 bits</string>
+    <string name="qore_diag_bitperfect_requested">Modo de mezclador bit-perfect configurado</string>
+    <string name="qore_diag_cast">Casting · los datos del DAC local no describen el receptor</string>
+    <string name="qore_diag_footnote">El formato de la fuente, PCM decodificado, capacidades y salida configurada son datos diferentes. No se ha verificado de manera independiente la reproducción bit-perfect en el DAC físico.</string>
+</resources>

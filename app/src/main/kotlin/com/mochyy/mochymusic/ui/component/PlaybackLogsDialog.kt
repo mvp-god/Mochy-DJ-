@@ -36,6 +36,7 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.PlaybackLogEntry
 import com.mochyy.mochymusic.utils.PlaybackLogLevel
+import com.mochyy.mochymusic.utils.QoreBugReport
 
 @Composable
 fun PlaybackLogsDialog(
@@ -60,17 +61,7 @@ fun PlaybackLogsDialog(
         buttons = {
             TextButton(
                 onClick = {
-                    val textToCopy =
-                        logs.joinToString("\n") { log ->
-                            buildString {
-                                append(log.timestamp)
-                                append(" [")
-                                append(log.level.name)
-                                append("] ")
-                                append(log.message)
-                                log.details?.let { d -> append(" -- $d") }
-                            }
-                        }
+                    val textToCopy = QoreBugReport.logSummary(logs)
                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     val clip = android.content.ClipData.newPlainText(context.getString(R.string.playback_logs_clip_label), textToCopy)
                     cm.setPrimaryClip(clip)
@@ -78,7 +69,7 @@ fun PlaybackLogsDialog(
                 },
                 enabled = logs.isNotEmpty(),
             ) {
-                Text(stringResource(R.string.copy))
+                Text(stringResource(R.string.qore_bug_report_copy_summary))
             }
             TextButton(onClick = onClear) {
                 Text(stringResource(R.string.clear))

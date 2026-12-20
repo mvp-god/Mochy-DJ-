@@ -155,7 +155,6 @@ import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.utils.rememberPreference
-import androidx.core.content.getSystemService
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
 
 @Stable
@@ -452,7 +451,8 @@ fun MorphingCover(
     val playVideoPref = rememberPreference(PlayVideoBackgroundKey, defaultValue = false).value && !dataSaving
     // the disc styles crop the cover into the disc, so the zoom is only for the squared and edge to edge ones
     val coverZoom = rememberPreference(PlayerCoverZoomKey, defaultValue = 1f).value
-        .takeIf { !coverStyle.isDisc && !alternateStyle && it < 1f }
+        .takeIf { !coverStyle.isDisc && !alternateStyle && it.isFinite() && it < 1f }
+        ?.coerceIn(0f, 1f)
     val disableVideoAutoplay = rememberPreference(DisableVideoAutoplayKey, defaultValue = false).value || dataSaving
     val currentMetadata by (playerConnection?.mediaMetadata ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) })
         .collectAsState()
@@ -483,7 +483,7 @@ fun MorphingCover(
         alternateStyle -> miniVideo
         signatureBackdrop -> signatureLookupReady &&
             SignaturePlayerPolicy.videoAllowed(signatureMode, automaticLive, forceVideoBackground)
-        else -> forceVideoBackground || playVideoPref || trackIsVideo
+        else -> forceVideoBackground || (automaticLive && (playVideoPref || trackIsVideo))
     }
     // a video track's audio is that very video so it lines up with no search, and the full video mode plays its own even with autoplay off
     val candidateVideoLookup = rememberSongVideoLookup(
@@ -1177,7 +1177,7 @@ fun MorphingCover(
                         ) {
                             CoverCanvasLayer(
                                 trackInfo = info,
-                                alternateStyle = alternateStyle,
+                                alternateStyle = alternateStyle || (playing && isVideoActive),
                                 isDiscStyle = isDiscStyle,
                                 editMode = editMode,
                                 progressProvider = progressProvider,
@@ -2157,18 +2157,26 @@ private fun CoverCanvasLayer(
     DisposableEffect(Unit) { onDispose { PlayerCanvasPlayback.report(sizeOwner, 0) } }
     val playerConnection = LocalPlayerConnection.current
     var canvasArtwork by remember(trackInfo.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
-    val canvasEnabled = (rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value || forceEnabled) && !alternateStyle
+    val preferenceEnabled = rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value || forceEnabled
+    val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val saving = com.mochyy.mochymusic.utils.rememberDataSaverActive()
+    val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
+    val visibleForLookup by remember(editMode, obscured) {
+        derivedStateOf { !editMode && !obscured.value && progressProvider() >= .90f }
+    }
+    val motionAllowed = SignaturePlayerPolicy.liveAllowed(saving, appearance.economy,
+        appearance.motion && com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
+            com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f)
+    val canvasEnabled = preferenceEnabled && !alternateStyle && !isDiscStyle && motionAllowed
     val canvasWifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
-    LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, canvasWifiOnly) {
+    val metered = com.mochyy.mochymusic.utils.rememberMeteredNetwork(canvasEnabled && canvasWifiOnly)
+    val networkAllowed = !canvasWifiOnly || !metered
+    LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, networkAllowed, visibleForLookup) {
         val mediaId = trackInfo.mediaId
         val titleStr = trackInfo.title
         val artistStr = trackInfo.artist
-        if (!canvasEnabled || mediaId.isBlank() || titleStr.isBlank() || artistStr.isBlank()) return@LaunchedEffect
-
-        val connectivityManager = context.getSystemService<android.net.ConnectivityManager>()
-        if (canvasWifiOnly && connectivityManager?.isActiveNetworkMetered == true) return@LaunchedEffect
-        // data saver keeps the cover still, a canvas is a video loop
-        if (com.mochyy.mochymusic.utils.DataSaver.isActive(context)) return@LaunchedEffect
+        if (!canvasEnabled || !networkAllowed || !visibleForLookup || mediaId.isBlank() ||
+            mediaId.startsWith("LOCAL_") || titleStr.isBlank() || artistStr.isBlank()) return@LaunchedEffect
 
         val cached = CanvasArtworkPlaybackCache.get(mediaId)
         if (cached != null) {
@@ -2191,11 +2199,17 @@ private fun CoverCanvasLayer(
     }
 
     val mountedHolder = remember { booleanArrayOf(false) }
-    val mounted by remember(canvasArtwork, canvasEnabled, isDiscStyle) {
+    // Restrictions must release the decoder immediately, not after an exit animation.
+    if (!canvasEnabled || !networkAllowed || editMode || obscured.value) {
+        mountedHolder[0] = false
+        return
+    }
+    val mounted by remember(canvasArtwork, canvasEnabled, networkAllowed, editMode, obscured) {
         derivedStateOf {
             val p = progressProvider()
             val next = when {
-                isDiscStyle || !canvasEnabled || canvasArtwork?.preferredAnimationUrl == null -> false
+                editMode || obscured.value || !canvasEnabled || !networkAllowed ||
+                    canvasArtwork?.preferredAnimationUrl == null -> false
                 p >= CanvasMountAt -> true
                 p <= 0f -> false
                 else -> mountedHolder[0]

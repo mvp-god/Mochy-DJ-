@@ -159,6 +159,10 @@ fun AudioQualityScreen(
         onBack = { navController.navigateUp() },
         subtitle = "${effective.title} · ${effective.format}",
     ) {
+        QoreAudioProfilesPanel()
+        Spacer(Modifier.height(16.dp))
+        QoreLiveAudioDiagnostics()
+        Spacer(Modifier.height(24.dp))
         LabSheetTitle(stringResource(R.string.aq_section_streaming))
         LabGroup {
             ProviderCaption(

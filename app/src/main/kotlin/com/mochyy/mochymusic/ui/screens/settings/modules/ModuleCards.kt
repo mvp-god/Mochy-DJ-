@@ -36,6 +36,7 @@ import com.mochyy.mochymusic.module.ModuleFeature
 import com.mochyy.mochymusic.modules.ModuleEntry
 import com.mochyy.mochymusic.modules.ModuleOrigin
 import com.mochyy.mochymusic.modules.SourceModules
+import com.mochyy.mochymusic.modules.security.ModuleEndpointDisplay
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.modules.skin.SkinSource
 import com.mochyy.mochymusic.ui.component.AppSwitch
@@ -116,7 +117,7 @@ internal fun InfoCard(entry: ModuleEntry, onRaise: () -> Unit) {
     val source = when (val origin = entry.origin) {
         ModuleOrigin.BuiltIn -> stringResource(R.string.module_info_built_in)
         is ModuleOrigin.App -> origin.packageName
-        is ModuleOrigin.Web -> origin.base.substringAfter("://")
+        is ModuleOrigin.Web -> ModuleEndpointDisplay.host(origin.base) ?: stringResource(R.string.unknown)
         is ModuleOrigin.File -> origin.fileName
         is ModuleOrigin.Code -> origin.fileName
         is ModuleOrigin.Pack -> {

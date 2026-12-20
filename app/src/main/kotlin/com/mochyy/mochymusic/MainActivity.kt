@@ -651,7 +651,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        val visualAppearance = com.mochyy.mochymusic.ui.theme.QoreVisualBudgetPolicy.effective(qoreAppearance, visualSaver, visualThermal)
+        val highVisualCapability = remember {
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+                getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == false
+        }
+        val visualAppearance = com.mochyy.mochymusic.ui.theme.QoreVisualBudgetPolicy.effective(
+            qoreAppearance, visualSaver, visualThermal, highVisualCapability,
+        )
         MochyTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
@@ -1477,7 +1483,14 @@ class MainActivity : ComponentActivity() {
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()
-                    playerConnection?.let { com.mochyy.mochymusic.ui.component.LyraSessionHost(it.service) }
+                    playerConnection?.let { connection ->
+                        com.mochyy.mochymusic.ui.component.LyraSessionHost(connection.service) { mediaId ->
+                            if (!hideBottomChrome && connection.player.currentMediaItem?.mediaId == mediaId &&
+                                connection.player.playWhenReady && !playerBottomSheetState.isExpandedOrExpanding) {
+                                playerBottomSheetState.expandSoft()
+                            }
+                        }
+                    }
 
                     HomeUpdatePrompt(currentRoute = currentRoute)
 

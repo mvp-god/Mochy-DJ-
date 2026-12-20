@@ -48,13 +48,18 @@ class MixerStore @Inject constructor(
 
     /** read on the playback thread: true while the mixer is on and its library loaded */
     @Volatile
-    var active: Boolean = false
-        private set
+    private var nativeActive: Boolean = false
+
+    @Volatile
+    var profileBypassed: Boolean = false
+
+    val active: Boolean get() = nativeActive && !profileBypassed
 
     /** a module's native processor is in the mix, so the encoded stream is worth handing over */
     @Volatile
-    var wantsBitstream: Boolean = false
-        private set
+    private var nativeWantsBitstream: Boolean = false
+
+    val wantsBitstream: Boolean get() = nativeWantsBitstream && !profileBypassed
 
     // what the engine was last told, so a fader drag sends one value instead of the whole mix
     private var pushedShape: List<Any?>? = null
@@ -257,11 +262,11 @@ class MixerStore @Inject constructor(
         val s = _state.value
         // never turned on: don't even ask whether the native library loaded, since asking is what loads it
         if (!nativeReady) {
-            active = false
-            wantsBitstream = false
+            nativeActive = false
+            nativeWantsBitstream = false
             return
         }
-        active = s.enabled && MixerNative.loaded
+        nativeActive = s.enabled && MixerNative.loaded
         if (!MixerNative.loaded) return
         val all = s.buses + s.master
         for (bus in all) {
@@ -281,7 +286,7 @@ class MixerStore @Inject constructor(
             }
         }
         val resolved = all.associate { bus -> bus.id to bus.slots.mapNotNull { slot -> kindFor(slot)?.let { slot to it } } }
-        wantsBitstream = resolved.values.flatten().any { (_, kind) -> kind.engineType == MixerKinds.Native }
+        nativeWantsBitstream = resolved.values.flatten().any { (_, kind) -> kind.engineType == MixerKinds.Native }
         val shape = listOf(s.enabled) + all.map { bus ->
             listOf(bus.id, bus.songIn, bus.focus, bus.sendMask, resolved[bus.id].orEmpty().map { (slot, kind) -> listOf(slot.uid, kind.engineType, engineSource(slot, kind), slot.revision) })
         }

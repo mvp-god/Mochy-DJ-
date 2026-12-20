@@ -4,6 +4,8 @@ package com.mochyy.mochymusic.importer
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import com.mochyy.mochymusic.R
@@ -37,15 +39,15 @@ internal fun extractAudioMetadata(context: Context, uri: Uri): LocalAudioMetadat
         val tagTitle = tag(MediaMetadataRetriever.METADATA_KEY_TITLE)
         // the name's artist only counts when the name is about the same song as the tags
         val nameArtist = fromName?.artist?.takeIf { tagTitle == null || fromName.title.equals(tagTitle, ignoreCase = true) }
-        val durationMs = tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        val durationMs = tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 } ?: 0L
         // sample rate only has a key on android 12+
         val sampleRate = if (Build.VERSION.SDK_INT >= 31) {
-            runCatching { tag(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() }.getOrNull()
+            runCatching { tag(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()?.takeIf { it > 0 } }.getOrNull()
         } else {
             null
         }
         // track and disc tags often read "3/12", the part before the slash is the number
-        fun number(key: Int) = tag(key)?.substringBefore('/')?.trim()?.toIntOrNull()
+        fun number(key: Int) = positiveTrackNumber(tag(key))
         LocalAudioMetadata(
             title = tagTitle ?: fromName?.title ?: context.getString(R.string.unknown),
             artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -53,10 +55,10 @@ internal fun extractAudioMetadata(context: Context, uri: Uri): LocalAudioMetadat
                 ?: nameArtist
                 ?: UnknownLocalArtist,
             album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-            durationSeconds = (durationMs / 1000).toInt(),
+            durationSeconds = (durationMs / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             mimeType = tag(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: context.contentResolver.getType(uri),
-            bitrate = tag(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull(),
-            sampleRate = sampleRate,
+            bitrate = tag(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.takeIf { it > 0 },
+            sampleRate = sampleRate ?: probeLocalSampleRate(context, uri),
             embeddedArtwork = runCatching { retriever.embeddedPicture }.getOrNull(),
             albumArtist = tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
             trackNumber = number(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
@@ -79,6 +81,30 @@ internal fun extractAudioMetadata(context: Context, uri: Uri): LocalAudioMetadat
     } finally {
         retriever.release()
     }
+}
+
+/** Album position tags are optional; zero and negative values are not track positions. */
+internal fun positiveTrackNumber(raw: String?): Int? =
+    raw?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+
+/** Android's metadata retriever may omit rates, especially on older Android. Inspect audio
+ * track metadata only when necessary; never guess a sample rate from the file extension. */
+private fun probeLocalSampleRate(context: Context, uri: Uri): Int? {
+    return runCatching {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            (0 until extractor.trackCount).asSequence()
+                .map { extractor.getTrackFormat(it) }
+                .filter { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                .mapNotNull { format ->
+                    runCatching { format.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrNull()?.takeIf { it > 0 }
+                }
+                .firstOrNull()
+        } finally {
+            extractor.release()
+        }
+    }.getOrNull()
 }
 
 // only the genre tag, for files that came in before genres were kept; null when the file won't open, so it's tried again later

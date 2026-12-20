@@ -21,6 +21,9 @@ import com.mochyy.mochymusic.constants.CrossmixModeKey
 import com.mochyy.mochymusic.constants.DefaultTransitionMode
 import com.mochyy.mochymusic.constants.HiResOutputKey
 import com.mochyy.mochymusic.constants.MusicHapticsEnabledKey
+import com.mochyy.mochymusic.constants.QoreAudioProfile
+import com.mochyy.mochymusic.constants.QoreAudioProfileKey
+import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.constants.SkipSilenceKey
 import com.mochyy.mochymusic.modules.SourceModules
 import com.mochyy.mochymusic.playback.MusicService
@@ -63,6 +66,8 @@ internal fun rememberStatsInput(service: MusicService, mediaId: String, duration
     val (haptics) = rememberPreference(MusicHapticsEnabledKey, false)
     val (hiRes) = rememberPreference(HiResOutputKey, false)
     val (crossmixMode) = rememberPreference(CrossmixModeKey, DefaultTransitionMode.name)
+    val (profile) = rememberEnumPreference(QoreAudioProfileKey, QoreAudioProfile.IMMERSIVE_DJ)
+    val fxEnabled = !profile.bypassStudioEffects
     val systemMixerRate = remember {
         (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
     }
@@ -70,7 +75,7 @@ internal fun rememberStatsInput(service: MusicService, mediaId: String, duration
         value = details.decoderName?.let { name -> withContext(Dispatchers.Default) { isHardwareDecoder(name) } }
     }
 
-    val transitions = when (runCatching { CrossmixMode.valueOf(crossmixMode) }.getOrNull()) {
+    val transitions = when (profile.transition(runCatching { CrossmixMode.valueOf(crossmixMode) }.getOrDefault(DefaultTransitionMode))) {
         CrossmixMode.CROSSMIX -> stringResource(R.string.pc_stat_crossmix)
         CrossmixMode.AUTO_CROSSFADE, CrossmixMode.MANUAL_CROSSFADE -> stringResource(R.string.pc_stat_crossfade)
         else -> null
@@ -92,18 +97,18 @@ internal fun rememberStatsInput(service: MusicService, mediaId: String, duration
         systemMixerRate = systemMixerRate,
         castingTo = castName.takeIf { casting },
         effects = EffectsSnapshot(
-            equalizerBands = eq.nodes.size.takeIf { eq.enabled },
-            spatial = spatial.enabled,
-            mono = spatial.mono,
-            reverb = reverb.enabled,
-            loudness = loudness.enabled,
-            volumeCurve = curve.enabled,
-            normalize = normalize,
-            skipSilence = skipSilence,
-            haptics = haptics,
+            equalizerBands = eq.nodes.size.takeIf { fxEnabled && eq.enabled },
+            spatial = fxEnabled && spatial.enabled,
+            mono = fxEnabled && spatial.mono,
+            reverb = fxEnabled && reverb.enabled,
+            loudness = fxEnabled && loudness.enabled,
+            volumeCurve = fxEnabled && curve.enabled,
+            normalize = fxEnabled && normalize,
+            skipSilence = fxEnabled && skipSilence,
+            haptics = fxEnabled && haptics,
             transitions = transitions,
-            speed = playback.speed,
-            pitch = playback.pitch,
+            speed = if (fxEnabled) playback.speed else 1f,
+            pitch = if (fxEnabled) playback.pitch else 1f,
             hiResWanted = hiRes,
             floatAllowed = service.audioOutputs.floatAllowed,
         ),

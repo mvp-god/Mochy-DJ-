@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_bug_report_title">Qore Bug Reporter</string>
+    <string name="qore_bug_report_privacy">Review a technical report without account details, song identifiers, voice text, URLs or raw error messages. HiQore does not send it. Choose a local folder to keep the file on your device.</string>
+    <string name="qore_bug_report_preview">Preview technical report</string>
+    <string name="qore_bug_report_save">Save report</string>
+    <string name="qore_bug_report_saved">Report saved</string>
+    <string name="qore_bug_report_save_failed">Could not save the report</string>
+    <string name="qore_bug_report_capture_failed">Could not prepare the report</string>
+    <string name="qore_bug_report_copy_summary">Copy safe event summary</string>
+</resources>

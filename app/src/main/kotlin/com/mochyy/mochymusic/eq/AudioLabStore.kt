@@ -272,6 +272,9 @@ class AudioLabStore @Inject constructor(
         mixer.state.map { it.enabled },
     ) { others, stage, eightD, mixerOn -> others || stage.enabled || eightD.enabled || mixerOn }.distinctUntilChanged()
 
+    // A profile is an effective overlay, not an edit to any saved tuning.
+    @Volatile private var profileBypassed = false
+
     init {
         migrateLegacyEqualizer()
         sharedEq = _eq.value
@@ -491,13 +494,35 @@ class AudioLabStore @Inject constructor(
         return own + correction.filter(Biquad::isAudible)
     }
 
+    fun setProfileBypassed(bypass: Boolean) {
+        if (profileBypassed == bypass) return
+        profileBypassed = bypass
+        mixer.profileBypassed = bypass
+        pushEq()
+        pushFx()
+    }
+
     private fun pushEq() {
+        if (profileBypassed) {
+            equalizerService.disable()
+            return
+        }
         val song = _songPreset.value
         val playing = if (song == null) _eq.value else _eq.value.copy(enabled = true, nodes = song.nodes, preamp = song.preamp, presetId = song.id)
         equalizerService.apply(design(playing))
     }
 
     private fun pushFx() {
+        if (profileBypassed) {
+            audioFx.reverb = ReverbSettings().toParams()
+            audioFx.loudness = LoudnessSettings().toParams()
+            audioFx.spatial = SpatialSettings().toParams()
+            audioFx.stage = com.mochyy.mochymusic.eq.stage.StageParams.Off
+            audioFx.eightD = EightDSettings().toParams()
+            val flat = VolumeSettings().toCurve()
+            if (flat != audioFx.volumeCurve) audioFx.volumeCurve = flat
+            return
+        }
         audioFx.reverb = _reverb.value.toParams()
         audioFx.loudness = _loudness.value.toParams()
         audioFx.spatial = _spatial.value.toParams()

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_bug_report_title">Qore Bug Reporter</string>
+    <string name="qore_bug_report_privacy">Revisa un informe técnico sin datos de cuentas, identificadores de canciones, textos de voz, URL ni mensajes de error sin filtrar. HiQore no lo envía. Elige una carpeta local para conservarlo en tu dispositivo.</string>
+    <string name="qore_bug_report_preview">Vista previa del informe técnico</string>
+    <string name="qore_bug_report_save">Guardar informe</string>
+    <string name="qore_bug_report_saved">Informe guardado</string>
+    <string name="qore_bug_report_save_failed">No se pudo guardar el informe</string>
+    <string name="qore_bug_report_capture_failed">No se pudo preparar el informe</string>
+    <string name="qore_bug_report_copy_summary">Copiar resumen seguro de eventos</string>
+</resources>

@@ -1,10 +1,24 @@
 package com.mochyy.mochymusic.playback.dj
 
 import com.mochyy.mochymusic.utils.MusicKnowledge
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.abs
+
+/** Classical mode remains available; cinematic is an opt-in, real-speech presentation. */
+internal enum class LyraPresentationMode(val opensPlayer: Boolean) {
+    CLASSIC(false), AUTO_OPEN(true), CINEMATIC(true);
+
+    companion object {
+        const val Preference = "lyraPresentationMode"
+        fun from(saved: String?) = entries.firstOrNull { it.name == saved } ?: AUTO_OPEN
+    }
+}
+
+internal data class LyraSessionCompletion(val id: Long, val mediaId: String)
 
 internal enum class LyraSessionStage { SELECTING, CONTEXT, VOICE, READY, SPEAKING }
 internal data class LyraSessionFrame(
@@ -17,6 +31,9 @@ internal class LyraSession {
     private var sequence = 0L
     private val frames = MutableStateFlow<LyraSessionFrame?>(null)
     val state: StateFlow<LyraSessionFrame?> = frames
+    // No replay: returning to the app later must never open an old player's UI.
+    private val completions = MutableSharedFlow<LyraSessionCompletion>(extraBufferCapacity = 1)
+    val completed: SharedFlow<LyraSessionCompletion> = completions
 
     fun selecting(): Long {
         val id = ++sequence
@@ -26,7 +43,7 @@ internal class LyraSession {
     fun open(title: String, artist: String, selectionId: Long? = null): Long {
         val pending = frames.value?.takeIf { it.stage == LyraSessionStage.SELECTING }
         // A late queue may not overwrite a newer command's preparation window.
-        if (selectionId != null && pending != null && pending.id != selectionId) return selectionId
+        if (selectionId != null && pending?.id != selectionId) return selectionId
         val id = pending?.id ?: ++sequence
         frames.value = LyraSessionFrame(id, LyraSessionStage.CONTEXT, title, artist)
         return id
@@ -44,6 +61,15 @@ internal class LyraSession {
     fun finishSelection(id: Long) {
         if (frames.value?.stage == LyraSessionStage.SELECTING) close(id)
     }
+    /** Only fully played pre-rolls that resumed their own deck may emit this event. */
+    fun complete(id: Long, mediaId: String): Boolean {
+        val current = frames.value ?: return false
+        if (current.id != id || current.stage != LyraSessionStage.SPEAKING || mediaId.isBlank()) return false
+        frames.value = null
+        completions.tryEmit(LyraSessionCompletion(id, mediaId))
+        return true
+    }
+
     fun close(id: Long) {
         if (frames.value?.id == id) frames.value = null
     }

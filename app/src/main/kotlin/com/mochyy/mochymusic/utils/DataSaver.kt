@@ -45,14 +45,20 @@ object DataSaver {
 /** data saver for a page, following both switches and the phone moving between wi-fi and mobile data */
 @Composable
 fun rememberDataSaverActive(): Boolean {
-    val context = LocalContext.current
     val (enabled) = rememberPreference(DataSaverKey, defaultValue = false)
     val (mobileOnly) = rememberPreference(DataSaverMobileOnlyKey, defaultValue = true)
-    var metered by remember { mutableStateOf(context.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true) }
-    // only listened for while data saver is on and cares which network this is
-    DisposableEffect(enabled, mobileOnly) {
-        val manager = context.getSystemService<ConnectivityManager>()
-        if (!enabled || !mobileOnly || manager == null) return@DisposableEffect onDispose {}
+    val metered = rememberMeteredNetwork(enabled && mobileOnly)
+    return enabled && (!mobileOnly || metered)
+}
+
+/** While requested, observes changes between metered and unmetered networks; no polling. */
+@Composable
+internal fun rememberMeteredNetwork(listen: Boolean): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService<ConnectivityManager>() }
+    var metered by remember(manager, listen) { mutableStateOf(manager?.isActiveNetworkMetered == true) }
+    DisposableEffect(manager, listen) {
+        if (!listen || manager == null) return@DisposableEffect onDispose {}
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: android.net.Network, capabilities: android.net.NetworkCapabilities) {
                 metered = manager.isActiveNetworkMetered
@@ -63,7 +69,9 @@ fun rememberDataSaverActive(): Boolean {
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
+        // Cover a change between reading the initial state and registering the observer.
+        metered = manager.isActiveNetworkMetered
         onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
-    return enabled && (!mobileOnly || metered)
+    return metered
 }

@@ -729,7 +729,7 @@ fun PlayerActionMenu(
     }
 }
 
-private fun SignatureBackdropMode.labelRes(): Int = when (this) {
+internal fun SignatureBackdropMode.labelRes(): Int = when (this) {
     SignatureBackdropMode.AUTO -> R.string.hiqore_player32_auto
     SignatureBackdropMode.VIDEO -> R.string.hiqore_player32_video
     SignatureBackdropMode.CANVAS -> R.string.hiqore_player32_canvas

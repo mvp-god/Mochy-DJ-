@@ -85,8 +85,10 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                 QoreChoice(stringResource(R.string.qore_profile), profile, listOf(
                     "economy" to stringResource(R.string.qore_economy),
                     "balanced" to stringResource(R.string.qore_balanced),
-                    "immersive" to stringResource(R.string.qore_immersive)
+                    "immersive" to stringResource(R.string.qore_immersive),
+                    "auto" to stringResource(R.string.qore_visual_auto)
                 ), setProfile)
+                if (profile == "auto") Text(stringResource(R.string.qore_visual_auto_desc), style = MaterialTheme.typography.bodySmall)
                 SwitchPreference(title = { Text(stringResource(R.string.qore_global)) }, checked = global, onCheckedChange = setGlobal)
                 SwitchPreference(title = { Text(stringResource(R.string.qore_motion)) }, checked = motion, onCheckedChange = setMotion)
                 QoreSlider(stringResource(R.string.qore_intensity), intensity, setIntensity)

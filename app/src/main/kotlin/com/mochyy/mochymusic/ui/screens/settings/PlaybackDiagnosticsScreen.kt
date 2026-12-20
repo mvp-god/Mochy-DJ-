@@ -4,6 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +53,8 @@ import com.mochyy.mochymusic.utils.PlaybackLogLevel
 import com.mochyy.mochymusic.utils.PlaybackLogManager
 import com.mochyy.mochymusic.utils.QoreDeviceDiagnostics
 import com.mochyy.mochymusic.utils.QoreDiagnosticSnapshot
+import com.mochyy.mochymusic.utils.QoreBugReport
+import com.mochyy.mochymusic.utils.captureQoreBugReport
 import com.mochyy.mochymusic.ui.launch.QoreLaunchTiming
 
 /** newest entries first, capped so the scrolling column stays responsive */
@@ -62,8 +72,68 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
     val connection = com.mochyy.mochymusic.LocalPlayerConnection.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var lyraStatus by remember { mutableStateOf<String?>(null) }
     var measuring by remember { mutableStateOf(false) }
     var measurementFailed by remember { mutableStateOf(false) }
+    var reportPreview by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingReport by remember { mutableStateOf(false) }
+    var savingReport by remember { mutableStateOf(false) }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val report = reportPreview
+        if (uri == null || report == null) {
+            savingReport = false
+        } else {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw java.io.IOException("Document unavailable")
+                        stream.bufferedWriter().use { it.write(report) }
+                    }
+                    Toast.makeText(context, R.string.qore_bug_report_saved, Toast.LENGTH_SHORT).show()
+                    reportPreview = null
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    Toast.makeText(context, R.string.qore_bug_report_save_failed, Toast.LENGTH_SHORT).show()
+                } finally {
+                    savingReport = false
+                }
+            }
+        }
+    }
+    reportPreview?.let { report ->
+        AlertDialog(
+            title = { Text(stringResource(R.string.qore_bug_report_title)) },
+            onDismissRequest = { if (!savingReport) reportPreview = null },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    Text(stringResource(R.string.qore_bug_report_privacy), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    SelectionContainer {
+                        Text(report, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !savingReport, onClick = {
+                    savingReport = true
+                    try {
+                        documentPicker.launch("hiqore-bug-report.txt")
+                    } catch (_: Exception) {
+                        savingReport = false
+                        Toast.makeText(context, R.string.qore_bug_report_save_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(stringResource(R.string.qore_bug_report_save)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !savingReport, onClick = { reportPreview = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
 
     SubSettingsScaffold(
         title = stringResource(R.string.playback_diagnostics_title),
@@ -108,10 +178,11 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(enabled = !measuring, onClick = {
+                TextButton(enabled = !measuring && !creatingReport, onClick = {
                     measuring = true
                     measurementFailed = false
                     snapshot = emptyList()
+                    lyraStatus = null
                     scope.launch {
                         try {
                             val measured = QoreDeviceDiagnostics.capture(context)
@@ -124,6 +195,7 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                             val unavailable = context.getString(R.string.qore_diag_unavailable)
                             val startup = QoreLaunchTiming.firstFrameMs
                             val energy = if (work.extraPrefetch) R.string.qore_diag_normal else R.string.qore_diag_limited
+                            lyraStatus = fm.getString("automaticStatus", unavailable) ?: unavailable
                             snapshot = diagnosticRows(context, measured) + listOf(
                                 context.getString(R.string.qore_diag_startup) to
                                     (startup?.let { context.getString(R.string.qore_diag_ms, it) } ?: unavailable),
@@ -136,7 +208,6 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                                 context.getString(R.string.qore_diag_source_rate) to (stream?.sampleRate?.toString() ?: unavailable),
                                 context.getString(R.string.qore_diag_sink_rate) to (stream?.outputSampleRate?.toString() ?: unavailable),
                                 context.getString(R.string.qore_diag_underruns) to (stream?.underruns?.toString() ?: unavailable),
-                                "Lyra FM" to (fm.getString("automaticStatus", unavailable) ?: unavailable),
                                 context.getString(R.string.qore_diag_cache) to
                                     context.getString(R.string.qore_diag_cache_value, cache.first, cache.second / 1_048_576.0),
                             )
@@ -155,23 +226,36 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                     Text(stringResource(R.string.qore_diag_failed), color = MaterialTheme.colorScheme.error)
                 }
                 snapshot.forEach { (name, value) -> DiagnosticsRow(name, value) }
+                lyraStatus?.let { DiagnosticsRow("Lyra FM", it) }
                 if (snapshot.isNotEmpty()) {
                     TextButton(onClick = {
+                        // The free-form Lyra status stays on screen and is never copied.
                         val report = snapshot.joinToString("\n") { (name, value) -> "$name: $value" }
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("Qore Diagnostics", report))
                         Toast.makeText(context, context.getString(R.string.qore_diag_copied), Toast.LENGTH_SHORT).show()
                     }) { Text(stringResource(R.string.qore_diag_copy)) }
                 }
-                TextButton(onClick = {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.qore_bug_report_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.qore_bug_report_privacy), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(enabled = !creatingReport && !measuring && !savingReport, onClick = {
+                    creatingReport = true
                     scope.launch {
-                        val report = withContext(Dispatchers.IO) { recentCrashReport(context) }
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("HiQore crash report", report))
-                        Toast.makeText(context, if (context.resources.configuration.locales[0].language == "es")
-                            "Informe de cierre copiado" else "Crash report copied", Toast.LENGTH_SHORT).show()
+                        try {
+                            val measured = QoreDeviceDiagnostics.capture(context)
+                            val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
+                            reportPreview = captureQoreBugReport(context, measured, stream)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            Toast.makeText(context, R.string.qore_bug_report_capture_failed, Toast.LENGTH_SHORT).show()
+                        } finally {
+                            creatingReport = false
+                        }
                     }
-                }) { Text(if (context.resources.configuration.locales[0].language == "es") "Copiar informe del último cierre" else "Copy last crash report") }
+                }) { Text(stringResource(if (creatingReport) R.string.qore_diag_measuring else R.string.qore_bug_report_preview)) }
             }
         }
 
@@ -180,7 +264,7 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
             items =
                 listOf(
                     SettingsItem(
-                        title = { Text(stringResource(R.string.playback_copy_logs_title)) },
+                        title = { Text(stringResource(R.string.qore_bug_report_copy_summary)) },
                         icon = painterResource(R.drawable.key),
                         iconShape = CircleShape,
                         onClick = {
@@ -307,44 +391,6 @@ private fun copyLogs(
     context: Context,
     logs: List<PlaybackLogEntry>,
 ) {
-    val text =
-        logs.joinToString("\n") { entry ->
-            buildString {
-                append(entry.timestamp)
-                append(' ')
-                append(entry.level.name)
-                append(' ')
-                append(entry.message)
-                entry.details?.let {
-                    append(" | ")
-                    append(it)
-                }
-            }
-        }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    clipboard?.setPrimaryClip(ClipData.newPlainText("HiQore playback log", text))
-}
-
-/** Device-local only; the listener chooses whether to share the redacted report. */
-private fun recentCrashReport(context: Context): String {
-    val javaCrash = runCatching {
-        java.io.File(context.filesDir, com.mochyy.mochymusic.utils.CrashHandler.LAST_CRASH_FILE)
-            .takeIf { it.isFile && it.length() <= 256 * 1024 }?.readText()
-    }.getOrNull()
-    val exits = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
-        val am = context.getSystemService(android.app.ActivityManager::class.java)
-        am?.getHistoricalProcessExitReasons(context.packageName, 0, 12).orEmpty().filter {
-            it.processName == context.packageName || it.processName == context.packageName + ":neural_analysis"
-        }.take(6).joinToString("\n") {
-            "Process: ${it.processName} | reason: ${it.reason} | status: ${it.status} | PSS KiB: ${it.pss} | RSS KiB: ${it.rss} | time: ${it.timestamp}"
-        }
-    }.getOrDefault("") else ""
-    val voice = context.getSharedPreferences("radio_dj", Context.MODE_PRIVATE)
-    val voiceReport = listOf("provider", "fmVoiceSource", "fmVoiceDiagnostic", "lastStatus", "fmSchedulerStatus")
-        .joinToString("\n") { "$it: ${voice.getString(it, "").orEmpty().take(400)}" }
-    return com.mochyy.mochymusic.utils.CrashHandler.sanitizeCrashLog(
-        "HiQore Music ${com.mochyy.mochymusic.BuildConfig.VERSION_NAME}\n" +
-            "Device: ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
-            "Recent process exit reasons:\n${exits.ifBlank { "Unavailable" }}\n\n" +
-            (javaCrash ?: "No saved Java exception.") + "\n\nLyra voice diagnostics:\n" + voiceReport)
+    clipboard?.setPrimaryClip(ClipData.newPlainText("HiQore event summary", QoreBugReport.logSummary(logs)))
 }

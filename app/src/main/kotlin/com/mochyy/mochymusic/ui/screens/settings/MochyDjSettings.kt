@@ -10,6 +10,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.playback.dj.DjVoice
+import com.mochyy.mochymusic.playback.dj.LyraPresentationMode
 import com.mochyy.mochymusic.playback.dj.SpeechMasteringProfile
 import com.mochyy.mochymusic.playback.queues.AdaptiveRadio
 import kotlinx.coroutines.launch
@@ -39,6 +40,9 @@ internal fun MochyDjSettings() {
     val catalogName by com.mochyy.mochymusic.backend.CatalogBackend.activeProviderName.collectAsState()
     var fallback by remember { mutableStateOf(AdaptiveRadio.enabled(context)) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    var presentationMode by remember {
+        mutableStateOf(LyraPresentationMode.from(prefs.getString(LyraPresentationMode.Preference, null)))
+    }
     var fish by remember { mutableStateOf(DjVoice.provider(context) == "fish") }
     var time by remember { mutableStateOf(prefs.getBoolean("time", false)) }
     var greeting by remember { mutableStateOf(prefs.getBoolean("fmGreeting", false)) }
@@ -116,6 +120,21 @@ internal fun MochyDjSettings() {
             Column { Text("Lyra",style = MaterialTheme.typography.headlineSmall); Text("Asistente musical",style = MaterialTheme.typography.bodyMedium) }
         }
         Text("Apariencia y animaciones",style = MaterialTheme.typography.titleMedium)
+        Text("Presentación de las sesiones")
+        for ((mode, label) in listOf(
+            LyraPresentationMode.CLASSIC to "Clásica · apertura manual",
+            LyraPresentationMode.AUTO_OPEN to "Abrir reproductor al terminar",
+            LyraPresentationMode.CINEMATIC to "Cinematográfica · voz a pantalla completa",
+        )) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = presentationMode == mode, onClick = {
+                    presentationMode = mode
+                    prefs.edit().putString(LyraPresentationMode.Preference, mode.name).apply()
+                })
+                Text(label)
+            }
+        }
+        Text("Solo después de una presentación reproducida correctamente. Si ocultas u omites la introducción, no se abre automáticamente.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Botón flotante en el reproductor",floatVisible) {
             floatVisible = it; prefs.edit().putBoolean("lyraFloatVisible",it).apply()
         }

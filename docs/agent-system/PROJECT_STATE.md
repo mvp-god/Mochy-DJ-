@@ -150,3 +150,17 @@ Base: `cc5ffdfac3e6d72c186f9d12a4f8a93b10878576` (3.3, Personal Experience), ret
 - https://onnxruntime.ai/docs/api/java/ai/onnxruntime/OrtSession.SessionOptions.html
 
 Based on Mochy Music by realidkroo: https://github.com/realidkroo/mochy-music.
+
+
+### HiQore Music 3.4 — Hi-Fi & Core Refinement Edition candidate
+
+Base `d10cdf4577c253442df3b3a0c452134013c01fa0` (3.3.1). Candidate branch `hiqore-music-3.4-hifi-core`; versionName 3.4, versionCode 30400. User explicitly approved candidate commit, push and signed CI. App ID and project certificate unchanged; stable branch and original attribution retained. No release publication. Parallel scoped implementation and read-only technical research.
+
+- Four preference-preserving audio profiles, Audio Lab profile selector and source/decoder/output/route diagnostics; no claim of physical bit-perfect verification. Pure/energy profiles bypass optional effects; immersive defaults to previous audio behavior. Adaptive uses a non-neural transition.
+- Smart Buffer reuses Media3 and existing native warmup, with bounded speculative workload, resource/link state and foreground buffer priority; no new provider or current-media quality change.
+- Local library sample-rate extraction fallback and album grouping correction; CUE splitting is deferred and physical gapless is not certified.
+- Clock announcements now await audible PCM/progress before ducking, validate the available window, and preserve gain/cancellation handling. Optional classic, automatic and cinematic presentation modes use the existing session event pipeline.
+- Shared original AGSL chrome lens with API/fallback and capability gates; automatic motion budget, Cover Studio entry and Canvas lifecycle controls. Terminal canvas is not implemented; no external VitroGlass code imported.
+- Privacy-preserving local report preview/export, diagnostic categorization and endpoint-origin display. Existing module permissions remain unchanged. Direct TIDAL Hi-Fi streaming is deferred until authorized full-track access and suitable SDK integration are established; no qTide APK or bypass included.
+
+30 additional test cases authored (new and extended suites). Candidate CI floor 1069, zero skips/failures/errors, original named regressions plus new suites, release signature/ABI/package gates preserved. Local required Gradle invocation attempted twice, both stopped before compilation because Gradle 9.3.1 distribution is unreachable (`java.net.SocketException: Network is unreachable`); no Android SDK available. Static XML and git diff checks pass; actual test execution, compilation and signed artifact are not claimed at integration time. Physical playback, DAC, Lyra timing, refraction, battery and performance tests remain pending. Technical sources and acceptance checklist: `docs/hiqore-music-3.4-release-notes.md`.

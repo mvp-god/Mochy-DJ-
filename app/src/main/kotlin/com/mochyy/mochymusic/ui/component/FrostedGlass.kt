@@ -165,17 +165,21 @@ fun FrostedChromeGlass(
     // The economy/AMOLED path draws no repeating blur/capture. An explicitly chosen
     // compatible module retains its own rendering path above this branch.
     val nativeGlass = !custom || tokens.nativeBlur
+    val (legacyDisableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val refraction = QoreGlassPolicy.refraction(appearance, custom && !black &&
+        !legacyDisableBlur && state.hasBackdropContent &&
+        LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH,
+        Build.VERSION.SDK_INT)
     Box(
         modifier = modifier
             .then(if (!custom || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
                 val strength = appearance.intensity
                 val inset = 1.dp.toPx()
                 val sheen = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = tokens.edgeAlpha * if (black) .20f else .30f),
-                        specularTint.copy(alpha = tokens.glowMix * strength * .30f),
-                        Color.Transparent,
-                    ),
+                    0f to Color.White.copy(alpha = tokens.edgeAlpha * if (black) .20f else .30f),
+                    .22f to specularTint.copy(alpha = tokens.glowMix * strength * .30f),
+                    .75f to Color.Transparent,
+                    1f to Color.White.copy(alpha = tokens.edgeAlpha * .06f),
                     endY = size.height.coerceAtLeast(1f),
                 )
                 val outline = Brush.linearGradient(
@@ -224,7 +228,7 @@ fun FrostedChromeGlass(
                 bleed = true,
                 fallbackBlur = fallbackBlur,
                 obscured = obscured,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().qoreOpticalLens(refraction),
             )
         }
     }

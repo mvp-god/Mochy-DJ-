@@ -457,9 +457,9 @@ internal object DjVoice {
     /** One local speech deck per announcement, including cached prefix/detail fragments. */
     @androidx.media3.common.util.UnstableApi
     suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
-                        onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
+                        onStart: suspend (Long?) -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
                         masterGain: () -> Float = { 1f }, timeOpening: Boolean = false,
-                         onReady: (Long?) -> Unit = {}) =
+                        onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context), SpeechMasteringProfile.from(prefs(context).getString("speechMasteringProfile", null)))
@@ -529,10 +529,16 @@ internal object DjVoice {
                         }
                         val advancing = monitor.observe(SystemClock.elapsedRealtime(), player.currentMediaItemIndex,
                             player.currentPosition, player.isPlaying)
-                        if (FmLyraReliability.voiceStarted(advancing, limiter.hasSignal, voiceVolume) && !announced) {
+                        val signalReached = !confirmSignalPosition || files.size != 1 ||
+                            FmLyraReliability.signalReached(limiter.firstSignalPositionMs, player.currentPosition)
+                        if (!announced && signalReached && FmLyraReliability.voiceStarted(advancing, limiter.hasSignal, voiceVolume)) {
                             announced = true
                             visualToken = LyraSpeechMeter.begin()
-                            onStart()
+                            val remaining = if (files.size == 1 && player.duration > 0L) {
+                                kotlin.math.ceil((player.duration - player.currentPosition).coerceAtLeast(0L) /
+                                    player.playbackParameters.speed.toDouble()).toLong()
+                            } else null
+                            onStart(remaining)
                         }
                         val now = SystemClock.elapsedRealtime()
                         visualToken?.let { token ->
@@ -562,7 +568,7 @@ internal object DjVoice {
 
     suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {},
                      onStart: () -> Unit = {}, preferredDevice: AudioDeviceInfo? = null) =
-        playAll(context, listOf(file), beforeStart, onStart, preferredDevice)
+        playAll(context, listOf(file), beforeStart, { onStart() }, preferredDevice)
 
     /** Intentional preview of a previously saved clip, with no synthesis or provider call. */
     suspend fun sampleDownloaded(context: Context) {

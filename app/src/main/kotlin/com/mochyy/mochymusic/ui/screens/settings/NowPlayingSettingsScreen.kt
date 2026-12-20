@@ -34,6 +34,7 @@ import com.mochyy.mochymusic.constants.LyricsMotionStyle
 import com.mochyy.mochymusic.constants.LyricsMotionStyleKey
 import com.mochyy.mochymusic.constants.LyricsRomanizeAsMainKey
 import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
+import com.mochyy.mochymusic.constants.PlayerCoverZoomKey
 import com.mochyy.mochymusic.constants.ShowFormatBadgeKey
 import com.mochyy.mochymusic.constants.ShowFormatSampleRateKey
 import com.mochyy.mochymusic.constants.StudioForVideosKey
@@ -53,6 +54,9 @@ import com.mochyy.mochymusic.ui.component.SettingsItem
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.component.SubSettingsSearchBar
 import com.mochyy.mochymusic.ui.player.SoftLightSupported
+import com.mochyy.mochymusic.ui.player.SignatureBackdropMode
+import com.mochyy.mochymusic.ui.player.SignatureBackdropModeKey
+import com.mochyy.mochymusic.ui.player.menu.labelRes
 import com.mochyy.mochymusic.ui.player.forgetKeptCanvases
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.utils.hyperIslandProtocol
@@ -81,6 +85,7 @@ fun NowPlayingSettingsScreen(navController: NavController) {
         SettingsSection(stringResource(R.string.settings_on_the_player), badgeItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
         SettingsSection(stringResource(R.string.qore_lyrics_studio), cinematicLyricsItems().matching(query))
+        SettingsSection(stringResource(R.string.qore_cover_studio), coverStudioItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_videos), videoItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_canvas), canvasItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
@@ -204,6 +209,45 @@ private fun lyricsItems(): List<SettingsItem> {
             iconShape = CircleShape,
             isVisible = hyperIsland && islandLyrics,
             isSubOption = true,
+        ),
+    )
+}
+
+/** Uses the exact same stored mode and labels as the open Signature player's menu. */
+@Composable
+private fun coverStudioItems(): List<SettingsItem> {
+    val (stored, setStored) = rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name)
+    val mode = SignatureBackdropMode.stored(stored)
+    val overlay = LocalZoomOutOverlayState.current
+    val (storedZoom, setZoom) = rememberPreference(PlayerCoverZoomKey, defaultValue = 1f)
+    val zoom = if (storedZoom.isFinite()) storedZoom.coerceIn(0f, 1f) else 1f
+    val title = stringResource(R.string.qore_cover_studio_mode)
+    return listOf(
+        SettingsItem(
+            title = { Text(title) },
+            highlightKey = "Signature backdrop Cover Studio",
+            searchText = title,
+            descriptionText = stringResource(mode.labelRes()),
+            description = { Text(stringResource(R.string.qore_cover_studio_note)) },
+            icon = painterResource(R.drawable.palette),
+            iconShape = CircleShape,
+            onClick = { overlay.showCoverStudioModeSheet(mode) { setStored(it.name) } },
+        ),
+        SettingsItem(
+            title = { ValueTitle(stringResource(R.string.qore_cover_studio_zoom), "${(zoom * 100).toInt()}%") },
+            highlightKey = "Cover size Cover Studio",
+            searchText = stringResource(R.string.qore_cover_studio_zoom),
+            description = {
+                DefaultPlayerSeekBarSlider(
+                    value = zoom,
+                    onValueChange = setZoom,
+                    valueRange = 0f..1f,
+                    steps = 19,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            },
+            icon = painterResource(R.drawable.crop),
+            iconShape = CircleShape,
         ),
     )
 }

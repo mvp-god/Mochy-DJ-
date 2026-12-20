@@ -12,7 +12,8 @@ import com.mochyy.mochymusic.constants.MusicHapticsEnabledKey
 import com.mochyy.mochymusic.constants.SkipSilenceKey
 import com.mochyy.mochymusic.constants.TransportEffect
 import com.mochyy.mochymusic.constants.TransportEffectKey
-import com.mochyy.mochymusic.constants.transitionModeOf
+import com.mochyy.mochymusic.constants.qoreAudioProfileOf
+import com.mochyy.mochymusic.constants.effectiveTransitionModeOf
 import com.mochyy.mochymusic.eq.AudioLabStore
 import com.mochyy.mochymusic.eq.EqSettings
 import com.mochyy.mochymusic.eq.LoudnessSettings
@@ -39,15 +40,18 @@ data class LabSound(
 )
 
 fun passBlockersOf(prefs: Preferences, lab: LabSound, playerVolume: Float): Set<PassBlocker> = buildSet {
-    if (lab.eq.enabled) add(PassBlocker.EQUALIZER)
-    if (lab.reverb.enabled || lab.loudness.enabled || lab.spatial.enabled || lab.spatial.mono || lab.stage || lab.mixer) add(PassBlocker.AUDIO_FX)
-    if (playerVolume < 0.999f || (lab.volume.enabled && lab.volume.limit < 0.999f)) add(PassBlocker.VOLUME)
-    if (prefs[AudioNormalizationKey] ?: true) add(PassBlocker.NORMALIZATION)
-    if (!lab.playback.isNormal) add(PassBlocker.SPEED)
-    if (transitionModeOf(prefs) != CrossmixMode.OFF || prefs[TransportEffectKey].toEnum(TransportEffect.OFF) != TransportEffect.OFF) {
+    val profile = qoreAudioProfileOf(prefs)
+    val effects = !profile.bypassStudioEffects
+    if (effects && lab.eq.enabled) add(PassBlocker.EQUALIZER)
+    if (effects && (lab.reverb.enabled || lab.loudness.enabled || lab.spatial.enabled || lab.spatial.mono || lab.stage || lab.mixer)) add(PassBlocker.AUDIO_FX)
+    if (playerVolume < 0.999f || (effects && lab.volume.enabled && lab.volume.limit < 0.999f)) add(PassBlocker.VOLUME)
+    if (effects && (prefs[AudioNormalizationKey] ?: true)) add(PassBlocker.NORMALIZATION)
+    if (effects && !lab.playback.isNormal) add(PassBlocker.SPEED)
+    if (effectiveTransitionModeOf(prefs) != CrossmixMode.OFF ||
+        (effects && prefs[TransportEffectKey].toEnum(TransportEffect.OFF) != TransportEffect.OFF)) {
         add(PassBlocker.TRANSITIONS)
     }
-    if ((prefs[SkipSilenceKey] ?: false) || (prefs[MusicHapticsEnabledKey] ?: false)) add(PassBlocker.SILENCE_OR_HAPTICS)
+    if (effects && ((prefs[SkipSilenceKey] ?: false) || (prefs[MusicHapticsEnabledKey] ?: false))) add(PassBlocker.SILENCE_OR_HAPTICS)
 }
 
 /** how every blocker was set just before "turn these off", so "turn these back on" can put each one back as it was */
