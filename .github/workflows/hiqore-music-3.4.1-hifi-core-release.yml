@@ -283,7 +283,11 @@ jobs:
           set -euo pipefail
           free -m
           df -h .
-          ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace
+          ./gradlew :app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/compile-test.log" || {
+            # Surface the first real failures as annotations (build logs are not otherwise readable offline).
+            grep -E '^e: |FAILED$|What went wrong|AssertionError|Unresolved reference' -A2 "$RUNNER_TEMP/compile-test.log" | head -n 9 | tr '\n' '|' | sed 's/^/::error::/'; echo
+            exit 1
+          }
       - name: Release memory after regression compilation
         shell: bash
         run: |
