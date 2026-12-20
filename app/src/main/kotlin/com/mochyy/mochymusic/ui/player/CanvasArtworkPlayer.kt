@@ -196,10 +196,10 @@ fun CanvasArtworkPlayer(
                                 primary -> fallback
                                 else -> null
                             }
-                        if (!next.isNullOrBlank()) {
-                            currentUrl = next
-                            isVideoReady = false
-                        }
+                        // A failed canvas, even after its first frame, must reveal the
+                        // artwork below. With a usable fallback the next URL is loaded.
+                        isVideoReady = false
+                        if (!next.isNullOrBlank()) currentUrl = next
                     }
                 }
 
@@ -456,3 +456,4 @@ internal class CanvasTexture : TextureView.SurfaceTextureListener {
 
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 }
+

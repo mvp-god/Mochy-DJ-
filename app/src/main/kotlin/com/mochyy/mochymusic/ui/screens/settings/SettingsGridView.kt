@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,6 +79,9 @@ import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
+import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -420,6 +425,9 @@ internal fun SettingsGridCard(
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val bgColor = if (selected) SettingsGridCardSelectedColor else SettingsGridCardColor
+    val nativeGlass = qoreGlassEnabled()
+    val borderColor = if (nativeGlass) MaterialTheme.colorScheme.primary.copy(alpha = .40f)
+        else Color.White.copy(alpha = .14f)
     Box(
         modifier = modifier
             .height(SettingsCardHeight)
@@ -433,11 +441,13 @@ internal fun SettingsGridCard(
                     Modifier
                 },
             )
-            .clip(SettingsGridCardShape)
-            .background(bgColor)
+            .then(
+                if (nativeGlass) Modifier.qoreGlassSurface(SettingsGridCardShape, bgColor)
+                else Modifier.clip(SettingsGridCardShape).background(bgColor),
+            )
             .then(
                 if (selected) {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), SettingsGridCardShape)
+                    Modifier.border(1.dp, borderColor, SettingsGridCardShape)
                 } else {
                     Modifier
                 },
@@ -487,10 +497,10 @@ internal fun SettingsViewSwitcher(
     // 0f = grid (left), 1f = list (right), read in graphicsLayer so sliding causes zero recompositions
     val slideFraction by animateFloatAsState(
         targetValue = if (isGridView) 0f else 1f,
-        animationSpec = spring(
+        animationSpec = if (qoreMotionActive()) spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow,
-        ),
+        ) else snap(),
         label = "settingsViewPill",
     )
 
@@ -509,8 +519,10 @@ internal fun SettingsViewSwitcher(
         Box(
             modifier = Modifier
                 .size(width = pillWidth, height = pillHeight)
-                .clip(pillShape)
-                .background(Color(0xFF232325)),
+                .then(
+                    if (qoreGlassEnabled()) Modifier.qoreGlassSurface(pillShape, Color(0xFF232325))
+                    else Modifier.clip(pillShape).background(Color(0xFF232325)),
+                ),
         ) {
             // Sliding active pill indicator
             Box(

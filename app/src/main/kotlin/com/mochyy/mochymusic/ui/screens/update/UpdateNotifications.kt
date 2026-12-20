@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.mochyy.mochymusic.MainActivity
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.core.updater.GithubRelease
+import com.mochyy.mochymusic.core.updater.HiQoreAppUpdateChecksEnabled
 import com.mochyy.mochymusic.core.updater.UpdateState
 import com.mochyy.mochymusic.core.updater.getLatestRelease
 import com.mochyy.mochymusic.core.updater.updateChannel
@@ -42,6 +43,7 @@ private const val NotificationId = 1001
 
 /** call after a launch-time check found release newer than what's installed, posts a notification if one of its three reminders is due */
 fun maybeNotifyUpdate(context: Context, release: GithubRelease, now: Long = System.currentTimeMillis()) {
+    if (!HiQoreAppUpdateChecksEnabled) return
     val prefs = context.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
     val releaseKey = release.tag.ifBlank { release.version }
 

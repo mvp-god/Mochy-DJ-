@@ -1,0 +1,8 @@
+<resources>
+    <string name="hiqore_player32_background">Player background</string>
+    <string name="hiqore_player32_auto">Automatic</string>
+    <string name="hiqore_player32_video">YouTube video</string>
+    <string name="hiqore_player32_canvas">Animated Canvas</string>
+    <string name="hiqore_player32_cover">Album artwork</string>
+    <string name="hiqore_player32_background_hint">Automatic prioritizes video, then Canvas, then album artwork. Data saving and reduced-motion settings can keep the background still.</string>
+</resources>

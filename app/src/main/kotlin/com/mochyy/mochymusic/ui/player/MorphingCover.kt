@@ -459,23 +459,48 @@ fun MorphingCover(
     // a track that is a video itself plays that video here on its own, sogns only get one when the video background setting asks
     val songIsVideo = currentMetadata?.id == trackInfo.mediaId && currentMetadata?.isVideoSong == true
     val trackIsVideo = !disableVideoAutoplay && songIsVideo
-    val playVideoBackground = if (alternateStyle) miniVideo else forceVideoBackground || playVideoPref || trackIsVideo
+    val signatureBackdrop = signatureMediaBackdrop && !alternateStyle
+    val signatureMode = SignatureBackdropMode.stored(
+        rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name).value
+    )
+    val signatureAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    // Local files remain genuinely local unless the user explicitly requests video.
+    val localTrack = trackInfo.mediaId.startsWith("LOCAL_") ||
+        (currentMetadata?.id == trackInfo.mediaId && currentMetadata?.localUri != null)
+    val automaticLive = !localTrack && SignaturePlayerPolicy.liveAllowed(
+        dataSaving, signatureAppearance.economy, signatureAppearance.motion &&
+            com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
+            com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f,
+    )
+    val appObscured = com.mochyy.mochymusic.LocalAppContentObscured.current
+    val signatureLookupReady by remember(signatureBackdrop, editMode, appObscured) {
+        derivedStateOf {
+            signatureBackdrop && !editMode && !appObscured.value &&
+                progressProvider() >= .90f && lyricsProgressProvider() <= .04f
+        }
+    }
+    val playVideoBackground = when {
+        alternateStyle -> miniVideo
+        signatureBackdrop -> signatureLookupReady &&
+            SignaturePlayerPolicy.videoAllowed(signatureMode, automaticLive, forceVideoBackground)
+        else -> forceVideoBackground || playVideoPref || trackIsVideo
+    }
     // a video track's audio is that very video so it lines up with no search, and the full video mode plays its own even with autoplay off
-    val candidateVideo = rememberSongVideo(
+    val candidateVideoLookup = rememberSongVideoLookup(
         mediaId = trackInfo.mediaId,
         title = trackInfo.title,
         artist = trackInfo.artist,
         isVideoSong = if (miniVideo || forceVideoBackground) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
     )
-    var failedBackgroundId by remember(trackInfo.mediaId) { mutableStateOf<String?>(null) }
-    val videoInfo = candidateVideo?.takeUnless { !forceVideoBackground && it.videoId == failedBackgroundId }
+    val candidateVideo = candidateVideoLookup.video
+    var failedBackgroundId by remember(trackInfo.mediaId, signatureMode, forceVideoBackground) { mutableStateOf<String?>(null) }
+    val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
     val miniVideoShown by remember(alternateStyle) {
         derivedStateOf { !alternateStyle || progressProvider() < MiniVideoUntil }
     }
 
-    val signatureBackdrop = signatureMediaBackdrop && !alternateStyle
     val isVideoActive = (signatureBackdrop || !isDiscStyle) && playVideoBackground && videoInfo != null
     // the ambient backdrop takes its colours from the video and the animated cover, so neither is mirrored under the cover then
     val ambientBackdrop = ambient != null && !alternateStyle && backgroundStyle == PlayerBackgroundStyle.AMBIENT
@@ -622,11 +647,10 @@ fun MorphingCover(
     val warpTimeState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     // started and stopped from a flow, read as derived state in composition its flip recomposed all of this in the frist frames of every open, and the new flagship hides the backdrop under its cover
     val backdropHidden = frostedCover && coverBlur && coverStyle == PlayerCoverStyle.EDGE_TO_EDGE
-    val appObscured = com.mochyy.mochymusic.LocalAppContentObscured.current
-    LaunchedEffect(editMode, alternateStyle, backdropHidden) {
+    LaunchedEffect(editMode, alternateStyle, backdropHidden, signatureBackdrop) {
         snapshotFlow {
             !alternateStyle && !editMode && !appObscured.value && progressProvider() > 0.02f && lyricsProgressProvider() < 0.6f &&
-                !(backdropHidden && progressProvider() >= 0.999f && lyricsProgressProvider() <= 0.001f)
+                !((backdropHidden || signatureBackdrop) && progressProvider() >= 0.999f && lyricsProgressProvider() <= 0.001f)
         }
             .collectLatest { active ->
                 if (!active) return@collectLatest
@@ -747,18 +771,20 @@ fun MorphingCover(
             lyricsProgressProvider = lyricsProgressProvider,
         )
 
-        // Exactly one live media surface, behind the album art and all controls. Live sources
-        // use the existing resolver, preferences, lifecycle and failure handling. Do not mount
-        // a second decoder/texture just to mirror it or replace the independent cover.
+        // Static artwork is always under the selected live surface, never replaced by
+        // a blank ambient colour while a resolver or decoder is loading. Only one live
+        // source is mounted at a time, and it is disposed when the player closes.
         if (signatureBackdrop) {
-            val signatureShade = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.shade
+            val artworkVisible by remember(editMode) {
+                derivedStateOf { !editMode && progressProvider() > .58f && lyricsProgressProvider() < .98f }
+            }
             val mountedHolder = remember { booleanArrayOf(false) }
             val mediaMounted by remember(editMode) {
                 derivedStateOf {
                     val progress = progressProvider()
                     val page = lyricsProgressProvider()
                     val next = when {
-                        editMode || appObscured.value || progress <= 0.88f || page >= 0.98f -> false
+                        editMode || appObscured.value || progress <= 0.88f || page > 0.04f -> false
                         progress >= CanvasMountAt && page <= 0.04f -> true
                         else -> mountedHolder[0]
                     }
@@ -766,59 +792,65 @@ fun MorphingCover(
                     next
                 }
             }
-            if (mediaMounted) {
-                val shade = animateFloatAsState(
-                    targetValue = if (liveVideoShown || liveCanvasShown) 1f else 0f,
-                    animationSpec = tween(320, easing = FastOutSlowInEasing),
-                    label = "signatureBackdropShade",
-                )
+            if (artworkVisible) {
+                val paintStops = remember(signatureAppearance.shade) {
+                    SignaturePlayerPolicy.shadeStops(signatureAppearance.shade)
+                }
+                val shadeBrush = remember(paintStops) {
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = paintStops[0]),
+                        .42f to Color.Black.copy(alpha = paintStops[1]),
+                        .72f to Color.Black.copy(alpha = paintStops[2]),
+                        1f to Color.Black.copy(alpha = paintStops[3]),
+                    )
+                }
                 Box(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        val opening = ((progressProvider() - .88f) / .115f).coerceIn(0f, 1f)
+                        val opening = ((progressProvider() - .58f) / .40f).coerceIn(0f, 1f)
                         alpha = opening * (1f - lyricsProgressProvider()).coerceIn(0f, 1f)
                         clip = true
                     },
                 ) {
-                    if (playVideoBackground && videoInfo != null) {
-                        YouTubeVideoBackground(
-                            video = videoInfo,
-                            isPlaying = isPlaying,
-                            glassState = null,
-                            onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
-                            onShowingChange = { shown -> liveVideoShown = shown },
-                            onFailure = if (!forceVideoBackground) ({
-                                failedBackgroundId = videoInfo.videoId
-                                liveVideoShown = false
-                            }) else null,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        CoverCanvasLayer(
-                            trackInfo = trackInfo,
-                            alternateStyle = false,
-                            isDiscStyle = false,
-                            editMode = editMode,
-                            progressProvider = progressProvider,
-                            activePlayback = isPlaying,
-                            onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
-                            onLiveEnd = if (feedsAmbient) ambient?.let { it::endLive } else null,
-                            onShowingChange = { shown -> liveCanvasShown = shown },
-                            feedsMenu = true,
-                        )
+                    // Same cached picture request as the independent foreground cover.
+                    if (trackInfo.thumbnailUrl != null) {
+                        CoverPicture(trackInfo.thumbnailUrl, modifier = Modifier.fillMaxSize())
                     }
-                    // A stable, cheap contrast veil over moving imagery. The lower part is
-                    // stronger so captions, wave progress and transport stay legible.
-                    Box(
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shade.value }
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.20f + signatureShade * 0.30f),
-                                    .42f to Color.Black.copy(alpha = 0.28f + signatureShade * 0.30f),
-                                    .72f to Color.Black.copy(alpha = 0.60f + signatureShade * 0.24f),
-                                    1f to Color.Black.copy(alpha = 0.78f + signatureShade * 0.18f),
-                                ),
-                            ),
-                    )
+                    if (mediaMounted) {
+                        val videoAvailable = playVideoBackground && videoInfo != null
+                        if (videoAvailable && videoInfo != null) {
+                            YouTubeVideoBackground(
+                                video = videoInfo,
+                                isPlaying = isPlaying,
+                                glassState = null,
+                                onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
+                                onShowingChange = { shown -> liveVideoShown = shown },
+                                onFailure = {
+                                    failedBackgroundId = videoInfo.videoId
+                                    liveVideoShown = false
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if ((!playVideoBackground || !candidateVideoLookup.searching) &&
+                            SignaturePlayerPolicy.canvasAllowed(signatureMode, automaticLive, videoAvailable)
+                        ) {
+                            CoverCanvasLayer(
+                                trackInfo = trackInfo,
+                                alternateStyle = false,
+                                isDiscStyle = false,
+                                editMode = editMode,
+                                progressProvider = progressProvider,
+                                activePlayback = isPlaying,
+                                onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
+                                onLiveEnd = if (feedsAmbient) ambient?.let { it::endLive } else null,
+                                onShowingChange = { shown -> liveCanvasShown = shown },
+                                forceEnabled = signatureMode == SignatureBackdropMode.CANVAS,
+                                feedsMenu = true,
+                            )
+                        }
+                    }
+                    // The adjustable veil is present over static and live artwork so the
+                    // labels remain readable even when a new source fades in.
+                    Box(Modifier.fillMaxSize().background(shadeBrush))
                 }
             }
         }
@@ -2116,6 +2148,7 @@ private fun CoverCanvasLayer(
     onShowingChange: ((Boolean) -> Unit)? = null,
     // the playing song's canvas tells the player's menu what size it plays
     feedsMenu: Boolean = false,
+    forceEnabled: Boolean = false,
 ) {
     val context = LocalContext.current
     val sizeOwner = remember { Any() }
@@ -2124,7 +2157,7 @@ private fun CoverCanvasLayer(
     DisposableEffect(Unit) { onDispose { PlayerCanvasPlayback.report(sizeOwner, 0) } }
     val playerConnection = LocalPlayerConnection.current
     var canvasArtwork by remember(trackInfo.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
-    val canvasEnabled = rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value && !alternateStyle
+    val canvasEnabled = (rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value || forceEnabled) && !alternateStyle
     val canvasWifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
     LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, canvasWifiOnly) {
         val mediaId = trackInfo.mediaId

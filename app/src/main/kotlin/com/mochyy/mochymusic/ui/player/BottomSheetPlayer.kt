@@ -127,6 +127,7 @@ import com.mochyy.mochymusic.ui.player.studio.studioPiece
 import com.mochyy.mochymusic.ui.player.studio.holdAnywhere
 import com.mochyy.mochymusic.ui.player.menu.PlayerActionMenu
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlin.math.abs
@@ -393,7 +394,8 @@ private fun PlayerSheet(
     var turntableBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.COVER_GRADIENT)
     var flagshipBackground by rememberEnumPreference(FlagshipBackgroundStyleKey, PlayerBackgroundStyle.AMBIENT)
     val backgroundStyle = if (isFlagship) flagshipBackground else turntableBackground
-    var transportLayout by rememberEnumPreference(FlagshipTransportLayoutKey, FlagshipTransportLayout.QUEUE_REPEAT)
+    var savedTransportLayout by rememberEnumPreference(FlagshipTransportLayoutKey, FlagshipTransportLayout.QUEUE_REPEAT)
+    val transportLayout = if (signaturePortrait) FlagshipTransportLayout.QUEUE_REPEAT else savedTransportLayout
     // the colours the flagship's backdrop and cover fade drift between
     val ambient = rememberAmbientColors()
     // what sits under the play buttons: the card deck or the volume bar
@@ -402,11 +404,11 @@ private fun PlayerSheet(
     StudioCameraEffect(studio, studioCapture, studioPieces, barStyle)
     // while the bar is edited both its styles are built, each lifted off the player for the editor
     val barLifted by remember { derivedStateOf { studioPieces.liftedPart == LiftedPart.BAR } }
-    val showDeck = showPlayerBottomCard && barStyle == PlayerBottomBarStyle.STACK
-    val showVolumeBar = barStyle == PlayerBottomBarStyle.VOLUME
-    val overlayLayout = isFlagship && !landscapeWindow && !onTv && showVolumeBar
+    val showDeck = !signaturePortrait && showPlayerBottomCard && barStyle == PlayerBottomBarStyle.STACK
+    val showVolumeBar = !signaturePortrait && barStyle == PlayerBottomBarStyle.VOLUME
+    val overlayLayout = signaturePortrait || (isFlagship && !landscapeWindow && !onTv && showVolumeBar)
     // the flagship's volume bar has no card to grow a page from, so the page grows out of the pill's lyrics or queue half
-    val pillMorph = showVolumeBar
+    val pillMorph = signaturePortrait || showVolumeBar
     val pageLook = if (pillMorph) FlagshipPillLook else cardLook
     // a style stored by the ones these replaced lands on its successor
     val (storedPlayerStyle, onStoredPlayerStyle) = rememberPreference(com.mochyy.mochymusic.constants.PlayerStyleKey, "")
@@ -751,7 +753,7 @@ private fun PlayerSheet(
         val screenHeightPx = with(density) { screenHeight.toPx() }
         val currentPlayerStyle by androidx.compose.runtime.rememberUpdatedState(playerStyle)
         val currentLandscapeFlagship by androidx.compose.runtime.rememberUpdatedState(landscapeFlagship)
-        val currentCardShown by androidx.compose.runtime.rememberUpdatedState(showDeck)
+        val currentCardShown by androidx.compose.runtime.rememberUpdatedState(showDeck && !signaturePortrait)
         val currentCoverStyle by androidx.compose.runtime.rememberUpdatedState(shownCoverStyle)
         val closeStripBottom = with(density) { (statusBarTopInset + PlayerCloseStrip).toPx() }
         val currentCloseStripBottom by androidx.compose.runtime.rememberUpdatedState(closeStripBottom)
@@ -1353,7 +1355,7 @@ private fun PlayerSheet(
             }
 
             com.mochyy.mochymusic.ui.utils.OwnScope {
-            if ((showDeck || (barLifted && showPlayerBottomCard)) && deckMounted) {
+            if (!signaturePortrait && (showDeck || (barLifted && showPlayerBottomCard)) && deckMounted) {
                 PlayerBottomCardStack(
                     glassState = morphingGlassState,
                     progressProvider = progressProvider,
@@ -1387,7 +1389,7 @@ private fun PlayerSheet(
             }
 
             com.mochyy.mochymusic.ui.utils.OwnScope {
-            if ((showVolumeBar || barLifted) && deckMounted) {
+            if (!signaturePortrait && (showVolumeBar || barLifted) && deckMounted) {
                 val volumeBarModifier = Modifier
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 600.dp)
@@ -1416,8 +1418,35 @@ private fun PlayerSheet(
             }
             }
 
+            // Keep the open player's lower edge deliberately clean. A single chevron also
+            // offers a tap alternative to the existing vertical swipe for accessibility.
+            if (signaturePortrait && !studioEngaged && !lyricsMounted && state.isExpanded) {
+                val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                androidx.compose.material3.IconButton(
+                    onClick = { transition.open(PlayerPage.LYRICS) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomInset + 2.dp)
+                        .size(48.dp)
+                        .onGloballyPositioned {
+                            if (transition.page == PlayerPage.NONE) {
+                                rects.bottomBar = it.boundsInRoot()
+                                morph.cardRect = it.boundsInRoot()
+                            }
+                        },
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.expand_less),
+                        contentDescription = stringResource(R.string.lyrics),
+                        tint = Color.White.copy(alpha = .72f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
             // the transport row sits centred betwen the seek bar and the card, measured against where the bar is drawn and reading the nav bar only when there's no card, or it recomposed the whole player through the bar's hide animation
             val belowControls = when {
+                signaturePortrait -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 52.dp
                 showVolumeBar -> flagshipBarFootprint(info = overlayLayout)
                 showPlayerBottomCard -> PlayerDeckHeight
                 else -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
@@ -1743,13 +1772,11 @@ private fun PlayerSheet(
                         val shape = RoundedCornerShape(40.dp)
                         Modifier
                             .padding(horizontal = 14.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.13f), Color.Black.copy(alpha = 0.12f)),
-                                ),
-                                shape,
+                            .qoreGlassSurface(
+                                shape = shape,
+                                fallback = Color.White.copy(alpha = 0.10f),
+                                respectGlobal = false,
                             )
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
                     } else Modifier
                     FlagshipTransportRow(
                         layout = transportLayout,
@@ -1897,6 +1924,8 @@ private fun PlayerSheet(
                 onFullVideo = enterVideoMode,
                 onEqualizer = openEqualizer,
                 onSongDetails = { showSongDetails = true },
+                signatureBackdrop = signaturePortrait,
+                onSignatureBackdropSelected = { seeVideo = false },
                 onOpenRoute = { route ->
                     navController.navigate(route)
                     state.collapseSoft()
@@ -2138,7 +2167,8 @@ private fun PlayerSheet(
                 menuLayout = menuLayout,
                 // the new flagship picks its button layout there instead of a button style
                 transportLayout = if (isFlagship) transportLayout else null,
-                onTransportLayout = { transportLayout = it },
+                onTransportLayout = { if (!signaturePortrait) savedTransportLayout = it },
+                signatureControls = signaturePortrait,
                 transportColors = com.mochyy.mochymusic.ui.component.TransportColors(
                     accent = artworkPalette.accent,
                     onAccent = artworkPalette.onAccent,

@@ -1,0 +1,8 @@
+<resources>
+    <string name="hiqore_player32_background">Fondo del reproductor</string>
+    <string name="hiqore_player32_auto">Automático</string>
+    <string name="hiqore_player32_video">Video de YouTube</string>
+    <string name="hiqore_player32_canvas">Canvas animado</string>
+    <string name="hiqore_player32_cover">Carátula del álbum</string>
+    <string name="hiqore_player32_background_hint">Automático prioriza el video, después Canvas y finalmente la carátula. El ahorro de datos y la reducción de movimiento pueden mantener el fondo estático.</string>
+</resources>

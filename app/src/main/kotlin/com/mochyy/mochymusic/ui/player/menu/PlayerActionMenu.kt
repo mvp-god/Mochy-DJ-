@@ -72,6 +72,8 @@ import com.mochyy.mochymusic.constants.VideoQualityKey
 import com.mochyy.mochymusic.ui.menu.songedit.SongEditSheet
 import com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet
 import com.mochyy.mochymusic.ui.player.PlayerCanvasPlayback
+import com.mochyy.mochymusic.ui.player.SignatureBackdropMode
+import com.mochyy.mochymusic.ui.player.SignatureBackdropModeKey
 import com.mochyy.mochymusic.ui.player.hasFoundVideo
 import com.mochyy.mochymusic.ui.player.video.TrailingValue
 import com.mochyy.mochymusic.ui.player.video.VideoQualitySheet
@@ -111,6 +113,8 @@ fun PlayerActionMenu(
     onOpenRoute: ((String) -> Unit)? = null,
     // opens song details for the playing song
     onSongDetails: (() -> Unit)? = null,
+    signatureBackdrop: Boolean = false,
+    onSignatureBackdropSelected: () -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val trackInfo by playerConnection.uiState.trackInfo.collectAsState()
@@ -143,6 +147,11 @@ fun PlayerActionMenu(
     var showSkinCustomise by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showCanvasQuality by remember { mutableStateOf(false) }
+    var showSignatureBackdrop by remember { mutableStateOf(false) }
+    val (signatureBackdropStored, setSignatureBackdrop) = rememberPreference(
+        SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name
+    )
+    val signatureMode = SignatureBackdropMode.stored(signatureBackdropStored)
     // the song as it was when the row was tapped, so a skip doesn't swap the sheet's song under you
     var songToEdit by remember { mutableStateOf<com.mochyy.mochymusic.models.MediaMetadata?>(null) }
     var songForVideo by remember { mutableStateOf<com.mochyy.mochymusic.models.MediaMetadata?>(null) }
@@ -485,6 +494,25 @@ fun PlayerActionMenu(
                     )
                 }
 
+                if (signatureBackdrop && !fromLyrics) {
+                    Spacer(modifier = Modifier.height(SectionGap))
+                    MenuRow(
+                        icon = R.drawable.image,
+                        title = stringResource(R.string.hiqore_player32_background),
+                        onClick = { showSignatureBackdrop = true },
+                        trailing = { TrailingValue(stringResource(signatureMode.labelRes())) },
+                    )
+                    if (onSongDetails != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        MenuRow(
+                            icon = R.drawable.info,
+                            title = stringResource(R.string.remote_menu_song_details),
+                            enabled = currentMetadata != null,
+                            onClick = { onDismiss(); onSongDetails() },
+                        )
+                    }
+                }
+
                 if (onFullVideo != null) {
                     Spacer(modifier = Modifier.height(SectionGap))
                     MenuRow(
@@ -500,7 +528,7 @@ fun PlayerActionMenu(
                 var videoRowsShown = onFullVideo != null
                 // with videos on, the song's video can be put right: "wrong video?" once one was found, "find video" when none was
                 val videoSong = currentMetadata
-                if (videoSong != null && (videoBackgroundOn || videoSong.isVideoSong)) {
+                if (videoSong != null && (if (signatureBackdrop) signatureMode.wantsVideo else videoBackgroundOn || videoSong.isVideoSong)) {
                     val found = remember(videoSong.id) { hasFoundVideo(videoSong.id, videoSong.isVideoSong) }
                     Spacer(modifier = Modifier.height(if (videoRowsShown) 8.dp else SectionGap))
                     MenuRow(
@@ -664,6 +692,17 @@ fun PlayerActionMenu(
     if (showSkinCustomise) {
         SkinCustomiseSheet(onDismiss = { showSkinCustomise = false })
     }
+    if (showSignatureBackdrop) {
+        SignatureBackdropSheet(
+            selected = signatureMode,
+            onSelected = { mode ->
+                onSignatureBackdropSelected()
+                setSignatureBackdrop(mode.name)
+                showSignatureBackdrop = false
+            },
+            onDismiss = { showSignatureBackdrop = false },
+        )
+    }
     if (showVideoQuality) {
         VideoQualitySheet(session = YouTubeVideoSessions.showing, onDismiss = { showVideoQuality = false })
     }
@@ -687,6 +726,59 @@ fun PlayerActionMenu(
             onDismiss = { songForVideo = null },
         )
     }
+    }
+}
+
+private fun SignatureBackdropMode.labelRes(): Int = when (this) {
+    SignatureBackdropMode.AUTO -> R.string.hiqore_player32_auto
+    SignatureBackdropMode.VIDEO -> R.string.hiqore_player32_video
+    SignatureBackdropMode.CANVAS -> R.string.hiqore_player32_canvas
+    SignatureBackdropMode.COVER -> R.string.hiqore_player32_cover
+}
+
+/** A single local preference. No provider, stream or audio settings are changed. */
+@Composable
+private fun SignatureBackdropSheet(
+    selected: SignatureBackdropMode,
+    onSelected: (SignatureBackdropMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MenuSheetSurface(onDismiss = onDismiss, wrapHeight = true) { _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.hiqore_player32_background),
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.hiqore_player32_background_hint),
+                color = Color.White.copy(alpha = .7f),
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            SignatureBackdropMode.entries.forEach { mode ->
+                MenuRow(
+                    icon = when (mode) {
+                        SignatureBackdropMode.AUTO -> R.drawable.tune
+                        SignatureBackdropMode.VIDEO -> R.drawable.play
+                        SignatureBackdropMode.CANVAS -> R.drawable.slow_motion_video
+                        SignatureBackdropMode.COVER -> R.drawable.album
+                    },
+                    title = stringResource(mode.labelRes()),
+                    onClick = { onSelected(mode) },
+                    trailing = if (selected == mode) {
+                        { Icon(painterResource(R.drawable.check), contentDescription = null, tint = Color.White) }
+                    } else null,
+                )
+            }
+        }
     }
 }
 
@@ -885,3 +977,4 @@ private fun DeviceVolumeRow() {
         }
     }
 }
+

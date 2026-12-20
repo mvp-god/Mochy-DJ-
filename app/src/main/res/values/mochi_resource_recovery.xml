@@ -59,10 +59,10 @@
     <string name="svc_integration_top_tracks">Top tracks</string>
     <string name="svc_sync_auto_desc">Quietly sync all-time history, likes and playlists with low battery and RAM usage.</string>
     <string name="svc_sync_auto_title">Automatic background sync</string>
-    <string name="svc_sync_history_desc">Keep listening history in Mochy statistics and Recap so playback history is preserved.</string>
-    <string name="svc_sync_likes_desc">Import liked songs and reflect likes from Mochy in your account.</string>
+    <string name="svc_sync_history_desc">Keep listening history in HiQore statistics and Recap so playback history is preserved.</string>
+    <string name="svc_sync_likes_desc">Import liked songs and reflect likes from HiQore in your account.</string>
     <string name="svc_sync_playlists_desc">Keep imported playlists up to date and reflect renames and added tracks in your account.</string>
     <string name="svc_sync_section_title">Sync and all-time history</string>
-    <string name="svc_use_for_home_search_desc">Replace Mochy Home feed, recommendations, search and song links with %1$s.</string>
+    <string name="svc_use_for_home_search_desc">Replace HiQore Home feed, recommendations, search and song links with %1$s.</string>
     <string name="svc_use_for_home_search_title">Use %1$s for Home and search</string>
 </resources>

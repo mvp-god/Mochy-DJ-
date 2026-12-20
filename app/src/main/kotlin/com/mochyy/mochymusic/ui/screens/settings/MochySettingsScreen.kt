@@ -477,7 +477,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                             onClick = { open(DevPlaygroundRoute) },
                         )
                         CategoryBubble(
-                            title = stringResource(R.string.hiqore_check_updates),
+                            title = stringResource(R.string.hiqore_updates_title),
                             iconRes = R.drawable.update,
                             onClick = { sheets.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
                         )

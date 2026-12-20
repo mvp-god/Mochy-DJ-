@@ -28,13 +28,13 @@
     <string name="settings_up_next_from">Up next from</string>
     <string name="spotify_canvas_subtitle">Artist videos behind your songs</string>
     <string name="spotify_canvas_what_title">What is this?</string>
-    <string name="spotify_canvas_what">Spotify Canvas is the short looping video artists put on their songs. Sign in to Spotify and Mochy can look there too, in the spot you gave Spotify under Canvas order. Songs without one keep their cover.</string>
+    <string name="spotify_canvas_what">Spotify Canvas is the short looping video artists put on their songs. Sign in to Spotify and HiQore can look there too, in the spot you gave Spotify under Canvas order. Songs without one keep their cover.</string>
     <string name="spotify_canvas_account">Account</string>
     <string name="spotify_canvas_signed_in">Signed in to Spotify</string>
     <string name="spotify_canvas_signed_out">Not signed in</string>
     <string name="spotify_canvas_sign_in">Sign in to Spotify</string>
     <string name="spotify_canvas_sign_out">Sign out</string>
-    <string name="spotify_canvas_note">Your sign-in stays in Mochy on this phone, and Spotify import uses the same one. Spotify doesn\'t officially allow this, so use it at your own risk.</string>
+    <string name="spotify_canvas_note">Your sign-in stays in HiQore on this phone, and Spotify import uses the same one. Spotify doesn\'t officially allow this, so use it at your own risk.</string>
     <string name="appearance_global">Global Appearance</string>
     <string name="appearance_blur">Blur</string>
     <string name="appearance_blur_desc">Glass blur across player and navigation</string>
@@ -49,8 +49,8 @@
     <string name="appearance_animation">Animation</string>
     <string name="appearance_animation_desc">Smooth UI transitions and element blurs</string>
     <string name="playback_keep_playing">Keep playing even when closed</string>
-    <string name="playback_run_in_background">Let Mochy run in the background</string>
-    <string name="playback_run_in_background_desc">Some phones stop the music when you swipe Mochy away. Tap to allow it</string>
+    <string name="playback_run_in_background">Let HiQore run in the background</string>
+    <string name="playback_run_in_background_desc">Some phones stop the music when you swipe HiQore away. Tap to allow it</string>
     <string name="playback_mix_other_apps">Play alongside other apps</string>
     <string name="playback_resume_bluetooth">Resume on Bluetooth connection</string>
     <string name="playback_save_state">Save Player\'s last state</string>
@@ -122,8 +122,8 @@
     <string name="customise_reset">Reset to default</string>
     <string name="customise_cover_rounding">Cover\nrounding</string>
     <string name="customise_icons">Icons</string>
-    <string name="customise_icons_caption">Your home screen can take a few seconds to show the new icon. Opening Mochy from it starts from that icon too.</string>
-    <string name="app_icon_family_mark">Mochy</string>
+    <string name="customise_icons_caption">Your home screen can take a few seconds to show the new icon. Opening HiQore from it starts from that icon too.</string>
+    <string name="app_icon_family_mark">HiQore</string>
     <string name="app_icon_family_outline">Mochy outline</string>
     <string name="app_icon_family_anime">Anime Mochy</string>
     <string name="app_icon_default">Default</string>
@@ -201,7 +201,7 @@
     <string name="settings_notification_lyrics">Lyrics in the notification</string>
     <string name="settings_island_lyrics">Lyrics on the island</string>
     <string name="settings_island_lyrics_lead">Show lines early</string>
-    <string name="settings_island_lyrics_permission">Turn on live updates for Mochy so the lyrics can show on the island</string>
+    <string name="settings_island_lyrics_permission">Turn on live updates for HiQore so the lyrics can show on the island</string>
     <string name="island_lyrics_channel">Lyrics on the island</string>
     <string name="island_lyrics_song">%1$s · %2$s</string>
     <string name="settings_section_recommendations">Recommendations</string>

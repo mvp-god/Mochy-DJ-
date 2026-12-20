@@ -12,6 +12,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +50,10 @@ private val LocalAudioMimeTypes = arrayOf(
 class LocalImportActions internal constructor(hasStorageAccess: Boolean) {
     /** Mochy may read the phone's music; until then the tab offers to ask. */
     var hasStorageAccess by mutableStateOf(hasStorageAccess)
+        internal set
+
+    // UI only: refresh saved-folder headings after a picker succeeds even if it imported no new songs.
+    var folderRevision by mutableIntStateOf(0)
         internal set
 
     internal var pickFiles: () -> Unit = {}
@@ -121,6 +126,7 @@ fun rememberLocalImportActions(viewModel: LibraryImportViewModel): LocalImportAc
         if (tree == null) return@rememberLauncherForActivityResult
         scope.launch {
             if (viewModel.addFolder(tree)) showProgress()
+            actions.folderRevision++
         }
     }
 
@@ -147,3 +153,4 @@ fun rememberLocalImportActions(viewModel: LibraryImportViewModel): LocalImportAc
     }
     return actions
 }
+

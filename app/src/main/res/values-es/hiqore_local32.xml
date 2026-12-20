@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_local_title">HiQore Local</string>
+    <string name="hiqore_local_all_tracks">Canciones del dispositivo</string>
+    <string name="hiqore_local_offline">Disponible sin conexión</string>
+    <string name="hiqore_local_source_counts">%1$d importadas · %2$d descargadas</string>
+    <string name="hiqore_local_play">Reproducir</string>
+    <string name="hiqore_local_shuffle">Aleatorio</string>
+    <string name="hiqore_local_add_music">Añadir música</string>
+    <string name="hiqore_local_import_files">Importar</string>
+    <string name="hiqore_local_scan">Escanear dispositivo</string>
+    <string name="hiqore_local_scan_access">Autorizar escaneo</string>
+    <string name="hiqore_local_add_folder">Añadir carpeta</string>
+    <string name="hiqore_local_rescan">Volver a escanear</string>
+    <string name="hiqore_local_scanning">Escaneando…</string>
+    <string name="hiqore_local_importing">Importando…</string>
+    <string name="hiqore_local_scan_ready">Listo</string>
+    <string name="hiqore_local_empty">Importa canciones o escanea tu dispositivo para crear tu biblioteca sin conexión.</string>
+    <string name="hiqore_local_mixes">Mixes locales</string>
+    <string name="hiqore_local_daily_mix">Mix diario</string>
+    <string name="hiqore_local_most_played">Más escuchadas</string>
+    <string name="hiqore_local_recent_mix">Descubrimientos recientes</string>
+    <string name="hiqore_local_explore">Explorar biblioteca</string>
+    <string name="hiqore_local_folders">Carpetas</string>
+    <string name="hiqore_local_folder_number">Carpeta %1$d</string>
+    <string name="hiqore_local_ungrouped">Archivos sin carpeta registrada</string>
+    <string name="hiqore_local_back">Volver</string>
+    <string name="hiqore_local_folder_hint">Carpetas seleccionadas en el gestor de archivos del sistema. La música encontrada directamente en el dispositivo puede aparecer por separado.</string>
+    <string name="hiqore_local_loading">Cargando tu música…</string>
+    <string name="hiqore_local_no_folders">Todavía no has añadido carpetas.</string>
+    <string name="hiqore_local_no_tracks">No se encontraron canciones.</string>
+    <string name="hiqore_local_track_info">Información técnica</string>
+    <string name="hiqore_local_year">Año</string>
+    <string name="hiqore_local_duration">Duración</string>
+    <string name="hiqore_local_format">Tipo de audio</string>
+    <string name="hiqore_local_codec">Códec</string>
+    <string name="hiqore_local_sample_rate">Frecuencia de muestreo</string>
+    <string name="hiqore_local_hz">%1$d Hz</string>
+    <string name="hiqore_local_bitrate">Tasa de bits</string>
+    <string name="hiqore_local_kbps">%1$d kbps</string>
+    <string name="hiqore_local_size">Tamaño del archivo</string>
+    <string name="hiqore_local_no_format">No hay información de formato disponible para este archivo.</string>
+    <string name="hiqore_local_close">Cerrar</string>
+</resources>

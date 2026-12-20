@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,11 @@ import com.mochyy.mochymusic.ui.theme.QoreGlobalKey
 import com.mochyy.mochymusic.ui.theme.QoreIntensityKey
 import com.mochyy.mochymusic.ui.theme.QoreShadeKey
 import com.mochyy.mochymusic.ui.theme.QoreMotionKey
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
 import com.mochyy.mochymusic.utils.rememberPreference
 
 @Composable
@@ -41,7 +47,17 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (intensity, setIntensity) = rememberPreference(QoreIntensityKey, 0.68f)
     val (shade, setShade) = rememberPreference(QoreShadeKey, 0.32f)
     val (motion, setMotion) = rememberPreference(QoreMotionKey, true)
-    Card(modifier.fillMaxWidth()) {
+    val shape = RoundedCornerShape(20.dp)
+    val fallback = MaterialTheme.colorScheme.surfaceVariant
+    val nativeGlass = qoreGlassEnabled()
+    Card(
+        modifier = modifier.fillMaxWidth().then(
+            if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback) else Modifier
+        ),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = qoreGlassContainerColor(fallback)),
+        border = if (nativeGlass) null else LookTheme.border,
+    ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Qore Ambient", style = MaterialTheme.typography.titleMedium)

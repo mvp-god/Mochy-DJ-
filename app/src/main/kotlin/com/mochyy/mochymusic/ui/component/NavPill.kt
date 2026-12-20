@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 import com.mochyy.mochymusic.ui.utils.smoothFrames
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -81,10 +82,17 @@ internal class NavPillState(initial: Int) {
     }
 
     // the new tab's page is built on the frame the pill is moving, so its springs run on capped frames and glide through that instead of jumping
-    suspend fun moveTo(target: Float) = smoothFrames {
-        val movingRight = target > (start.value + end.value) / 2f
-        launch { start.animateTo(target, if (movingRight) NavHighlightTrail else NavHighlightLead) }
-        end.animateTo(target, if (movingRight) NavHighlightLead else NavHighlightTrail)
+    suspend fun moveTo(target: Float, animate: Boolean = true) {
+        if (!animate) {
+            start.snapTo(target)
+            end.snapTo(target)
+            return
+        }
+        smoothFrames {
+            val movingRight = target > (start.value + end.value) / 2f
+            launch { start.animateTo(target, if (movingRight) NavHighlightTrail else NavHighlightLead) }
+            end.animateTo(target, if (movingRight) NavHighlightLead else NavHighlightTrail)
+        }
     }
 }
 
@@ -92,7 +100,14 @@ internal class NavPillState(initial: Int) {
 @Composable
 internal fun rememberNavPill(selectedIndex: Int): NavPillState {
     val pill = remember { NavPillState(selectedIndex) }
-    LaunchedEffect(selectedIndex) {
+    val animate = qoreMotionActive()
+    LaunchedEffect(selectedIndex, animate) {
+        if (!animate) {
+            if (selectedIndex >= 0) pill.moveTo(selectedIndex.toFloat(), animate = false)
+            pill.shown.snapTo(if (selectedIndex >= 0) 1f else 0f)
+            pill.lift.snapTo(0f)
+            return@LaunchedEffect
+        }
         if (selectedIndex < 0) {
             smoothFrames { pill.shown.animateTo(0f, tween(200)) }
             return@LaunchedEffect
@@ -141,7 +156,13 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
 }
 
 // a finger on the bar lifts the pill under it; a sideways drag takes over from the tabs and picks the tab it ends on, a plain tap stays the tab's own
-private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedIndex: () -> Int, onPick: (Int) -> Unit): Modifier =
+private fun Modifier.navPillGesture(
+    pill: NavPillState,
+    tabCount: Int,
+    selectedIndex: () -> Int,
+    animate: () -> Boolean,
+    onPick: (Int) -> Unit,
+): Modifier =
     pointerInput(pill, tabCount) {
         if (tabCount == 0) return@pointerInput
         coroutineScope {
@@ -149,8 +170,8 @@ private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedI
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val slot = size.width.toFloat() / tabCount
                 fun tabAt(x: Float) = (x / slot - 0.5f).coerceIn(0f, tabCount - 1f)
-                launch { smoothFrames { pill.lift.animateTo(1f, PillRise) } }
-                launch { pill.moveTo(tabAt(down.position.x)) }
+                if (animate()) launch { smoothFrames { pill.lift.animateTo(1f, PillRise) } }
+                launch { pill.moveTo(tabAt(down.position.x), animate()) }
                 var dragging = false
                 var travel = 0f
                 var x = down.position.x
@@ -164,19 +185,22 @@ private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedI
                     if (dragging) {
                         // taking the moves here cancels the tab's own press, so a drag never also taps the tab it started on
                         change.consume()
-                        launch { pill.moveTo(tabAt(x)) }
+                        launch { pill.moveTo(tabAt(x), animate()) }
                     }
                 }
-                launch { smoothFrames { pill.lift.animateTo(0f, PillSettle) } }
+                launch {
+                    if (animate()) smoothFrames { pill.lift.animateTo(0f, PillSettle) }
+                    else pill.lift.snapTo(0f)
+                }
                 val target = tabAt(x).roundToInt()
-                launch { pill.moveTo(target.toFloat()) }
+                launch { pill.moveTo(target.toFloat(), animate()) }
                 if (dragging) {
                     onPick(target)
                 } else {
                     launch {
                         delay(TapSettleMs)
                         val lit = selectedIndex()
-                        if (lit >= 0 && lit != target) pill.moveTo(lit.toFloat())
+                        if (lit >= 0 && lit != target) pill.moveTo(lit.toFloat(), animate())
                     }
                 }
             }
@@ -188,5 +212,6 @@ private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedI
 internal fun Modifier.navPillDrag(pill: NavPillState, tabCount: Int, selectedIndex: Int, onPick: (Int) -> Unit): Modifier {
     val lit by rememberUpdatedState(selectedIndex)
     val pick by rememberUpdatedState(onPick)
-    return navPillGesture(pill, tabCount, { lit }) { pick(it) }
+    val animate by rememberUpdatedState(qoreMotionActive())
+    return navPillGesture(pill, tabCount, { lit }, { animate }) { pick(it) }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,6 +78,7 @@ import com.mochyy.mochymusic.ui.screens.settings.devspace.openDevUrl
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
 import com.mochyy.mochymusic.viewmodels.ModulesViewModel
 import kotlinx.coroutines.launch
@@ -503,13 +505,20 @@ private fun AddModuleHomeStep(
             .padding(top = sheetHandleRoom() + 8.dp, bottom = 12.dp),
     ) {
         Text(
-            text = stringResource(R.string.modules_add_new_title),
+            text = stringResource(if (onOpenStore == null) R.string.hiqore_modules32_import else R.string.modules_add_new_title),
             color = Color.White,
             fontFamily = InterFontFamily,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.03).em,
         )
+        if (onOpenStore == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.hiqore_modules32_import_hint),
+                fontFamily = InterFontFamily, color = ModuleGlassText, fontSize = 13.sp, lineHeight = 19.sp,
+            )
+        }
         Spacer(Modifier.height(18.dp))
 
         Row(
@@ -518,14 +527,14 @@ private fun AddModuleHomeStep(
         ) {
             AddSourceTile(
                 iconRes = R.drawable.ic_module_zip,
-                label = stringResource(R.string.modules_add_zip_tile),
+                label = stringResource(if (onOpenStore == null) R.string.hiqore_modules32_import_zip else R.string.modules_add_zip_tile),
                 enabled = !checking,
                 onClick = onPickZip,
                 modifier = Modifier.weight(1f),
             )
             AddSourceTile(
                 iconRes = R.drawable.ic_module_plug,
-                label = stringResource(R.string.modules_add_link_tile),
+                label = stringResource(if (onOpenStore == null) R.string.hiqore_modules32_import_link else R.string.modules_add_link_tile),
                 iconRotation = 45f,
                 enabled = !checking,
                 onClick = onAddByLink,
@@ -606,9 +615,8 @@ internal fun AddSourceTile(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .height(70.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF2B2B2F))
-            .clickable(enabled = enabled, onClick = onClick)
+            .qoreGlassSurface(RoundedCornerShape(16.dp), fallback = Color(0xFF2B2B2F))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Icon(
@@ -964,3 +972,4 @@ private fun ConfirmAddPack(
         textAlign = TextAlign.Center,
     )
 }
+

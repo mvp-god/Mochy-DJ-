@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.ui.menu.rememberResyncAll
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
@@ -51,6 +55,10 @@ import com.mochyy.mochymusic.ui.screens.search.rememberCollapseProgress
 import com.mochyy.mochymusic.ui.screens.settings.importsync.ImportProgressRoute
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.HistoryViewModel
+import com.mochyy.mochymusic.viewmodels.DeviceScan
+import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
+import com.mochyy.mochymusic.ui.utils.AppMotion
+import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.viewmodels.LibraryHomeViewModel
 import com.mochyy.mochymusic.viewmodels.LocalGenresViewModel
 import com.mochyy.mochymusic.viewmodels.LibraryImportViewModel
@@ -87,9 +95,17 @@ fun LibraryHomeScreen(
     val localImports by importViewModel.localImports.collectAsState()
 
     var tab by rememberSaveable { mutableStateOf(LibraryTab.All) }
+    var localPage by rememberSaveable { mutableStateOf(QoreLocalPage.Overview) }
+    var localFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var localDetails by remember { mutableStateOf<Song?>(null) }
     // only the open tab's shelf is collected; null while it is first read
     val shelfData = tab.shelf?.let { collectShelfTabData(viewModel, it) }
     val localActions = rememberLocalImportActions(importViewModel)
+    val deviceScan by importViewModel.scan.collectAsStateWithLifecycle()
+    val localFolders = if (tab == LibraryTab.Local && shelfData != null) {
+        rememberQoreLocalFolders(shelfData.files, localActions.folderRevision, localImports.isRunning)
+    } else null
+    val selectedLocalFolder = localFolders?.firstOrNull { it.key == localFolderKey }
 
     // read inside the Cached and History tabs' rows only, so playback changes don't recompose this screen
     val nowPlaying = playerConnection?.mediaMetadata?.collectAsState()
@@ -111,6 +127,25 @@ fun LibraryHomeScreen(
     val (hideImportBanner, onHideImportBannerChange) = rememberPreference(HideLibraryImportBannerKey, defaultValue = false)
 
     var query by remember { mutableStateOf(TextFieldValue()) }
+    val localSubpage = tab == LibraryTab.Local && localPage != QoreLocalPage.Overview
+    val localTrackSource = when {
+        tab != LibraryTab.Local -> null
+        localPage == QoreLocalPage.Songs -> shelfData?.songs
+        localPage == QoreLocalPage.FolderSongs && localFolders != null -> selectedLocalFolder?.songs.orEmpty()
+        else -> null
+    }
+    val localTracks = if (localSubpage && localPage != QoreLocalPage.Folders) {
+        rememberQoreLocalTracks(localTrackSource, query.text)
+    } else null
+    fun goLocal(target: QoreLocalPage, folder: String? = null) {
+        query = TextFieldValue()
+        localFolderKey = folder
+        localPage = target
+    }
+    fun backLocal() {
+        goLocal(if (localPage == QoreLocalPage.FolderSongs) QoreLocalPage.Folders else QoreLocalPage.Overview)
+    }
+    BackHandler(enabled = localSubpage && localDetails == null) { backLocal() }
     // filtered off the main thread so typing in a large library never stalls the keyboard frame
     val results by produceState(
         initialValue = emptyList(),
@@ -121,9 +156,10 @@ fun LibraryHomeScreen(
         playlists,
         tab,
         shelfData,
+        localSubpage,
     ) {
         val q = query.text.trim()
-        if (q.isBlank()) {
+        if (q.isBlank() || localSubpage) {
             value = emptyList()
             return@produceState
         }
@@ -140,6 +176,13 @@ fun LibraryHomeScreen(
     }
 
     val listState = rememberLazyListState()
+    val localScope = rememberCoroutineScope()
+    val qoreAppearance = LocalQoreAppearance.current
+    val locallyAnimate = qoreAppearance.motion && !qoreAppearance.economy && AppMotion.enabled &&
+        AppMotion.durationScale.scaleFactor > 0f
+    LaunchedEffect(tab, localPage, localFolderKey) {
+        if (tab == LibraryTab.Local) listState.scrollToItem(0)
+    }
     val glassState = remember { GlassState() }
     val collapse = rememberCollapseProgress(listState)
     val bottomInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
@@ -149,9 +192,30 @@ fun LibraryHomeScreen(
     val resyncAll = rememberResyncAll(navController)
     val openTransfer = { kind: TransferKind -> menuState.showTransferSheet(kind, importViewModel) }
 
+    val localSongsTitle = stringResource(R.string.hiqore_local_all_tracks)
+    val localFoldersTitle = stringResource(R.string.hiqore_local_folders)
+    val folderTitle = selectedLocalFolder?.displayTitle() ?: localFoldersTitle
+    val localTitle = when (localPage) {
+        QoreLocalPage.Overview -> stringResource(R.string.hiqore_local_title)
+        QoreLocalPage.Songs -> localSongsTitle
+        QoreLocalPage.Folders -> localFoldersTitle
+        QoreLocalPage.FolderSongs -> folderTitle
+    }
+    fun playLocal(title: String, tracks: List<Song>, start: Int) {
+        if (tracks.isEmpty()) return
+        playerConnection?.playQueue(ListQueue(
+            title = title,
+            items = tracks.map { it.toMediaItem() },
+            startIndex = start.coerceIn(tracks.indices),
+        ))
+    }
+    val openLocalSongMenu: (Song) -> Unit = { song ->
+        menuState.show { SongMenu(originalSong = song, navController = navController, onDismiss = menuState::dismiss) }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         LibraryScaffold(
-            title = if (tab == LibraryTab.Local) "HiQore Local" else stringResource(R.string.filter_library),
+            title = if (tab == LibraryTab.Local) localTitle else stringResource(R.string.filter_library),
             subtitle = null,
             searchPlaceholder = when (tab) {
                 LibraryTab.Local -> stringResource(R.string.library_local_search)
@@ -180,15 +244,24 @@ fun LibraryHomeScreen(
             bottomInset = bottomInset,
         ) {
             item(key = "tabs") {
-                LibraryTabChips(
-                    selected = tab,
-                    onSelect = { tab = it },
-                    modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                if (localSubpage) {
+                    QoreLocalBack(onBack = { backLocal() })
+                } else {
+                    LibraryTabChips(
+                        selected = tab,
+                        onSelect = { newTab ->
+                            if (newTab != tab) {
+                                tab = newTab
+                                goLocal(QoreLocalPage.Overview)
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
             }
 
-            if (query.text.isNotBlank()) {
+            if (query.text.isNotBlank() && !localSubpage) {
                 librarySearchResults(
                     results = results,
                     query = query.text,
@@ -236,23 +309,61 @@ fun LibraryHomeScreen(
                 }
 
                 LibraryTab.Local -> {
-                    val local = shelfData ?: return@LibraryScaffold
-                    libraryProgressCards(downloads, localImports, openTransfer)
-                    libraryLocalTab(
-                        data = local,
-                        hasStorageAccess = localActions.hasStorageAccess,
-                        onImport = localActions::importFromPhone,
-                        onScan = localActions::scanPhone,
-                        onManage = {
-                            menuState.showManageLocalSheet(
-                                viewModel = importViewModel,
-                                onRescan = localActions::rescan,
+                    val local = shelfData
+                    if (local == null) {
+                        item("local_loading") { LibraryEmptyState(text = stringResource(R.string.hiqore_local_loading)) }
+                        return@LibraryScaffold
+                    }
+                    when (localPage) {
+                        QoreLocalPage.Overview -> {
+                            libraryProgressCards(downloads, localImports, openTransfer)
+                            libraryLocalTab(
+                                data = local,
+                                folders = localFolders,
+                                hasStorageAccess = localActions.hasStorageAccess,
+                                scanning = deviceScan == DeviceScan.Scanning,
+                                importing = localImports.isRunning,
+                                canPlay = playerConnection != null,
+                                onImport = localActions::importFromPhone,
+                                onScan = localActions::scanPhone,
                                 onAddFolder = localActions::pickFolder,
-                                onRemoveFromList = { menuState.showRemoveLocalSheet(local.files, importViewModel) },
+                                onRescan = localActions::rescan,
+                                onSongs = { goLocal(QoreLocalPage.Songs) },
+                                onFolders = { goLocal(QoreLocalPage.Folders) },
+                                onPlay = ::playLocal,
+                                onManage = {
+                                    menuState.showManageLocalSheet(
+                                        viewModel = importViewModel,
+                                        onRescan = localActions::rescan,
+                                        onAddFolder = localActions::pickFolder,
+                                        onRemoveFromList = { menuState.showRemoveLocalSheet(local.files, importViewModel) },
+                                    )
+                                },
+                                navController = navController,
                             )
-                        },
-                        navController = navController,
-                    )
+                        }
+                        QoreLocalPage.Folders -> libraryLocalFolders(
+                            folders = localFolders,
+                            query = query.text,
+                            onOpen = { folder -> goLocal(QoreLocalPage.FolderSongs, folder.key) },
+                            onAdd = localActions::pickFolder,
+                        )
+                        QoreLocalPage.Songs, QoreLocalPage.FolderSongs -> libraryLocalTracks(
+                            layout = localTracks,
+                            canPlay = playerConnection != null,
+                            nowPlayingId = { nowPlaying?.value?.id },
+                            isPlaying = { isPlaying?.value == true },
+                            onPlay = { tracks, start -> playLocal(localTitle, tracks, start) },
+                            onIndex = { index ->
+                                localScope.launch {
+                                    if (locallyAnimate) listState.animateScrollToItem(index)
+                                    else listState.scrollToItem(index)
+                                }
+                            },
+                            onDetails = { localDetails = it },
+                            onMenu = openLocalSongMenu,
+                        )
+                    }
                 }
 
                 LibraryTab.Cached -> {
@@ -300,6 +411,7 @@ fun LibraryHomeScreen(
                 )
             }
         }
+        localDetails?.let { song -> QoreLocalTrackDetails(song, onDismiss = { localDetails = null }) }
     }
 }
 
@@ -454,3 +566,4 @@ private fun playShelf(
         ),
     )
 }
+

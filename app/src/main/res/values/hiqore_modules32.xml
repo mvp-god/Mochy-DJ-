@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_modules32_title">HiQore Module Center</string>
+    <string name="hiqore_modules32_intro">Manage installed Looks, providers and extensions without changing your library.</string>
+    <string name="hiqore_modules32_inventory">On this device</string>
+    <string name="hiqore_modules32_inventory_counts">%1$d installed · %2$d enabled · %3$d packs</string>
+    <string name="hiqore_modules32_import">Import modules</string>
+    <string name="hiqore_modules32_import_hint">Choose a module ZIP or paste its link. The existing installer checks the format and shows warnings before you proceed.</string>
+    <string name="hiqore_modules32_categories">Categories</string>
+    <string name="hiqore_modules32_looks">Looks</string>
+    <string name="hiqore_modules32_looks_desc">Player, themes and typography</string>
+    <string name="hiqore_modules32_sources">Providers</string>
+    <string name="hiqore_modules32_sources_desc">Audio, lyrics and song data</string>
+    <string name="hiqore_modules32_packs">Module packs</string>
+    <string name="hiqore_modules32_packs_desc">Grouped providers and extensions</string>
+    <string name="hiqore_modules32_integrations">Integrations</string>
+    <string name="hiqore_modules32_integrations_desc">Connected services</string>
+    <string name="hiqore_modules32_audio_fx">Audio effects</string>
+    <string name="hiqore_modules32_audio_fx_desc">Equalizers and audio processors</string>
+    <string name="hiqore_modules32_minigames">Extra surfaces</string>
+    <string name="hiqore_modules32_minigames_desc">Interactive extensions</string>
+    <string name="hiqore_modules32_nodes_desc">Manage the app’s available nodes</string>
+    <string name="hiqore_modules32_guide">Module compatibility guide</string>
+    <string name="hiqore_modules32_guide_desc">Original module format documentation (Mochy Music)</string>
+    <plurals name="hiqore_modules32_count">
+        <item quantity="one">%d installed</item>
+        <item quantity="other">%d installed</item>
+    </plurals>
+    <string name="hiqore_modules32_shelf_summary">%1$d installed · %2$d enabled · %3$d known updates</string>
+    <string name="hiqore_modules32_pack_summary">Installed packs: %1$d</string>
+    <string name="hiqore_modules32_search">Search installed modules</string>
+    <string name="hiqore_modules32_all">All</string>
+    <string name="hiqore_modules32_enabled">Enabled</string>
+    <string name="hiqore_modules32_disabled">Disabled</string>
+    <string name="hiqore_modules32_sort_yours">Your order</string>
+    <string name="hiqore_modules32_sort_name">Name</string>
+    <string name="hiqore_modules32_sort_recent">Recent</string>
+    <string name="hiqore_modules32_sort_updates">Updates first</string>
+    <string name="hiqore_modules32_empty">No modules in this category. Import one.</string>
+    <string name="hiqore_modules32_no_match">No modules match your filters.</string>
+    <string name="hiqore_modules32_sub_player">Player</string>
+    <string name="hiqore_modules32_sub_theme">Themes</string>
+    <string name="hiqore_modules32_sub_bar">Navigation bar</string>
+    <string name="hiqore_modules32_sub_font">Fonts</string>
+    <string name="hiqore_modules32_sub_stream">Streaming</string>
+    <string name="hiqore_modules32_sub_catalog">Catalog</string>
+    <string name="hiqore_modules32_sub_lyrics">Lyrics</string>
+    <string name="hiqore_modules32_sub_info">Song info</string>
+    <string name="hiqore_modules32_sub_eq">Equalizer</string>
+    <string name="hiqore_modules32_sub_effects">Effects</string>
+    <string name="hiqore_modules32_sub_spatial">Spatial</string>
+    <string name="hiqore_modules32_sub_dsp">DSP scripts</string>
+    <string name="hiqore_modules32_nodes">App nodes</string>
+    <string name="hiqore_modules32_import_packs">Import a pack</string>
+    <string name="hiqore_modules32_import_zip">From a ZIP file</string>
+    <string name="hiqore_modules32_import_link">From a link</string>
+</resources>

@@ -490,7 +490,7 @@ private fun ColumnScope.AboutSheetContent(
     Box(Modifier.fillMaxWidth()) {
         // zero-size layout places the spinning ring behind the top icon without pushing the column down
         VersionRing(
-            text = "HIQORE $installed",
+            text = "HIQORE MUSIC $installed",
             scrollProgress = { scrollState.value / ringScrollRangePx },
             modifier =
                 Modifier
@@ -588,21 +588,7 @@ private fun ColumnScope.AboutSheetContent(
             )
 
             Spacer(Modifier.height(18.dp))
-            SectionHeader(stringResource(R.string.about_actions))
-            Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AboutPillRow(
-                    text = stringResource(R.string.about_support_me),
-                    onClick = { popup.showSupportSheet() },
-                )
-                AboutPillRow(
-                    text = stringResource(R.string.about_github),
-                    onClick = { context.openUrl(GithubRepoUrl) },
-                )
-            }
-
-            Spacer(Modifier.height(18.dp))
-            SectionHeader(stringResource(R.string.about_meet_lead_dev))
+            SectionHeader(stringResource(R.string.hiqore_original_developers))
             Spacer(Modifier.height(8.dp))
             Column(
                 modifier =
@@ -619,7 +605,7 @@ private fun ColumnScope.AboutSheetContent(
                         avatarUrl = githubAvatarUrl(dev.githubUser),
                         fallbackRes = dev.fallbackAvatar,
                         showArrow = true,
-                        onClick = { onOpenDevSpace(dev.devSpaceIndex) },
+                        onClick = { context.openUrl("https://github.com/${dev.githubUser}") },
                     )
                 }
             }
@@ -703,6 +689,12 @@ private fun ColumnScope.AboutSheetContent(
                     )
                 }
             }
+            // Donation remains optional and grants no features, per the upstream project rules.
+            Spacer(Modifier.height(18.dp))
+            AboutPillRow(
+                text = stringResource(R.string.hiqore_optional_support),
+                onClick = { popup.showSupportSheet() },
+            )
             Spacer(Modifier.height(8.dp))
         }
     }

@@ -91,7 +91,7 @@
     <string name="song_share_type_link_service_hint">Copy %1$s song link</string>
     <string name="song_share_service_link_copied">%1$s link copied</string>
     <string name="svc_pack_missing_title">%1$s pack not installed</string>
-    <string name="svc_pack_missing_body">%1$s runs as a separate installable .mochypck module pack to keep Mochy lightweight and modular.</string>
+    <string name="svc_pack_missing_body">%1$s runs as a separate installable .mochypck module pack to keep HiQore lightweight and modular.</string>
     <string name="svc_pack_install_button">Open Modules to install pack</string>
     <string name="navidrome_integration_subtitle">Your own server, lossless</string>
     <string name="navidrome_connect_title">Connect to Navidrome</string>

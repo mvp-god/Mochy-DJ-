@@ -20,7 +20,7 @@
     <string name="signal_badge_reshaped">Changed</string>
     <string name="signal_badge_rounded">Rounded</string>
     <string name="signal_badge_bypassed">Bypassed</string>
-    <string name="signal_badge_mochy">Mochy hi-fi</string>
+    <string name="signal_badge_mochy">HiQore hi-fi</string>
     <string name="signal_badge_android">Android</string>
     <string name="signal_badge_stretch">Time stretch</string>
     <string name="signal_badge_as_needed">Android decides</string>
@@ -85,9 +85,9 @@
     <string name="signal_value_lossy">Lossy, %1$s</string>
     <string name="signal_value_exact">Exact, every bit as decoded</string>
     <string name="signal_value_untouched_after_decode">Untouched after decoding</string>
-    <string name="signal_value_rounded">Rounded before Mochy got them</string>
+    <string name="signal_value_rounded">Rounded before HiQore got them</string>
     <string name="signal_value_reshaped">The decoder changed the rate or channels</string>
-    <string name="signal_value_converted">Converted by Mochy to a rate the DAC takes</string>
+    <string name="signal_value_converted">Converted by HiQore to a rate the DAC takes</string>
     <string name="signal_value_decoder_exact">Exact, the file\'s own depth and rate</string>
     <string name="signal_value_cut">Cut to 16-bit</string>
     <string name="signal_value_bypassed">Bypassed</string>
@@ -99,7 +99,7 @@
     <string name="signal_value_volume_fixed">Full, the DAC has no volume of its own</string>
     <string name="signal_value_volume_full">Phone at full, untouched</string>
     <string name="signal_value_volume_scaled">Android may scale it, phone at %1$d%%</string>
-    <string name="signal_value_volume_mochy">Mochy turns it to %1$d%%</string>
+    <string name="signal_value_volume_mochy">HiQore turns it to %1$d%%</string>
     <string name="signal_value_volume_normalized">Even out songs changes it</string>
     <string name="signal_value_volume_mixer">Android\'s mixer sets it</string>
     <string name="signal_value_clean">Clean</string>

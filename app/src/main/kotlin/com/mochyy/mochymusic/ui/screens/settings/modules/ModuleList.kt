@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,6 +63,7 @@ import com.mochyy.mochymusic.ui.component.SwipeRemoveColor
 import com.mochyy.mochymusic.modules.ModuleFlairs
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import kotlin.math.roundToInt
 
 private val RowGap = 12.dp
@@ -229,9 +231,11 @@ private fun ModuleCard(entry: ModuleEntry, lifted: Boolean, updating: Boolean, o
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight()
-            .clip(RoundedCornerShape(26.dp))
-            .background(if (lifted) Color(0xFF222225) else ModuleRowColor)
-            .clickable(onClick = onClick)
+            .qoreGlassSurface(
+                RoundedCornerShape(26.dp),
+                fallback = if (lifted) Color(0xFF27382B) else ModuleRowColor,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
             // after the click, so a hold that lets go without moving eats the release instead of opening the module
             .then(hold)
             .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
@@ -303,3 +307,4 @@ private fun DragHandle(modifier: Modifier, visibility: () -> Float) {
         }
     }
 }
+

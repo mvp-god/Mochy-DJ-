@@ -6,7 +6,7 @@
 
     <string name="byos_offline_badge">Local offline mode</string>
     <string name="byos_no_pack_title">No source pack installed</string>
-    <string name="byos_no_pack_body">Mochy runs locally offline until you add a .mochypck source pack for streaming, search, covers, or lyrics.</string>
+    <string name="byos_no_pack_body">HiQore runs locally offline until you add a .mochypck source pack for streaming, search, covers, or lyrics.</string>
     <string name="byos_import_pack">Import .mochypck</string>
     <string name="byos_open_modules">Manage modules &amp; packs</string>
 
@@ -40,7 +40,7 @@
 
     <string name="cipher_byos_status_pack">Managed by source pack</string>
     <string name="cipher_byos_status_none">No stream pack installed</string>
-    <string name="cipher_byos_desc">Stream decryption and player scripts live inside your installed .mochypck backend pack rather than Mochy core.</string>
+    <string name="cipher_byos_desc">Stream decryption and player scripts live inside your installed .mochypck backend pack rather than HiQore core.</string>
     <string name="cipher_byos_refresh_done">Requested fresh stream engine warm-up in the active pack.</string>
     <string name="cipher_byos_cleared">Cleared stream engine caches in the active pack.</string>
 </resources>

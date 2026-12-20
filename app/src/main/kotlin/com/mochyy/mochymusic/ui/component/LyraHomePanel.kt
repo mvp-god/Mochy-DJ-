@@ -382,6 +382,7 @@ internal fun LyraHomePanel(
         listening -> LyraVisualState.Listening
         speaking && fmEnabled -> LyraVisualState.Speaking
         preparing || searching -> LyraVisualState.Thinking
+        sessionReady -> LyraVisualState.Ready
         !fmEnabled -> LyraVisualState.Silent
         else -> LyraVisualState.Idle
     }

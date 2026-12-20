@@ -846,9 +846,9 @@
     <string name="discord_rpc_preview">Rich Presence Preview</string>
     <string name="discord_presence">Presence</string>
     <string name="discord_connect_description">Sign in with Discord to share what you\'re listening to</string>
-    <string name="discord_playing_mochy">Playing mochy</string>
-    <string name="discord_watching_mochy">Watching mochy</string>
-    <string name="discord_competing_mochy">Competing in mochy</string>
+    <string name="discord_playing_mochy">Playing HiQore</string>
+    <string name="discord_watching_mochy">Watching HiQore</string>
+    <string name="discord_competing_mochy">Competing in HiQore</string>
     <string name="discord_activity_name">Activity name</string>
     <string name="discord_activity_name_description">Custom name for the activity (leave empty for default)</string>
     <string name="discord_advanced_mode">Advanced mode</string>

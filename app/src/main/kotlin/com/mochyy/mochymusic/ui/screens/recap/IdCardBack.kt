@@ -235,7 +235,7 @@ internal fun IdCardBack(
                 }
             }
             MarqueeStrip(
-                text = "MOCHY",
+                text = stringResource(R.string.hiqore_visual_mark_upper),
                 color = Color(0xFF6B6B6B),
                 background = Color(0xFF222222),
                 modifier = Modifier
@@ -261,6 +261,10 @@ private fun ScratchCoating(
 ) {
     val measurer = rememberTextMeasurer()
     val microStyle = remember { TextStyle(color = Color(0xFF8E9096), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 9.sp, letterSpacing = 2.sp) }
+    val microText = stringResource(R.string.hiqore_scratch_microprint)
+    val micro = remember(measurer, microText, microStyle) {
+        measurer.measure(microText, microStyle, softWrap = false, maxLines = 1)
+    }
     Canvas(
         modifier = Modifier
             .fillMaxSize()
@@ -308,7 +312,6 @@ private fun ScratchCoating(
         translate(strip.left, strip.top) {
             drawSilver(strip.size, r, now)
             // repeated micro text, like a lottery ticket's coating
-            val micro = measurer.measure("SCRATCH · MOCHY · ", microStyle, softWrap = false, maxLines = 1)
             clipRect(0f, 0f, strip.width, strip.height) {
                 var y = strip.height * 0.18f
                 var row = 0

@@ -4,6 +4,10 @@ package com.mochyy.mochymusic.ui.component
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -13,10 +17,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
@@ -30,6 +37,13 @@ import com.mochyy.mochymusic.constants.ChromeGlassStyleKey
 import com.mochyy.mochymusic.constants.DisableBlurKey
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
+import com.mochyy.mochymusic.ui.theme.LocalQoreArtworkSeed
+import com.mochyy.mochymusic.ui.theme.QoreGlassPolicy
+import com.mochyy.mochymusic.ui.theme.QoreMotionPolicy
+import com.mochyy.mochymusic.ui.theme.colors
+import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 
@@ -125,28 +139,94 @@ fun FrostedChromeGlass(
             }
         }
     }
-    val color = if (pureBlack) Color.Black else GlassChromeColor
-    // the grain only matters on the finer, high quality glass
-    val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
+    val appearance = LocalQoreAppearance.current
+    val custom = qoreGlassEnabled()
+    val seed = LocalQoreArtworkSeed.current
+    val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
+    val tokens = remember(appearance.mode, appearance.profile) { QoreGlassPolicy.tokens(appearance) }
+    val black = pureBlack || (custom && appearance.mode == "amoled")
+    val color = if (black) Color.Black else GlassChromeColor
+    // A changing palette only invalidates the drawing of chrome during the finite colour transition.
+    // The existing blur engine and module shader contract are intentionally unchanged.
+    val animate = custom && !black && qoreMotionActive()
+    val colorDuration = QoreMotionPolicy.colorMillis(appearance)
+    val specularTint by animateColorAsState(
+        if (black) Color.Black else tones.glow,
+        if (animate) tween(colorDuration, easing = FastOutSlowInEasing) else snap(),
+        label = "qoreChromeTint",
+    )
+    val specularAccent by animateColorAsState(
+        if (black) Color.Transparent else tones.accent,
+        if (animate) tween(colorDuration, easing = FastOutSlowInEasing) else snap(),
+        label = "qoreChromeAccent",
+    )
+    val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH &&
+        (!custom || tokens.grain)
+    // The economy/AMOLED path draws no repeating blur/capture. An explicitly chosen
+    // compatible module retains its own rendering path above this branch.
+    val nativeGlass = !custom || tokens.nativeBlur
     Box(
-        modifier = modifier.drawWithContent {
-            drawContent()
-            if (grain) drawRect(brush = FrostGrainBrush, alpha = FrostGrainAlpha)
-        }
+        modifier = modifier
+            .then(if (!custom) Modifier else Modifier.drawWithCache {
+                val strength = appearance.intensity
+                val inset = 1.dp.toPx()
+                val sheen = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = tokens.edgeAlpha * if (black) .20f else .30f),
+                        specularTint.copy(alpha = tokens.glowMix * strength * .30f),
+                        Color.Transparent,
+                    ),
+                    endY = size.height.coerceAtLeast(1f),
+                )
+                val outline = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = tokens.edgeAlpha),
+                        specularAccent.copy(alpha = tokens.accentEdge * strength),
+                        Color.White.copy(alpha = tokens.edgeAlpha * .22f),
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f)),
+                )
+                val inside = Size(
+                    (size.width - inset * 2f).coerceAtLeast(0f),
+                    (size.height - inset * 2f).coerceAtLeast(0f),
+                )
+                val corner = CornerRadius(if (LookShapes.square) 0f else
+                    (minOf(size.height, size.width) / 2f - inset).coerceAtLeast(0f))
+                val stroke = Stroke(inset)
+                onDrawWithContent {
+                    drawContent()
+                    if (!black) drawRect(sheen)
+                    if (inside.width > 0f && inside.height > 0f) {
+                        drawRoundRect(outline, Offset(inset, inset), inside, corner, style = stroke)
+                    }
+                }
+            })
+            .drawWithContent {
+                drawContent()
+                if (grain && nativeGlass) drawRect(brush = FrostGrainBrush, alpha = FrostGrainAlpha)
+            }
     ) {
-        GlassPillBackground(
-            state = state,
-            blurRadius = { GlassChromeBlurRadius },
-            tint = color.copy(alpha = FrostTintAlpha),
-            foundationColor = color,
-            accentWash = accentWash,
-            // Only reaches the margin's outer edge now, too far out to show.
-            tileMode = android.graphics.Shader.TileMode.CLAMP,
-            bleed = true,
-            fallbackBlur = fallbackBlur,
-            obscured = obscured,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (!nativeGlass) {
+            val foundation = if (black) Color.Black else lerp(tones.surface, Color.Black, appearance.shade * .25f)
+            Box(Modifier.fillMaxSize().background(foundation))
+        } else {
+            GlassPillBackground(
+                state = state,
+                blurRadius = { GlassChromeBlurRadius },
+                tint = color.copy(alpha = if (custom) {
+                    if (appearance.immersive) .72f else .81f
+                } else FrostTintAlpha),
+                foundationColor = color,
+                accentWash = accentWash,
+                // Only reaches the margin's outer edge now, too far out to show.
+                tileMode = android.graphics.Shader.TileMode.CLAMP,
+                bleed = true,
+                fallbackBlur = fallbackBlur,
+                obscured = obscured,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

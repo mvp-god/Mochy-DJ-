@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_local_title">HiQore Local</string>
+    <string name="hiqore_local_all_tracks">On-device songs</string>
+    <string name="hiqore_local_offline">Available offline</string>
+    <string name="hiqore_local_source_counts">%1$d imported · %2$d downloaded</string>
+    <string name="hiqore_local_play">Play</string>
+    <string name="hiqore_local_shuffle">Shuffle</string>
+    <string name="hiqore_local_add_music">Add music</string>
+    <string name="hiqore_local_import_files">Import</string>
+    <string name="hiqore_local_scan">Scan device</string>
+    <string name="hiqore_local_scan_access">Scan with permission</string>
+    <string name="hiqore_local_add_folder">Add folder</string>
+    <string name="hiqore_local_rescan">Rescan</string>
+    <string name="hiqore_local_scanning">Scanning…</string>
+    <string name="hiqore_local_importing">Importing…</string>
+    <string name="hiqore_local_scan_ready">Ready</string>
+    <string name="hiqore_local_empty">Import songs or scan your device to start your offline library.</string>
+    <string name="hiqore_local_mixes">Local mixes</string>
+    <string name="hiqore_local_daily_mix">Daily mix</string>
+    <string name="hiqore_local_most_played">Most played</string>
+    <string name="hiqore_local_recent_mix">Recent discoveries</string>
+    <string name="hiqore_local_explore">Browse library</string>
+    <string name="hiqore_local_folders">Folders</string>
+    <string name="hiqore_local_folder_number">Folder %1$d</string>
+    <string name="hiqore_local_ungrouped">Files without a registered folder</string>
+    <string name="hiqore_local_back">Back</string>
+    <string name="hiqore_local_folder_hint">Folders selected in the system picker. Music collected directly from your device may appear separately.</string>
+    <string name="hiqore_local_loading">Loading your music…</string>
+    <string name="hiqore_local_no_folders">No folders have been added yet.</string>
+    <string name="hiqore_local_no_tracks">No matching songs.</string>
+    <string name="hiqore_local_track_info">Technical information</string>
+    <string name="hiqore_local_year">Year</string>
+    <string name="hiqore_local_duration">Duration</string>
+    <string name="hiqore_local_format">Media type</string>
+    <string name="hiqore_local_codec">Codec</string>
+    <string name="hiqore_local_sample_rate">Sample rate</string>
+    <string name="hiqore_local_hz">%1$d Hz</string>
+    <string name="hiqore_local_bitrate">Bitrate</string>
+    <string name="hiqore_local_kbps">%1$d kbps</string>
+    <string name="hiqore_local_size">File size</string>
+    <string name="hiqore_local_no_format">Format information is not available for this file.</string>
+    <string name="hiqore_local_close">Close</string>
+</resources>

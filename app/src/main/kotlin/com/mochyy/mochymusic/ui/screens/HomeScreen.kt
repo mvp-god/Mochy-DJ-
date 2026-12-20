@@ -854,9 +854,13 @@ fun HomeScreen(
     // the glass layer only switches on or off once, so reading the raw progress would redraw the list on every scroll frame; paused when obscured or blur is off
     val disableBlurState = rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
     val obscuredState = com.mochyy.mochymusic.LocalAppContentObscured.current
-    val heroGlassActive = remember(obscuredState) {
+    val qoreAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val nativeQore = com.mochyy.mochymusic.ui.theme.qoreGlassEnabled()
+    val homeGlassAllowed = !nativeQore || com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.tokens(qoreAppearance).nativeBlur
+    val homeMotion = com.mochyy.mochymusic.ui.theme.qoreMotionActive()
+    val heroGlassActive = remember(obscuredState, homeGlassAllowed) {
         derivedStateOf {
-            heroScrollProgress > 0f &&
+            homeGlassAllowed && heroScrollProgress > 0f &&
                 !obscuredState.value &&
                 !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
                 !disableBlurState.value
@@ -1928,7 +1932,7 @@ fun HomeScreen(
                                 alpha = p * (1f - sp * 1.5f).coerceIn(0f, 1f)
                             }
                     ) {
-                        ProgressiveGlassBackground(
+                        if (homeGlassAllowed) ProgressiveGlassBackground(
                             state = homeGlassState,
                             maxBlurRadius = { 50f },
                             foundationColor = backgroundColor,
@@ -1979,7 +1983,7 @@ fun HomeScreen(
                     val isScrolled by remember { derivedStateOf { heroScrollProgress > 0.5f } }
                     val topBarProgressState = animateFloatAsState(
                         targetValue = if (isScrolled) 1f else 0f,
-                        animationSpec = com.mochyy.mochymusic.ui.utils.MochyMotion.Header,
+                        animationSpec = if (homeMotion) com.mochyy.mochymusic.ui.utils.MochyMotion.Header else androidx.compose.animation.core.snap(),
                         label = "topBarProgress"
                     )
 
@@ -1997,7 +2001,7 @@ fun HomeScreen(
                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                     // drop the blur once hidden and step by 3 px so the fade reuses ~5 tiny targets
                                     val blurPx = ((p * 15f) / 3f).toInt() * 3f
-                                    renderEffect = if (a > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
+                                    renderEffect = if (homeGlassAllowed && homeMotion && a > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
                                 }
                         )
 
@@ -2016,7 +2020,7 @@ fun HomeScreen(
                                 alpha = p
                                 // drop the blur while at alpha 0 and step by 3 px so the title fade reuses ~5 tiny targets
                                 val blurPx = (((1f - p) * 15f) / 3f).toInt() * 3f
-                                renderEffect = if (p > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
+                                renderEffect = if (homeGlassAllowed && homeMotion && p > 0.001f && blurPx > 0.5f) BlurEffectCache.element(blurPx) else null
                             }
                         )
                     }

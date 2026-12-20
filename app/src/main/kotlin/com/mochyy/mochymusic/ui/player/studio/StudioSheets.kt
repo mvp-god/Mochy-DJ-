@@ -79,6 +79,7 @@ fun StudioSheets(
     // set on the new flagship, whose controls sheet picks its button layout instead of a button style
     transportLayout: FlagshipTransportLayout? = null,
     onTransportLayout: (FlagshipTransportLayout) -> Unit = {},
+    signatureControls: Boolean = false,
 ) {
     val sheet = studio.sheet ?: return
     MenuSheetSurface(onDismiss = { studio.sheet = null }, wrapHeight = true) { _ ->
@@ -88,7 +89,7 @@ fun StudioSheets(
         ) {
         when (sheet) {
             StudioSheet.CONTROLS -> if (transportLayout != null) OptionSheet(stringResource(R.string.ps_studio_controls)) {
-                FlagshipTransportLayout.entries.forEach { layout ->
+                (if (signatureControls) listOf(FlagshipTransportLayout.QUEUE_REPEAT) else FlagshipTransportLayout.entries).forEach { layout ->
                     OptionRow(selected = layout == transportLayout, onClick = { onTransportLayout(layout) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             TransportLayoutPreview(layout)
@@ -452,3 +453,4 @@ private fun LabelField(key: androidx.datastore.preferences.core.Preferences.Key<
         )
     }
 }
+

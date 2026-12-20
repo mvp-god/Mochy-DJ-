@@ -40,10 +40,10 @@
     <string name="svc_integration_top_tracks">Canciones más escuchadas</string>
     <string name="svc_sync_auto_desc">Sincroniza el historial completo, los favoritos y las listas en segundo plano con un uso reducido de batería y RAM.</string>
     <string name="svc_sync_auto_title">Sincronización automática en segundo plano</string>
-    <string name="svc_sync_history_desc">Conserva el historial de escucha en las estadísticas y Recap de Mochy para mantener los registros de reproducción.</string>
-    <string name="svc_sync_likes_desc">Importa las canciones favoritas y refleja en tu cuenta los favoritos de Mochy.</string>
+    <string name="svc_sync_history_desc">Conserva el historial de escucha en las estadísticas y Recap de HiQore para mantener los registros de reproducción.</string>
+    <string name="svc_sync_likes_desc">Importa las canciones favoritas y refleja en tu cuenta los favoritos de HiQore.</string>
     <string name="svc_sync_playlists_desc">Mantiene actualizadas las listas importadas y refleja en tu cuenta los cambios de nombre y las canciones añadidas.</string>
     <string name="svc_sync_section_title">Sincronización e historial completo</string>
-    <string name="svc_use_for_home_search_desc">Sustituye el inicio, las recomendaciones, la búsqueda y los enlaces musicales de Mochy por %1$s.</string>
+    <string name="svc_use_for_home_search_desc">Sustituye el inicio, las recomendaciones, la búsqueda y los enlaces musicales de HiQore por %1$s.</string>
     <string name="svc_use_for_home_search_title">Usar %1$s para Inicio y búsqueda</string>
 </resources>

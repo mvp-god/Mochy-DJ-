@@ -3,7 +3,6 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
+import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreTransition
 
 @Immutable
 private data class NavItemState(
@@ -304,7 +306,7 @@ internal fun RowScope.NavTab(
     val lastTap = remember { longArrayOf(0L) }
     val lit = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(200),
+        animationSpec = qoreTransition(200),
         label = "nav_tab_lit"
     )
 
@@ -346,6 +348,10 @@ private fun TabIcons(
     iconSize: androidx.compose.ui.unit.Dp,
     lit: () -> Float,
 ) {
+    val selectedTint = if (qoreGlassEnabled() &&
+        com.mochyy.mochymusic.modules.skin.ActiveSkin.glass == null &&
+        com.mochyy.mochymusic.modules.skin.ActiveSkin.bar == null
+    ) MaterialTheme.colorScheme.primary else Color.White
     Box(contentAlignment = Alignment.Center) {
         Icon(
             painter = unlitIcon,
@@ -361,7 +367,7 @@ private fun TabIcons(
         Icon(
             painter = litIcon,
             contentDescription = null,
-            tint = Color.White,
+            tint = selectedTint,
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {

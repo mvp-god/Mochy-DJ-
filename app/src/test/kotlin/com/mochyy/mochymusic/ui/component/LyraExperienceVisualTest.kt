@@ -83,4 +83,58 @@ class LyraExperienceVisualTest {
         assertEquals(LyraWavePolicy.amplitude("Idle",null),LyraWavePolicy.amplitude("Idle",1f),.001f)
         assertTrue(LyraWavePolicy.amplitude("Silent",null)<LyraWavePolicy.amplitude("Idle",null))
     }
+
+    @Test fun sevenBarMarkIsSymmetricAndFitsItsBounds() {
+        assertEquals(7, LyraBarPolicy.count)
+        for (state in LyraVisualState.values()) {
+            for (i in 0 until LyraBarPolicy.count) {
+                val h = LyraBarPolicy.height(state, i, 1f, preparing = true)
+                assertTrue(h in .1f..0.61f)
+                assertEquals(h, LyraBarPolicy.height(state, 6 - i, 1f, preparing = true), .001f)
+            }
+        }
+    }
+    @Test fun genuineVoiceEnvelopeExpandsEachBar() {
+        for (state in listOf(LyraVisualState.Listening, LyraVisualState.Speaking)) {
+            for (i in 0 until LyraBarPolicy.count) {
+                val quiet = LyraBarPolicy.height(state, i, 0f)
+                val strong = LyraBarPolicy.height(state, i, 1f)
+                assertTrue(strong > quiet)
+                assertTrue(LyraBarPolicy.height(state, i, .5f) in quiet..strong)
+            }
+        }
+    }
+    @Test fun invalidOrAbsentMeasurementsCannotRaiseBars() {
+        assertEquals(0f, LyraBarPolicy.measuredLevel(null), .001f)
+        assertEquals(0f, LyraBarPolicy.measuredLevel(Float.NaN), .001f)
+        assertEquals(0f, LyraBarPolicy.measuredLevel(-1f), .001f)
+        assertEquals(1f, LyraBarPolicy.measuredLevel(2f), .001f)
+        for (state in listOf(LyraVisualState.Listening, LyraVisualState.Speaking))
+            for (i in 0 until LyraBarPolicy.count)
+                assertEquals(LyraBarPolicy.height(state, i, 0f),
+                    LyraBarPolicy.height(state, i, Float.NaN), .001f)
+    }
+    @Test fun noSignalUsesTintMotionRatherThanSynthesizedAmplitude() {
+        for (state in listOf(LyraVisualState.Listening, LyraVisualState.Speaking, LyraVisualState.Thinking)) {
+            val a = LyraBarPolicy.opacity(state, 0, 0f, true, false)
+            val b = LyraBarPolicy.opacity(state, 0, .5f, true, false)
+            assertTrue(a in .66f..1f)
+            assertTrue(b in .66f..1f)
+            assertTrue(kotlin.math.abs(a - b) > .001f)
+            assertEquals(LyraBarPolicy.opacity(state, 0, 0f, false, false),
+                LyraBarPolicy.opacity(state, 0, .5f, false, false), .001f)
+        }
+    }
+    @Test fun inactiveAndWorkStatesIgnoreAudioAndAreDistinct() {
+        for (state in listOf(LyraVisualState.Idle, LyraVisualState.Silent, LyraVisualState.Thinking, LyraVisualState.Ready)) {
+            for (i in 0 until LyraBarPolicy.count)
+                assertEquals(LyraBarPolicy.height(state, i, 0f),
+                    LyraBarPolicy.height(state, i, 1f), .001f)
+        }
+        assertTrue(LyraBarPolicy.height(LyraVisualState.Idle, 3, 0f) >
+            LyraBarPolicy.height(LyraVisualState.Silent, 3, 0f))
+        assertFalse(LyraMotionPolicy.active(LyraVisualState.Ready))
+        assertTrue(LyraBarPolicy.height(LyraVisualState.Thinking, 3, 0f, preparing = true) >
+            LyraBarPolicy.height(LyraVisualState.Thinking, 3, 0f))
+    }
 }

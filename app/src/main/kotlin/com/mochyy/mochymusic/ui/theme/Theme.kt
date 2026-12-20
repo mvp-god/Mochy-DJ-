@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
@@ -95,7 +96,7 @@ fun MochyTheme(
         val branded = if (effectiveQore.global && darkTheme && look == null) {
             baseColorScheme.copy(
                 primary = tones.accent,
-                onPrimary = Color.Black,
+                onPrimary = if (tones.accent.luminance() >= .179f) Color.Black else Color.White,
                 primaryContainer = tones.glow,
                 onPrimaryContainer = Color.White,
                 secondary = tones.gold,
@@ -104,7 +105,14 @@ fun MochyTheme(
                 background = tones.surface,
                 surfaceVariant = tones.glow,
                 onSurfaceVariant = Color.White,
-                surfaceTint = tones.surface
+                surfaceTint = tones.surface,
+                surfaceContainerLowest = tones.surface,
+                surfaceContainerLow = lerp(tones.surface, tones.glow, .12f),
+                surfaceContainer = lerp(tones.surface, tones.glow, .20f),
+                surfaceContainerHigh = lerp(tones.surface, tones.glow, .30f),
+                surfaceContainerHighest = lerp(tones.surface, tones.glow, .43f),
+                outline = Color.White.copy(alpha = .44f),
+                outlineVariant = Color.White.copy(alpha = .17f)
             )
         } else baseColorScheme
         (if (darkTheme && pureBlack) branded.pureBlack(true) else branded).withLook(look)

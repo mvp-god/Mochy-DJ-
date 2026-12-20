@@ -76,6 +76,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.mochyy.mochymusic.BuildConfig
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.core.updater.GithubRelease
+import com.mochyy.mochymusic.core.updater.HiQoreAppUpdateChecksEnabled
 import com.mochyy.mochymusic.core.updater.UpdateChannel
 import com.mochyy.mochymusic.core.updater.UpdateState
 import com.mochyy.mochymusic.core.updater.canLeaveNightly
@@ -96,7 +97,6 @@ import com.mochyy.mochymusic.ui.component.PopupSheetState
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.player.menu.MenuSurface
-import com.mochyy.mochymusic.ui.screens.donate.showSupportSheet
 import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.sheetHandleRoom
@@ -106,8 +106,12 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 @Composable
 fun rememberUpdateState(): androidx.compose.runtime.State<UpdateState> {
     val context = LocalContext.current
-    val state = remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
-    LaunchedEffect(Unit) { state.value = checkUpdate(updateChannel(context), force = false) }
+    val state = remember {
+        mutableStateOf<UpdateState>(if (HiQoreAppUpdateChecksEnabled) UpdateState.Checking else UpdateState.UpToDate)
+    }
+    if (HiQoreAppUpdateChecksEnabled) {
+        LaunchedEffect(Unit) { state.value = checkUpdate(updateChannel(context), force = false) }
+    }
     return state
 }
 
@@ -175,6 +179,71 @@ private fun ColumnScope.UpdateSheetContent(
     popup: PopupSheetState,
     onOpenDevSpace: (Int) -> Unit,
 ) {
+    if (HiQoreAppUpdateChecksEnabled) {
+        ConnectedUpdateSheetContent(initialState, popup, onOpenDevSpace)
+        return
+    }
+    // No release lookup, install, downgrade or nightly action in a candidate build.
+    // A stale update notification may still open this informational sheet safely.
+    val installed = shortVersion(BuildConfig.VERSION_NAME)
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = sheetHandleRoom()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(MenuRowSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.hiqore_mark),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.hiqore_update_brand), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(installed, fontSize = 36.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.hiqore_update_development), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MenuRowSurface)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(stringResource(R.string.hiqore_updates_paused), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.hiqore_updates_paused_description),
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                color = Color.White.copy(alpha = 0.8f),
+            )
+        }
+        ActionRow(icon = R.drawable.refresh, label = stringResource(R.string.update_check_for_update), enabled = false, onClick = {})
+        ActionRow(
+            icon = R.drawable.info,
+            label = stringResource(R.string.about_app),
+            onClick = { popup.showAboutSheet(onOpenDevSpace = onOpenDevSpace) },
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun ColumnScope.ConnectedUpdateSheetContent(
+    initialState: UpdateState,
+    popup: PopupSheetState,
+    onOpenDevSpace: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var channel by remember { mutableStateOf(updateChannel(context)) }
@@ -209,7 +278,7 @@ private fun ColumnScope.UpdateSheetContent(
     Box(Modifier.fillMaxWidth()) {
         // centred just inside the sheet's top-right corner so its edge cuts the ring off, no size of its own so it never pushes content around
         VersionRing(
-            text = "MOCHY $installed",
+            text = "HIQORE MUSIC $installed",
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .layout { measurable, constraints ->
@@ -230,7 +299,7 @@ private fun ColumnScope.UpdateSheetContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_mochy_mark),
+                    painter = painterResource(R.drawable.hiqore_mark),
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(38.dp),
@@ -238,7 +307,7 @@ private fun ColumnScope.UpdateSheetContent(
             }
 
             Spacer(Modifier.height(14.dp))
-            Text("Mochy", fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            Text(stringResource(R.string.hiqore_update_brand), fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     installed,
@@ -310,11 +379,6 @@ private fun ColumnScope.UpdateSheetContent(
                     icon = R.drawable.info,
                     label = stringResource(R.string.about_app),
                     onClick = { popup.showAboutSheet(onOpenDevSpace = onOpenDevSpace) },
-                )
-                ActionRow(
-                    icon = R.drawable.favorite,
-                    label = stringResource(R.string.update_help_us),
-                    onClick = { popup.showSupportSheet() },
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -557,7 +621,7 @@ private fun ColumnScope.UpdateDetailContent(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Icon(
-            painter = painterResource(R.drawable.ic_mochy_mark),
+            painter = painterResource(R.drawable.hiqore_mark),
             contentDescription = null,
             modifier = Modifier.size(22.dp),
         )
@@ -612,7 +676,7 @@ private fun ColumnScope.UpdateDetailContent(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = release.apkName ?: "mochy.apk",
+                text = release.apkName ?: "HiQore-Music.apk",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -744,7 +808,7 @@ internal fun AppIconImage(modifier: Modifier = Modifier) {
             modifier = modifier.background(MenuSurface),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_mochy_mark),
+                painter = painterResource(R.drawable.hiqore_mark),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(0.6f),
             )

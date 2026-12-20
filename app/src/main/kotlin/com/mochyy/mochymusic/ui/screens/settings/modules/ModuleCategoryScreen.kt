@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -56,6 +57,7 @@ import com.mochyy.mochymusic.ui.screens.audiolab.LabChips
 import com.mochyy.mochymusic.ui.screens.settings.integrations.integrationManageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.viewmodels.ModulesViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,9 +69,26 @@ fun moduleCategoryRoute(category: ModuleCategory) = "modules/category/${category
 
 /** how a shelf is sorted; your order is the one the app graph uses, so only it can be dragged */
 private enum class ShelfSort { Yours, Name, Recent, Updates }
+private enum class ShelfStatus(val enabledFilter: Boolean?) { All(null), Enabled(true), Disabled(false) }
 
 // the sub-category chip that shows every row
 private const val AllRows = "all"
+
+private val ModuleSubcategory.qoreLabel: Int
+    get() = when (this) {
+        ModuleSubcategory.Player -> R.string.hiqore_modules32_sub_player
+        ModuleSubcategory.Theme -> R.string.hiqore_modules32_sub_theme
+        ModuleSubcategory.Bar -> R.string.hiqore_modules32_sub_bar
+        ModuleSubcategory.Font -> R.string.hiqore_modules32_sub_font
+        ModuleSubcategory.Stream -> R.string.hiqore_modules32_sub_stream
+        ModuleSubcategory.Catalog -> R.string.hiqore_modules32_sub_catalog
+        ModuleSubcategory.Lyrics -> R.string.hiqore_modules32_sub_lyrics
+        ModuleSubcategory.Info -> R.string.hiqore_modules32_sub_info
+        ModuleSubcategory.Eq -> R.string.hiqore_modules32_sub_eq
+        ModuleSubcategory.Effects -> R.string.hiqore_modules32_sub_effects
+        ModuleSubcategory.Spatial -> R.string.hiqore_modules32_sub_spatial
+        ModuleSubcategory.Dsp -> R.string.hiqore_modules32_sub_dsp
+    }
 
 // the settings page's own side margin, which the chip rows reach past to the screen's edge
 private val ShelfPadding = 20.dp
@@ -84,6 +103,8 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
     val scope = rememberCoroutineScope()
     var sort by rememberSaveable { mutableStateOf(ShelfSort.Yours) }
     var sorting by remember { mutableStateOf(false) }
+    var query by rememberSaveable(category) { mutableStateOf("") }
+    var status by rememberSaveable(category) { mutableStateOf(ShelfStatus.All) }
     var removing by remember { mutableStateOf<ModuleEntry?>(null) }
     var removingPack by remember { mutableStateOf<InstalledPackInfo?>(null) }
     val findMore = {
@@ -107,8 +128,14 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
     // only the rows something sits in, and only once there's more than one to tell apart
     val rowChoices = remember(rows) { ModuleSubcategory.of(category).filter { it in rows.values } }
     val picked = rowChoices.firstOrNull { it.wire == row }
-    val sorted = remember(shelf, sort, rows, picked) {
-        val inRow = if (picked == null) shelf else shelf.filter { rows[it.id] == picked }
+    val canDrag = ModuleCenterPolicy.canReorder(sort == ShelfSort.Yours, picked != null, query, status.enabledFilter)
+    val activeCount = remember(shelf) { shelf.count { it.enabled } }
+    val updateCount = remember(shelf) { shelf.count { it.update != null } }
+    val sorted = remember(shelf, sort, rows, picked, query, status) {
+        val inRow = shelf.filter { entry ->
+            (picked == null || rows[entry.id] == picked) &&
+                ModuleCenterPolicy.matches(entry.module.info.name, entry.enabled, query, status.enabledFilter)
+        }
         when (sort) {
             ShelfSort.Yours -> inRow
             ShelfSort.Name -> inRow.sortedBy { it.module.info.name.lowercase() }
@@ -118,20 +145,49 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
     }
 
     SubSettingsScaffold(
-        title = stringResource(category.label),
+        title = stringResource(category.qoreTitle),
+        backLabel = stringResource(R.string.hiqore_modules32_title),
         onBack = { navController.navigateUp() },
     ) {
-        BackHandler(enabled = sorting) { sorting = false }
+        BackHandler(enabled = sorting && canDrag) { sorting = false }
         if (category == ModuleCategory.Packs) {
+            ShelfSummary(stringResource(R.string.hiqore_modules32_pack_summary, packs.size))
+            Spacer(Modifier.height(12.dp))
             PackShelf(packs, entries, viewModel, onOpen = open, onRemove = { removingPack = it })
             Spacer(Modifier.height(12.dp))
-            DashedSlot(stringResource(R.string.byos_import_pack), onClick = findMore, compact = packs.isNotEmpty())
+            DashedSlot(stringResource(R.string.hiqore_modules32_import_packs), onClick = findMore, compact = packs.isNotEmpty())
         } else {
+            ShelfSummary(stringResource(R.string.hiqore_modules32_shelf_summary, shelf.size, activeCount, updateCount))
+            Spacer(Modifier.height(14.dp))
+            if (shelf.size > 1 || query.isNotBlank() || status != ShelfStatus.All) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; sorting = false },
+                    label = { Text(stringResource(R.string.hiqore_modules32_search)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                LabChips(
+                    chips = listOf(
+                        LabChip(ShelfStatus.All.name, stringResource(R.string.hiqore_modules32_all)),
+                        LabChip(ShelfStatus.Enabled.name, stringResource(R.string.hiqore_modules32_enabled)),
+                        LabChip(ShelfStatus.Disabled.name, stringResource(R.string.hiqore_modules32_disabled)),
+                    ),
+                    selectedKey = status.name,
+                    onSelect = { key -> status = ShelfStatus.valueOf(key); sorting = false },
+                    modifier = Modifier.bleedHorizontally(ShelfPadding),
+                    leading = { Spacer(Modifier.width(ShelfPadding - 8.dp)) },
+                    trailing = { Spacer(Modifier.width(ShelfPadding - 8.dp)) },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             if (rowChoices.size > 1) {
                 // runs out to the screen's edges, so a swipe never cuts a capsule off at the page's margin
                 LabChips(
-                    chips = listOf(LabChip(AllRows, stringResource(R.string.module_sub_all))) +
-                        rowChoices.map { LabChip(it.wire, stringResource(it.label)) },
+                    chips = listOf(LabChip(AllRows, stringResource(R.string.hiqore_modules32_all))) +
+                        rowChoices.map { LabChip(it.wire, stringResource(it.qoreLabel)) },
                     selectedKey = picked?.wire ?: AllRows,
                     onSelect = { key -> row = key.takeIf { it != AllRows }; sorting = false },
                     modifier = Modifier.bleedHorizontally(ShelfPadding),
@@ -144,10 +200,10 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
                 Row(Modifier.fillMaxWidth().bleedHorizontally(ShelfPadding), verticalAlignment = Alignment.CenterVertically) {
                     LabChips(
                         chips = listOf(
-                            LabChip(ShelfSort.Yours.name, stringResource(R.string.shelf_sort_yours)),
-                            LabChip(ShelfSort.Name.name, stringResource(R.string.shelf_sort_name)),
-                            LabChip(ShelfSort.Recent.name, stringResource(R.string.shelf_sort_recent)),
-                            LabChip(ShelfSort.Updates.name, stringResource(R.string.shelf_sort_updates)),
+                            LabChip(ShelfSort.Yours.name, stringResource(R.string.hiqore_modules32_sort_yours)),
+                            LabChip(ShelfSort.Name.name, stringResource(R.string.hiqore_modules32_sort_name)),
+                            LabChip(ShelfSort.Recent.name, stringResource(R.string.hiqore_modules32_sort_recent)),
+                            LabChip(ShelfSort.Updates.name, stringResource(R.string.hiqore_modules32_sort_updates)),
                         ),
                         selectedKey = sort.name,
                         onSelect = { key -> sort = ShelfSort.valueOf(key); sorting = false },
@@ -155,7 +211,7 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
                         leading = { Spacer(Modifier.width(ShelfPadding - 8.dp)) },
                         trailing = { Spacer(Modifier.width(ShelfPadding - 8.dp)) },
                     )
-                    AnimatedVisibility(sorting && sort == ShelfSort.Yours, enter = fadeIn(), exit = fadeOut()) {
+                    AnimatedVisibility(sorting && canDrag, enter = fadeIn(), exit = fadeOut()) {
                         Text(
                             stringResource(R.string.done),
                             fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.Black, maxLines = 1,
@@ -171,21 +227,23 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
                 Spacer(Modifier.height(14.dp))
             }
             if (shelf.isEmpty()) {
-                DashedSlot(stringResource(R.string.shelf_empty), onClick = findMore)
+                DashedSlot(stringResource(R.string.hiqore_modules32_empty), onClick = findMore)
+            } else if (sorted.isEmpty()) {
+                ShelfSummary(stringResource(R.string.hiqore_modules32_no_match))
             } else {
                 ModuleList(
                     sorted,
                     onOpen = open,
                     onRemove = { removing = it },
-                    onReorder = { ids -> if (sort == ShelfSort.Yours) viewModel.reorder(ids, looks = category == ModuleCategory.Looks) },
+                    onReorder = { ids -> if (canDrag) viewModel.reorder(ids, looks = category == ModuleCategory.Looks) },
                     updating = updating,
                     onUpdate = { entry -> scope.launch { context.updateModule(viewModel, entry) } },
-                    sorting = sorting && sort == ShelfSort.Yours,
-                    onStartSorting = { if (sort == ShelfSort.Yours) sorting = true },
-                    canSort = sort == ShelfSort.Yours,
+                    sorting = sorting && canDrag,
+                    onStartSorting = { if (canDrag) sorting = true },
+                    canSort = canDrag,
                 )
                 Spacer(Modifier.height(12.dp))
-                DashedSlot(stringResource(R.string.modules_add_more), onClick = findMore, compact = true)
+                DashedSlot(stringResource(R.string.hiqore_modules32_import), onClick = findMore, compact = true)
             }
         }
         Spacer(Modifier.height(120.dp))
@@ -193,6 +251,18 @@ fun ModuleCategoryScreen(navController: NavController, category: ModuleCategory,
 
     removing?.let { entry -> RemoveModuleDialog(entry, onDone = { removing = null }, onConfirm = { viewModel.remove(entry.id) }) }
     removingPack?.let { pack -> RemovePackDialog(pack, viewModel, onDone = { removingPack = null }) }
+}
+
+// The existing registry is the source of these counts. This card never starts a check or update.
+@Composable
+private fun ShelfSummary(content: String) {
+    Text(
+        content, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium,
+        fontSize = 14.sp, lineHeight = 21.sp, color = ModuleGlassText,
+        modifier = Modifier.fillMaxWidth()
+            .qoreGlassSurface(RoundedCornerShape(20.dp), fallback = ModuleGlassBase)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    )
 }
 
 // every pack with the providers it brought folded under it

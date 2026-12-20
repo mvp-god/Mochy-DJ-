@@ -3,7 +3,7 @@
     <!-- Hoja de información / Acerca de -->
     <string name="about_app">Acerca de la app</string>
     <string name="about_mochy_music_version">Mochy Music | %1$s</string>
-    <string name="about_app_description">HiQore Music reúne tu música, radio y biblioteca de escucha.</string>
+    <string name="about_app_description">HiQore Music integra reproducción musical, audio de alta resolución, biblioteca local, recomendaciones y radio personalizada con Lyra. Explora tu música, controla las transiciones y consulta tu historial de escucha desde un solo lugar.</string>
     <string name="about_actions">Acciones</string>
     <string name="about_support_me">¡Apóyame por favor! :3 \u2192</string>
     <string name="about_github">GitHub de Mochy Music \u2192</string>

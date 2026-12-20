@@ -84,6 +84,10 @@ fun parseFullVersion(text: String): FullVersion {
     )
 }
 
+// 3.2 candidate: app update discovery is paused until HiQore publishes its own release channel.
+// Existing data, channel preferences, signed APK verification and download contracts stay intact.
+internal const val HiQoreAppUpdateChecksEnabled = false
+
 private const val CacheTtlMillis = 15L * 60L * 1000L
 
 // older releases in this repo are the app under its old ids (musicfy, then com.mochyy.mochymusic), so updating or "downgrading" to one would add a second app instead
@@ -103,6 +107,8 @@ private val updateScope = kotlinx.coroutines.CoroutineScope(
 
 /** Every published release, asked for once and shared for [CacheTtlMillis] unless [force]d. */
 private suspend fun getReleases(force: Boolean): Result<List<ParsedRelease>> {
+    // Also blocks forced checks, legacy launch checks and notification navigation.
+    if (!HiQoreAppUpdateChecksEnabled) return Result.success(emptyList())
     val deferred = synchronized(cacheLock) {
         if (!force) {
             val cached = cachedResult

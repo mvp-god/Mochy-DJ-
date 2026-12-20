@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_receipt_brand">HIQORE MUSIC</string>
+    <string name="hiqore_visual_mark_upper">HIQORE</string>
+    <string name="hiqore_scratch_microprint">"SCRATCH · HIQORE · "</string>
+    <string name="hiqore_updates_title">Updates</string>
+    <string name="hiqore_update_brand">HiQore Music</string>
+    <string name="hiqore_update_development">Development build</string>
+    <string name="hiqore_updates_paused">Updates paused</string>
+    <string name="hiqore_updates_paused_description">Update checks are temporarily unavailable in this build. Music and other app functions are not affected.</string>
+    <string name="hiqore_original_developers">Original developers</string>
+    <string name="hiqore_optional_support">Optional support for the original project</string>
+
+</resources>

@@ -5,7 +5,6 @@ package com.mochyy.mochymusic.ui.component
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +48,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
+import com.mochyy.mochymusic.ui.theme.qoreTransition
 
 enum class SettingsGroupStyle {
 
@@ -94,21 +97,24 @@ private fun ClassicItems(items: List<SettingsItem>) {
         items.forEach { item ->
             AnimatedVisibility(
                 visible = item.isVisible,
-                enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
+                enter = expandVertically(animationSpec = qoreTransition(300)) + fadeIn(animationSpec = qoreTransition(300)),
+                exit = shrinkVertically(animationSpec = qoreTransition(300)) + fadeOut(animationSpec = qoreTransition(300))
             ) {
 
                 val shape = RoundedCornerShape(20.dp)
+                val nativeGlass = qoreGlassEnabled()
+                val fallback = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = 8.dp)
+                        .then(if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback) else Modifier),
                     shape = shape,
                     colors = CardDefaults.cardColors(
-                        containerColor = LookTheme.cardFill(com.mochyy.mochymusic.ui.screens.search.SearchColors.Field)
+                        containerColor = qoreGlassContainerColor(fallback)
                     ),
-                    border = LookTheme.border,
+                    border = if (nativeGlass) null else LookTheme.border,
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     SettingsItemRow(item = item, style = SettingsGroupStyle.Classic)
@@ -138,22 +144,26 @@ private fun clusterItems(items: List<SettingsItem>): List<ItemCluster> {
 @Composable
 private fun GroupedItems(items: List<SettingsItem>) {
     val clusters = clusterItems(items)
+    val shape = RoundedCornerShape(28.dp)
+    val nativeGlass = qoreGlassEnabled()
+    val fallback = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier.fillMaxWidth()
+            .then(if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback) else Modifier),
+        shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = LookTheme.cardFill(com.mochyy.mochymusic.ui.screens.search.SearchColors.Field)
+            containerColor = qoreGlassContainerColor(fallback)
         ),
-        border = LookTheme.border,
+        border = if (nativeGlass) null else LookTheme.border,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             clusters.forEach { cluster ->
                 AnimatedVisibility(
                     visible = cluster.parent.isVisible,
-                    enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                    exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
+                    enter = expandVertically(animationSpec = qoreTransition(300)) + fadeIn(animationSpec = qoreTransition(300)),
+                    exit = shrinkVertically(animationSpec = qoreTransition(300)) + fadeOut(animationSpec = qoreTransition(300))
                 ) {
                     ClusterRows(cluster)
                 }
@@ -168,12 +178,12 @@ private fun ClusterRows(cluster: ItemCluster) {
 
     val pillAlpha by animateFloatAsState(
         targetValue = if (hasVisibleSubs) 1f else 0f,
-        animationSpec = tween(300),
+        animationSpec = qoreTransition(300),
         label = "pillAlpha"
     )
     val pillInset by animateDpAsState(
         targetValue = if (hasVisibleSubs) 6.dp else 0.dp,
-        animationSpec = tween(300),
+        animationSpec = qoreTransition(300),
         label = "pillInset"
     )
 
@@ -192,8 +202,8 @@ private fun ClusterRows(cluster: ItemCluster) {
             cluster.subs.forEach { sub ->
                 AnimatedVisibility(
                     visible = sub.isVisible,
-                    enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                    exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
+                    enter = expandVertically(animationSpec = qoreTransition(300)) + fadeIn(animationSpec = qoreTransition(300)),
+                    exit = shrinkVertically(animationSpec = qoreTransition(300)) + fadeOut(animationSpec = qoreTransition(300))
                 ) {
                     SettingsItemRow(item = sub, style = SettingsGroupStyle.Grouped)
                 }

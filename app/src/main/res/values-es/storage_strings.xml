@@ -54,7 +54,7 @@
     <string name="storage_place_note_cache">La caché comenzará limpia en la nueva ubicación. HiQore Music se reiniciará al finalizar.</string>
     <string name="storage_place_card_note">En una tarjeta SD, HiQore Music guarda en su propia carpeta.</string>
     <string name="storage_place_choose_folder">Seleccionar una carpeta</string>
-    <string name="storage_place_folder_note">Mochy guardará dentro de una carpeta Mochy dedicada.</string>
+    <string name="storage_place_folder_note">HiQore guardará dentro de una carpeta Mochy dedicada.</string>
     <string name="storage_place_access_needed">Para guardar en %1$s, HiQore Music requiere acceso a todos los archivos.</string>
     <string name="storage_place_allow_access">Permitir acceso</string>
     <string name="storage_place_no_access">Sin acceso concedido. Otorga el permiso o elige otra carpeta.</string>

@@ -21,7 +21,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
-import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.utils.rememberPreference
 
 internal val QoreModeKey = stringPreferencesKey("hiqore_ambient_mode")
@@ -55,7 +54,8 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (intensity) = rememberPreference(QoreIntensityKey, 0.68f)
     val (shade) = rememberPreference(QoreShadeKey, 0.32f)
     val (motion) = rememberPreference(QoreMotionKey, true)
-    return QoreAppearance(mode, profile, global, intensity.coerceIn(0f, 1f), shade.coerceIn(0f, 1f), motion)
+    return QoreAppearance(mode, profile, global, if (intensity.isFinite()) intensity.coerceIn(0f, 1f) else 0.68f,
+        if (shade.isFinite()) shade.coerceIn(0f, 1f) else 0.32f, motion)
 }
 
 internal data class QoreColors(val surface: Color, val glow: Color, val accent: Color, val gold: Color)
@@ -75,11 +75,11 @@ fun QoreAmbientBackdrop(modifier: Modifier = Modifier, player: Boolean = false) 
     if ((!appearance.global && !player) || ActiveSkin.appBackground != null || ActiveSkin.theme != null) return
     val seed = LocalQoreArtworkSeed.current
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
-    val animate = appearance.motion && !appearance.economy && AppMotion.enabled &&
-        AppMotion.durationScale.scaleFactor > 0f
-    val surface by animateColorAsState(tones.surface, if (animate) tween(520, easing = FastOutSlowInEasing) else snap(), label = "qoreSurface")
-    val glow by animateColorAsState(tones.glow, if (animate) tween(520, easing = FastOutSlowInEasing) else snap(), label = "qoreGlow")
-    val accent by animateColorAsState(tones.accent, if (animate) tween(520, easing = FastOutSlowInEasing) else snap(), label = "qoreAccent")
+    val animate = qoreMotionActive(respectGlobal = false) && appearance.mode != "amoled"
+    val millis = QoreMotionPolicy.colorMillis(appearance)
+    val surface by animateColorAsState(tones.surface, if (animate) tween(millis, easing = FastOutSlowInEasing) else snap(), label = "qoreSurface")
+    val glow by animateColorAsState(tones.glow, if (animate) tween(millis, easing = FastOutSlowInEasing) else snap(), label = "qoreGlow")
+    val accent by animateColorAsState(tones.accent, if (animate) tween(millis, easing = FastOutSlowInEasing) else snap(), label = "qoreAccent")
     Box(modifier.drawWithCache {
         val w = size.width
         val h = size.height
