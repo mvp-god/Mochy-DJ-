@@ -132,7 +132,11 @@ internal fun LyraSessionHost(service: MusicService) {
 @Composable
 private fun SessionEmblem(stage: LyraSessionStage, visual: LyraVisualState, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        LyraEmblem(visual, Modifier.fillMaxSize(.86f),\n            preparing = stage == LyraSessionStage.CONTEXT || stage == LyraSessionStage.VOICE)
+        LyraEmblem(
+            visual,
+            Modifier.fillMaxSize(.86f),
+            preparing = stage == LyraSessionStage.CONTEXT || stage == LyraSessionStage.VOICE,
+        )
         Canvas(Modifier.fillMaxSize()) {
             val inset = 2.dp.toPx()
             drawCircle(LyraPalette.lime.copy(alpha = .12f), radius = size.minDimension / 2f - inset,
