@@ -14,4 +14,11 @@ class PlaybackWorkBudgetTest {
         org.junit.Assert.assertTrue(PlaybackWorkBudget.refreshDue(2000, 1000))
         org.junit.Assert.assertTrue(PlaybackWorkBudget.refreshDue(10, 1000))
     }
+    @Test fun heatIsHonouredImmediately() { org.junit.Assert.assertEquals(3, PlaybackWorkBudget.stableThermal(0, 3, 100, 0)) }
+    @Test fun recoveryWaitsForCooldown() { org.junit.Assert.assertEquals(3, PlaybackWorkBudget.stableThermal(3, 0, 10_000, 0)) }
+    @Test fun recoveryIsOneLevelAtATime() {
+        org.junit.Assert.assertEquals(2, PlaybackWorkBudget.stableThermal(3, 0, 31_000, 0))
+        org.junit.Assert.assertEquals(0, PlaybackWorkBudget.stableThermal(0, 0, 31_000, 0))
+    }
+    @Test fun clockGoingBackwardsDoesNotFreezeRecovery() { org.junit.Assert.assertEquals(1, PlaybackWorkBudget.stableThermal(2, 0, 5, 1000)) }
 }

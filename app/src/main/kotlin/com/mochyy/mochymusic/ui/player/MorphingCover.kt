@@ -815,6 +815,15 @@ fun MorphingCover(
                     if (trackInfo.thumbnailUrl != null) {
                         CoverPicture(trackInfo.thumbnailUrl, modifier = Modifier.fillMaxSize())
                     }
+                    if (mediaMounted && SignaturePlayerPolicy.terminalAllowed(signatureMode)) {
+                        QoreTerminalBackdrop(
+                            trackInfo = trackInfo,
+                            local = localTrack,
+                            playing = isPlaying,
+                            animate = automaticLive,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     if (mediaMounted) {
                         val videoAvailable = playVideoBackground && videoInfo != null
                         if (videoAvailable && videoInfo != null) {

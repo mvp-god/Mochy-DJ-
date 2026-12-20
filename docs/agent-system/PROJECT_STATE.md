@@ -168,3 +168,6 @@ Base `d10cdf4577c253442df3b3a0c452134013c01fa0` (3.3.1). Candidate branch `hiqor
 #### Candidate CI repair (2026-12-20)
 
 Runs `50648312049` (ARM64 Release) and `50648311905` (Universal Debug) both failed Kotlin compilation at `LyraSessionHost.kt:104` because the shared rim is a `Brush`, not a `Color`; the radial gradient now uses the existing Lyra visual state's first palette color. The ARM64 preliminary identity, expression, locale, catalog, Lyra, worker and actual ONNX inference checks passed; unit tests and signed release were not reached. No test threshold, behavior policy, signing or version changes. Corrected candidate requires fresh CI and physical visual acceptance.
+
+## HiQore Music 3.4.1 candidate (corrective, partial)
+Base 3.4 `6c3fc37`. Added thermal-recovery hysteresis in PlaybackWorkBudget, Signature `TERMINAL` backdrop mode, version 3.4.1/30401, workflow hiqore-music-3.4.1-hifi-core-release.yml (gate 1075). Many of the 15 areas remain partial or unimplemented (TIDAL, CUE, global Glass/Cover Studio): see docs/hiqore-music-3.4.1-release-notes.md. No local build possible (Gradle host unreachable) and no device: overheating NOT confirmed fixed; CI results below this line when available. No subagent execution.

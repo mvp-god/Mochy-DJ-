@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 internal val SignatureBackdropModeKey = stringPreferencesKey("hiqore_signature_backdrop_mode")
 
 internal enum class SignatureBackdropMode {
-    AUTO, VIDEO, CANVAS, COVER;
+    AUTO, VIDEO, CANVAS, TERMINAL, COVER;
 
     val wantsVideo: Boolean get() = this == AUTO || this == VIDEO
     val wantsCanvas: Boolean get() = this == AUTO || this == CANVAS
@@ -28,6 +28,9 @@ internal object SignaturePlayerPolicy {
 
     fun canvasAllowed(mode: SignatureBackdropMode, automaticLive: Boolean, videoAvailable: Boolean): Boolean =
         automaticLive && !videoAvailable && mode.wantsCanvas
+
+    /** The terminal backdrop is original text drawn from real track data; it never decodes media. */
+    fun terminalAllowed(mode: SignatureBackdropMode): Boolean = mode == SignatureBackdropMode.TERMINAL
 
     fun shadeStops(shade: Float): List<Float> {
         val amount = if (shade.isFinite()) shade.coerceIn(0f, 1f) else .32f

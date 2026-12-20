@@ -6,4 +6,5 @@
     <string name="qore_cover_studio_mode">Signature backdrop</string>
     <string name="qore_cover_studio_note">Shows still artwork when motion, power or data settings prevent live media.</string>
     <string name="qore_cover_studio_zoom">Cover size</string>
+    <string name="hiqore_player34_terminal">Terminal Canvas</string>
 </resources>

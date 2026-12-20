@@ -6,4 +6,5 @@
     <string name="qore_cover_studio_mode">Fondo de Signature</string>
     <string name="qore_cover_studio_note">Muestra la carátula fija cuando los ajustes de movimiento, energía o datos limitan los fondos animados.</string>
     <string name="qore_cover_studio_zoom">Tamaño de la carátula</string>
+    <string name="hiqore_player34_terminal">Canvas terminal</string>
 </resources>

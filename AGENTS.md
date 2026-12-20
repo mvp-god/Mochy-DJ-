@@ -100,3 +100,12 @@ Delegate independent tasks to the project profiles in `.codex/agents/`: research
 Preserve native radio anchoring, Studio Edition, feedback persistence, UI responsiveness, FM behavior, upstream credits, and stable playback. Reuse existing modules; do not add unnecessary network calls or unbounded caches. Run the original required compilation and `./gradlew :app:testArm64FossDebugUnitTest` when possible. Inspect actual test reports, keep regression gates intact, and distinguish CI from manual device validation.
 
 Update `docs/agent-system/PROJECT_STATE.md` after each development task, with evidence and outstanding work. Do not fabricate test counts, commits, release artifacts, or device results. Do not expose secrets or expand permissions. No unattended API-based workflows or automated release publishing have been enabled. The original approval rules for commits, pushes, pull requests, signing, versions and CI still apply.
+
+
+## HiQore Music 3.4.1 fork notes (2026-12-20)
+
+All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkroo (and of ViviMusic / Metrolist); its credits, NOTICE and GPL-3.0 licence must not be removed.
+- Report requirement status as implemented / partial / externally blocked / not implemented, with evidence. A green build is not proof of thermal, audio-path or visual behaviour; those need device measurements.
+- Do not claim TIDAL support without an authorised, documented playback path. Do not import third-party glass shaders (VitroGlass / Vitro) without a verified licence.
+- Thermal/energy policy lives in `PlaybackWorkBudget` (hysteresis); extend it instead of adding a second controller.
+- Branch `hiqore-music-3.4.1-hifi-core`, versionCode 30401; the local VM cannot reach the Gradle host, so compile/tests are verified by GitHub Actions only.
