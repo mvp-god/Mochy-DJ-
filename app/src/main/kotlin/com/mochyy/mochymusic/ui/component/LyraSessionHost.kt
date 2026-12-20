@@ -101,7 +101,7 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
         Dialog(onDismissRequest = hide, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(
                 modifier = if (cinematic) Modifier.fillMaxSize().background(
-                    Brush.radialGradient(listOf(LyraPalette.rim.copy(alpha = .55f), LyraPalette.ink))
+                    Brush.radialGradient(listOf(LyraPalette.colors(visual).first.copy(alpha = .55f), LyraPalette.ink))
                 ) else Modifier.wrapContentSize(),
                 contentAlignment = Alignment.Center,
             ) {
