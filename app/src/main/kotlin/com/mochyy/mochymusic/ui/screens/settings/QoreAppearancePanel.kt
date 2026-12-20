@@ -31,6 +31,13 @@ import com.mochyy.mochymusic.ui.theme.QoreGlobalKey
 import com.mochyy.mochymusic.ui.theme.QoreIntensityKey
 import com.mochyy.mochymusic.ui.theme.QoreShadeKey
 import com.mochyy.mochymusic.ui.theme.QoreMotionKey
+import com.mochyy.mochymusic.ui.theme.QoreGlassEnabledKey
+import com.mochyy.mochymusic.ui.theme.QoreGlassOpacityKey
+import com.mochyy.mochymusic.ui.theme.QoreGlassEdgeKey
+import com.mochyy.mochymusic.ui.theme.QoreGlassBlurKey
+import com.mochyy.mochymusic.ui.theme.QoreMotionSpeedKey
+import com.mochyy.mochymusic.ui.theme.qoreUnit
+import kotlin.math.roundToInt
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
@@ -47,6 +54,11 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (intensity, setIntensity) = rememberPreference(QoreIntensityKey, 0.68f)
     val (shade, setShade) = rememberPreference(QoreShadeKey, 0.32f)
     val (motion, setMotion) = rememberPreference(QoreMotionKey, true)
+    val (glassEnabled, setGlassEnabled) = rememberPreference(QoreGlassEnabledKey, true)
+    val (glassOpacity, setGlassOpacity) = rememberPreference(QoreGlassOpacityKey, .5f)
+    val (glassEdge, setGlassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
+    val (glassBlur, setGlassBlur) = rememberPreference(QoreGlassBlurKey, true)
+    val (motionSpeed, setMotionSpeed) = rememberPreference(QoreMotionSpeedKey, .5f)
     val shape = RoundedCornerShape(20.dp)
     val fallback = MaterialTheme.colorScheme.surfaceVariant
     val nativeGlass = qoreGlassEnabled()
@@ -79,6 +91,27 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                 SwitchPreference(title = { Text(stringResource(R.string.qore_motion)) }, checked = motion, onCheckedChange = setMotion)
                 QoreSlider(stringResource(R.string.qore_intensity), intensity, setIntensity)
                 QoreSlider(stringResource(R.string.qore_shade), shade, setShade)
+                if (motion) QoreSlider(stringResource(R.string.qore_motion_speed), motionSpeed, setMotionSpeed)
+                SwitchPreference(
+                    title = { Text(stringResource(R.string.qore_liquid_glass)) },
+                    checked = glassEnabled,
+                    onCheckedChange = setGlassEnabled,
+                )
+                if (glassEnabled) {
+                    QoreSlider(stringResource(R.string.qore_glass_opacity), glassOpacity, setGlassOpacity)
+                    QoreSlider(stringResource(R.string.qore_glass_highlight), glassEdge, setGlassEdge)
+                    SwitchPreference(
+                        title = { Text(stringResource(R.string.qore_glass_blur)) },
+                        checked = glassBlur,
+                        onCheckedChange = setGlassBlur,
+                    )
+                    Text(stringResource(R.string.qore_glass_note), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        setGlassOpacity(.5f)
+                        setGlassEdge(.5f)
+                        setGlassBlur(true)
+                    }) { Text(stringResource(R.string.qore_glass_reset)) }
+                }
             }
         }
     }
@@ -102,7 +135,10 @@ private fun QoreChoice(title: String, current: String, options: List<Pair<String
 
 @Composable
 private fun QoreSlider(title: String, value: Float, onChange: (Float) -> Unit) {
-    var pending by remember(value) { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
-    Text(title)
+    var pending by remember(value) { mutableFloatStateOf(qoreUnit(value)) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, modifier = Modifier.weight(1f))
+        Text("${(pending * 100f).roundToInt()}%")
+    }
     Slider(value = pending, onValueChange = { pending = it }, onValueChangeFinished = { onChange(pending) })
 }

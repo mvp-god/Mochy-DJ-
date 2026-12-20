@@ -455,6 +455,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchStartedAt = com.mochyy.mochymusic.ui.launch.QoreLaunchTiming.begin()
         installSplashScreen().handOffToLaunchIntro { introPlays }
         super.onCreate(savedInstanceState)
         // a tv that opens the phone app from an old shortcut gets the big-screen one instead
@@ -503,6 +504,7 @@ class MainActivity : ComponentActivity() {
                 syncUtils = syncUtils,
             )
         }
+        com.mochyy.mochymusic.ui.launch.QoreLaunchTiming.observeFirstDraw(window.decorView, launchStartedAt)
     }
 
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
@@ -596,17 +598,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // the launch intro waits for this so the whole app doesn't recompose for a new colour scheme halfway through it
-        var themeSettled by remember { mutableStateOf(false) }
-
+        // Start with the saved palette; artwork loading is optional and must not block the intro.
         LaunchedEffect(playerConnection, enableDynamicTheme, selectedThemeColor) {
             val playerConnection = playerConnection
             if (!enableDynamicTheme || playerConnection == null) {
                 themeColor = selectedThemeColor
-                if (!enableDynamicTheme) themeSettled = true
                 return@LaunchedEffect
             }
 
+            // Stabilise the first frame and visual handoff before fetching or decoding optional artwork.
+            if (introRequested) LaunchGate.awaitIntro()
             // pause dynamic theme extraction while the activity is stopped so background track changes don't decode covers or recompose hidden ui
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 playerConnection.service.currentMediaMetadata.map { it?.thumbnailUrl }.distinctUntilChanged().collectLatest { thumbnail ->
@@ -630,7 +631,6 @@ class MainActivity : ComponentActivity() {
                             selectedThemeColor
                         }
                     }
-                    themeSettled = true
                 }
             }
         }
@@ -668,6 +668,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 val rootMaxWidth = maxWidth
                 val glassState = remember { GlassState().also { rootGlassState = it } }
+                val qoreCaptureEnabled = com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled()
                 val hideAppChrome = remember { mutableStateOf(false) }
                 val detailAccentState = remember { com.mochyy.mochymusic.ui.theme.DetailAccentState() }
                 val focusManager = LocalFocusManager.current
@@ -1319,9 +1320,9 @@ class MainActivity : ComponentActivity() {
                                     val settingsPane = isWideLayout() && rootMaxWidth >= 600.dp &&
                                         com.mochyy.mochymusic.ui.screens.settings.showsSettingsPane(backStack, currentRoute)
                                     // one glass capture for both panes so the bar frosts what's under it (including any app-wide module background)
-                                    LaunchedEffect(glassState) {
+                                    LaunchedEffect(glassState, qoreCaptureEnabled) {
                                         snapshotFlow {
-                                            com.mochyy.mochymusic.ui.theme.LookTheme.noBlur || hideAppChrome.value || hideBottomChrome
+                                            !qoreCaptureEnabled || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur || hideAppChrome.value || hideBottomChrome
                                         }.distinctUntilChanged().collect { hidden ->
                                             if (hidden) glassState.discard()
                                         }
@@ -1334,7 +1335,7 @@ class MainActivity : ComponentActivity() {
                                             .glassRoot(
                                                 glassState,
                                                 isActive = {
-                                                    !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
+                                                    qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
                                                         !hideAppChrome.value &&
                                                         !hideBottomChrome &&
                                                         playerBottomSheetState.progress <= 0.001f
@@ -1514,7 +1515,7 @@ class MainActivity : ComponentActivity() {
 
                     LaunchIntroOverlay(
                         state = launchIntro,
-                        essentialsReady = playerConnection != null && themeSettled && !choosingProfile,
+                        essentialsReady = playerConnection != null && !choosingProfile,
                         hold = choosingProfile,
                     )
 

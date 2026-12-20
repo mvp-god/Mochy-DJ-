@@ -137,4 +137,28 @@ class NeuralAudioPolicyTest {
             assertNull(NeuralWire.readEvidence(file))
         } finally { file.delete() }
     }
+    @Test fun cooldownRequiresSustainedRecoveryAfterPressure() {
+        val gate = NeuralRecoveryGate()
+        assertTrue(gate.allows(0, 0, false, true))
+        assertFalse(gate.allows(1000, 2, false, true))
+        assertFalse(gate.allows(15000, 0, false, true))
+        assertFalse(gate.allows(17000, 0, true, true))
+        assertFalse(gate.allows(36999, 0, false, true))
+        assertTrue(gate.allows(37000, 0, false, true))
+    }
+
+    @Test fun budgetCannotContinueHeavyInferenceAfterThermalDowngrade() {
+        val hot = NeuralThermalPolicy.evaluate(1, false, 2)
+        val original = NeuralThermalPolicy.evaluate(0, false, 2)
+        assertFalse(hot.covers(original))
+        assertTrue(original.covers(hot))
+        assertFalse(NeuralThermalPolicy.evaluate(2, false, 2).covers(hot))
+    }
+
+    @Test fun automaticAndSaverDoNotDecodeCachedAudioAgainForNeuralEnrichment() {
+        assertFalse(NeuralThermalPolicy.cachedEnrichmentAllowed(0))
+        assertFalse(NeuralThermalPolicy.cachedEnrichmentAllowed(1))
+        assertTrue(NeuralThermalPolicy.cachedEnrichmentAllowed(2))
+        assertFalse(NeuralThermalPolicy.cachedEnrichmentAllowed(3))
+    }
 }

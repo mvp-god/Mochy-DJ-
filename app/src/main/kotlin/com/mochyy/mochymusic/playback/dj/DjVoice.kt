@@ -472,6 +472,7 @@ internal object DjVoice {
                         .setAudioProcessors(arrayOf(limiter)).build()
             }
             val player = androidx.media3.exoplayer.ExoPlayer.Builder(context, renderers).build()
+            var visualToken: Long? = null
             try {
                 player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -498,13 +499,17 @@ internal object DjVoice {
                 // Reuse the decoder timeline instead of opening a second native metadata retriever.
                 val timeline = player.currentTimeline
                 val window = androidx.media3.common.Timeline.Window()
+                val clipDurations = LongArray(timeline.windowCount) { -1L }
                 var known = timeline.windowCount > 0
                 var total = 0L
                 for (i in 0 until timeline.windowCount) {
                     val ms = timeline.getWindow(i, window).durationMs
                     if (ms !in 1L..45_000L) { known = false; break }
+                    clipDurations[i] = ms
                     total += kotlin.math.ceil(ms.toDouble() / player.playbackParameters.speed).toLong() + 200L
                 }
+                var speechTimeline = LyraSpeechTimeline(clipDurations)
+                var observedTimeline = timeline
                 onReady(total.takeIf { known && it in 1L..60_000L })
                 beforeStart()
                 player.playerError?.let { throw it }
@@ -526,17 +531,33 @@ internal object DjVoice {
                             player.currentPosition, player.isPlaying)
                         if (FmLyraReliability.voiceStarted(advancing, limiter.hasSignal, voiceVolume) && !announced) {
                             announced = true
+                            visualToken = LyraSpeechMeter.begin()
                             onStart()
                         }
-                        if (announced) LyraSpeechMeter.publish(if (player.isPlaying) limiter.level * voiceVolume else 0f)
                         val now = SystemClock.elapsedRealtime()
+                        visualToken?.let { token ->
+                            // Lazy playlist windows can acquire their durations after initial preparation.
+                            val latestTimeline = player.currentTimeline
+                            if (latestTimeline !== observedTimeline) {
+                                observedTimeline = latestTimeline
+                                speechTimeline = LyraSpeechTimeline(LongArray(latestTimeline.windowCount) {
+                                    latestTimeline.getWindow(it, window).durationMs
+                                })
+                            }
+                            val measured = if (player.isPlaying) limiter.recentLevel(now)?.times(voiceVolume) else null
+                            LyraSpeechMeter.update(token, measured,
+                                speechTimeline.fraction(player.currentMediaItemIndex, player.currentPosition))
+                        }
                         if (!announced && advancing && now - startedAt >= FmLyraReliability.SignalDeadlineMs)
                             throw SpeechOutputFailure("locución sin señal audible", corruptClip = !limiter.hasSignal)
                         if (monitor.stalled(now)) throw SpeechOutputFailure("locución sin progreso")
                         kotlinx.coroutines.delay(50L)
                     }
                 }
-            } finally { LyraSpeechMeter.publish(0f); player.release() }
+            } finally {
+                visualToken?.let(LyraSpeechMeter::end)
+                player.release()
+            }
         }
 
     suspend fun play(context: Context, file: File, beforeStart: suspend () -> Unit = {},
@@ -565,4 +586,5 @@ internal object DjVoice {
         try { playAll(context, prepared.files) } finally { prepared.files.forEach { removeTemporary(context, it) } }
     }
 }
+
 

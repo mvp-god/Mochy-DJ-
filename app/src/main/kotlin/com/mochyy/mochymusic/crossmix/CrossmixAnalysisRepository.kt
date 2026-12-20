@@ -108,12 +108,14 @@ class CrossmixAnalysisRepository(
         val mediaId = item.mediaId.ifBlank { uri.toString() }
         val cacheKey = item.localConfiguration?.customCacheKey?.takeIf { it.isNotBlank() } ?: mediaId
         usable(memory.get(mediaId), wholeTrack)?.let {
-            if (forEditor || !neural.potentiallyUseful(mediaId, wholeTrack)) return it
+            if (forEditor || (!neural.needsCacheLoad(mediaId) &&
+                    (!NeuralMixModels.enabled(context) || !NeuralThermalPolicy.cachedEnrichmentAllowed(NeuralMixModels.profile(context)) ||
+                        !neural.potentiallyUseful(mediaId, wholeTrack)))) return it
         }
 
         val key = "$mediaId|$wholeTrack"
         // start only once it's in the map, so a quick finish can't remove itself first and leave a stale result for later callers
-        val pending = inFlight.getOrPut(key) {
+        val pending = inFlight.computeIfAbsent(key) {
             val partial = MutableStateFlow<TrackAnalysis?>(null)
             val job = scope.async(if (forEditor) editorDispatcher else dispatcher, start = CoroutineStart.LAZY) {
                 val progress = Progress()
@@ -123,11 +125,15 @@ class CrossmixAnalysisRepository(
                     else -> 40_000L
                 }
                 val cached = usable(memory.get(mediaId), wholeTrack) ?: usable(read(mediaId), wholeTrack)
+                var capture: NeuralPcmCapture? = null
                 try {
-                    // Load optional cached evidence off the player thread. Older native-only cache entries
-                    // may be re-analysed once after explicitly enabling neural analysis.
+                    // Reuse persisted evidence; default adaptive profiles avoid re-decoding a
+                    // native cache hit solely for optional ONNX. Explicit Performance may enrich it.
                     if (NeuralMixModels.enabled(context)) neural.load(mediaId)
-                    val capture = if (forEditor) null else neural.capture(mediaId, wholeTrack)
+                    if (!forEditor && (cached == null ||
+                            (NeuralMixModels.enabled(context) && NeuralThermalPolicy.cachedEnrichmentAllowed(NeuralMixModels.profile(context))))) {
+                        capture = neural.capture(mediaId, wholeTrack)
+                    }
                     if (cached != null && capture == null) {
                         memory.put(mediaId, cached)
                         failures.remove(mediaId)
@@ -154,6 +160,7 @@ class CrossmixAnalysisRepository(
                     failures[mediaId] = error.message ?: error.javaClass.simpleName
                     cached
                 } finally {
+                    capture?.let(neural::releaseCapture)
                     inFlight.remove(key)
                 }
             }

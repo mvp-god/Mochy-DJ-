@@ -4,6 +4,17 @@ package com.mochyy.mochymusic.playback
 internal object AdaptiveCrossmixPolicy {
     const val MaxMs = 5_000L
     const val MinMs = 1_000L
+    private const val RetryRunwayMs = 2_000L
+    private const val StallTimeoutMs = 3_000L
+
+    /** Once promoted, stop only the mix; the normal player owns actual media recovery. */
+    fun shouldExitStalledOverlap(automatic: Boolean, hasError: Boolean, bufferingMs: Long): Boolean =
+        automatic && (hasError || bufferingMs >= StallTimeoutMs)
+
+    /** Never retry a custom cue or after the same automatic load has already retried. */
+    fun shouldRetryLoad(custom: Boolean, retryUsed: Boolean, transientNetworkError: Boolean,
+                        stillPlaying: Boolean, wallRunwayMs: Long): Boolean =
+        !custom && !retryUsed && transientNetworkError && stillPlaying && wallRunwayMs >= RetryRunwayMs
 
     // Recheck at hand-over, not just when the paused incoming player was prepared.
     // For a plain crossfade there is no PCM script to configure.

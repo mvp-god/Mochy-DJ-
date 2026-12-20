@@ -37,4 +37,20 @@ class AdaptiveCrossmixPolicyTest {
             AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false, audioSupported = false))
         assertNull(AdaptiveCrossmixPolicy.launchBlocker(ready = true, hasError = false))
     }
+    @Test fun recoveryRetriesTransientNetworkFailureOnceWithEnoughRunway() {
+        assertTrue(AdaptiveCrossmixPolicy.shouldRetryLoad(false, false, true, true, 2000))
+        assertFalse(AdaptiveCrossmixPolicy.shouldRetryLoad(false, true, true, true, 9000))
+        assertFalse(AdaptiveCrossmixPolicy.shouldRetryLoad(false, false, true, true, 1999))
+    }
+    @Test fun recoveryDoesNotRetryCustomPausedOrPermanentFailures() {
+        assertFalse(AdaptiveCrossmixPolicy.shouldRetryLoad(true, false, true, true, 9000))
+        assertFalse(AdaptiveCrossmixPolicy.shouldRetryLoad(false, false, true, false, 9000))
+        assertFalse(AdaptiveCrossmixPolicy.shouldRetryLoad(false, false, false, true, 9000))
+    }
+    @Test fun exitsStalledAutomaticOverlapButLeavesShortWaitsAndCustomCuesAlone() {
+        assertTrue(AdaptiveCrossmixPolicy.shouldExitStalledOverlap(true, true, 0L))
+        assertTrue(AdaptiveCrossmixPolicy.shouldExitStalledOverlap(true, false, 3000L))
+        assertFalse(AdaptiveCrossmixPolicy.shouldExitStalledOverlap(true, false, 2999L))
+        assertFalse(AdaptiveCrossmixPolicy.shouldExitStalledOverlap(false, true, 9000L))
+    }
 }

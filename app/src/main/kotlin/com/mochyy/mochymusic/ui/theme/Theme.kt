@@ -91,8 +91,16 @@ fun MochyTheme(
 
     val look = ActiveSkin.theme
     val effectiveQore = if (pureBlack) qore.copy(mode = "amoled") else qore
-    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look, effectiveQore, artworkColor) {
-        val tones = effectiveQore.colors(artworkColor)
+    val nativeMaterial = effectiveQore.glassEnabled && ActiveSkin.appBackground == null
+    // Only appearance inputs that can affect the global palette invalidate this cached scheme.
+    val paletteSeed = if (effectiveQore.mode == "dynamic") artworkColor else Color.Unspecified
+    val opacity = if (nativeMaterial) qoreUnit(effectiveQore.glassOpacity) else .5f
+    val edge = if (nativeMaterial) QoreGlassPolicy.edgeMultiplier(effectiveQore) else 1f
+    val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look, effectiveQore.mode, effectiveQore.global, opacity, edge, paletteSeed) {
+        val tones = effectiveQore.colors(paletteSeed)
+        // Standard Material surfaces use an opaque tonal counterpart to native glass.
+        // Do not make dialogs or text-bearing controls transparent over arbitrary media.
+        val containerIntensity = .75f + opacity * .5f
         val branded = if (effectiveQore.global && darkTheme && look == null) {
             baseColorScheme.copy(
                 primary = tones.accent,
@@ -107,12 +115,12 @@ fun MochyTheme(
                 onSurfaceVariant = Color.White,
                 surfaceTint = tones.surface,
                 surfaceContainerLowest = tones.surface,
-                surfaceContainerLow = lerp(tones.surface, tones.glow, .12f),
-                surfaceContainer = lerp(tones.surface, tones.glow, .20f),
-                surfaceContainerHigh = lerp(tones.surface, tones.glow, .30f),
-                surfaceContainerHighest = lerp(tones.surface, tones.glow, .43f),
-                outline = Color.White.copy(alpha = .44f),
-                outlineVariant = Color.White.copy(alpha = .17f)
+                surfaceContainerLow = lerp(tones.surface, tones.glow, .12f * containerIntensity),
+                surfaceContainer = lerp(tones.surface, tones.glow, .20f * containerIntensity),
+                surfaceContainerHigh = lerp(tones.surface, tones.glow, .30f * containerIntensity),
+                surfaceContainerHighest = lerp(tones.surface, tones.glow, .43f * containerIntensity),
+                outline = Color.White.copy(alpha = (.44f * edge).coerceIn(.28f, .65f)),
+                outlineVariant = Color.White.copy(alpha = (.17f * edge).coerceIn(.12f, .35f))
             )
         } else baseColorScheme
         (if (darkTheme && pureBlack) branded.pureBlack(true) else branded).withLook(look)

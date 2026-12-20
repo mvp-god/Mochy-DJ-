@@ -28,7 +28,7 @@ class NeuralWorkerService : Service() {
                 check(NeuralWire.workerProcess(this)) { "Neural worker must run outside playback" }
                 val work = NeuralWire.readRequest(NeuralWire.request(this, token))
                 val allowed = { !cancelled && !Thread.currentThread().isInterrupted &&
-                    NeuralMixModels.workerResourcesAllowed(this) }
+                    NeuralMixModels.workerResourcesAllowed(this, work.budget) }
                 if (!allowed()) {
                     status = NeuralWire.Skipped
                 } else {

@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyraExperienceVisualTest {
+    @Test fun microphoneDecodingIsDistinctFromListeningAndCancelsOutgoingVisualPriority() {
+        assertEquals(LyraVisualState.Listening,
+            LyraActivityPolicy.visual(true, false, true, true, false, false, false))
+        assertEquals(LyraVisualState.Thinking,
+            LyraActivityPolicy.visual(true, true, true, true, false, false, false))
+    }
+
+    @Test fun speechVisualReflectsActualVoiceAndMute() {
+        assertEquals(LyraVisualState.Speaking,
+            LyraActivityPolicy.visual(false, false, true, true, false, false, false))
+        assertEquals(LyraVisualState.Silent,
+            LyraActivityPolicy.visual(false, false, true, false, false, false, false))
+        assertEquals(LyraVisualState.Idle,
+            LyraActivityPolicy.visual(false, false, false, true, false, false, false))
+    }
+
+    @Test fun waitingStagesRemainsVisibleWithoutInventedSpeech() {
+        assertEquals(LyraVisualState.Thinking,
+            LyraActivityPolicy.visual(false, false, false, true, false, true, false))
+        assertEquals(LyraVisualState.Ready,
+            LyraActivityPolicy.visual(false, false, false, true, false, false, true))
+    }
+
     @Test fun qoreMotionPreferenceStopsDecorativeLyraAnimation() {
         for (state in listOf(LyraVisualState.Listening, LyraVisualState.Speaking, LyraVisualState.Thinking)) {
             assertFalse(LyraMotionPolicy.mayAnimate(state, true, true, false, 1f, motionEnabled = false))
@@ -145,3 +168,4 @@ class LyraExperienceVisualTest {
             LyraBarPolicy.height(LyraVisualState.Thinking, 3, 0f))
     }
 }
+

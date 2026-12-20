@@ -108,7 +108,10 @@ internal object NeuralInference {
     }
 
     private fun options(threads: Int) = OrtSession.SessionOptions().apply {
+        setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
         setIntraOpNumThreads(threads)
+        addConfigEntry("session.intra_op.allow_spinning", "0")
+        addConfigEntry("session.inter_op.allow_spinning", "0")
         setInterOpNumThreads(1)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
         setCPUArenaAllocator(false)

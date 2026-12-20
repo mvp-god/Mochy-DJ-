@@ -3,6 +3,8 @@ package com.mochyy.mochymusic.ui.utils
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.os.Build
 import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.core.splashscreen.SplashScreen
@@ -11,7 +13,7 @@ import timber.log.Timber
 
 // with the intro the app already draws the same mark in the same spot under the splash so this fade only hides any sub pixel difference between the two, without it it's the whole exit
 private const val HandOffFadeMillis = 90L
-private const val PlainFadeMillis = 200L
+private const val PlainFadeMillis = 100L
 
 private val FadeEasing = PathInterpolator(0.4f, 0f, 1f, 1f)
 
@@ -26,14 +28,24 @@ fun SplashScreen.handOffToLaunchIntro(introPlays: () -> Boolean) {
             icon.width, icon.height, at[0], at[1], root.width, root.height,
         )
 
+        // A cancelled or disabled animator must not leave the system splash above the app.
+        var removed = false
+        fun finishHandoff() {
+            if (removed) return
+            removed = true
+            provider.remove()
+            LaunchGate.onSplashGone()
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) {
+            finishHandoff()
+            return@setOnExitAnimationListener
+        }
         ObjectAnimator.ofFloat(root, View.ALPHA, 1f, 0f).apply {
             duration = if (introPlays()) HandOffFadeMillis else PlainFadeMillis
             interpolator = FadeEasing
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    provider.remove()
-                    LaunchGate.onSplashGone()
-                }
+                override fun onAnimationEnd(animation: Animator) = finishHandoff()
+                override fun onAnimationCancel(animation: Animator) = finishHandoff()
             })
             start()
         }

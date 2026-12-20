@@ -24,16 +24,20 @@ internal class NeuralEvidenceStore(private val context: Context) {
     }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + worker)
     private val jobs = ConcurrentHashMap<String, Deferred<Unit>>()
+    @Volatile private var activeCapture: NeuralPcmCapture? = null
 
     fun potentiallyUseful(id: String, whole: Boolean): Boolean {
         if (!NeuralMixModels.enabled(context) || !NeuralMixModels.budget(context).allowed) return false
         val cached = memory.get(id)
         if (cached != null && (!whole || cached.complete)) return false
-        if (jobs.isNotEmpty()) return false
+        if (activeCapture != null || jobs.isNotEmpty()) return false
         val last = attempted.get(token(id, whole)) ?: return true
         return SystemClock.elapsedRealtime() - last > 15 * 60_000L
     }
     private fun token(id: String, whole: Boolean) = "$id|$whole"
+
+    fun needsCacheLoad(id: String): Boolean = NeuralMixModels.enabled(context) &&
+        memory.get(id) == null && examined.get(id) != true
 
     /** Called only on the existing analysis worker. No disk IO from Lyra's main-thread tick. */
     fun load(id: String) {
@@ -42,12 +46,16 @@ internal class NeuralEvidenceStore(private val context: Context) {
         if (value != null) memory.put(id, value) else examined.put(id, true)
     }
 
-    fun capture(id: String, whole: Boolean): NeuralPcmCapture? {
+    @Synchronized fun capture(id: String, whole: Boolean): NeuralPcmCapture? {
         if (!potentiallyUseful(id, whole)) return null
         val budget = NeuralMixModels.budget(context)
         if (!budget.allowed) return null
         attempted.put(token(id, whole), SystemClock.elapsedRealtime())
-        return NeuralPcmCapture(budget.windowSeconds, whole && budget.tail)
+        return NeuralPcmCapture(budget.windowSeconds, whole && budget.tail).also { activeCapture = it }
+    }
+
+    @Synchronized fun releaseCapture(capture: NeuralPcmCapture) {
+        if (activeCapture === capture) activeCapture = null
     }
 
     @Synchronized fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
@@ -58,7 +66,7 @@ internal class NeuralEvidenceStore(private val context: Context) {
         val task = scope.async<Unit>(start = CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
             fun allowed() = owner?.isActive == true && NeuralMixModels.enabled(context) &&
-                NeuralMixModels.budget(context).allowed
+                NeuralMixModels.budget(context).covers(budget)
             try {
                 val result = when (val outcome = NeuralProcessClient.analyze(context, windows, complete, budget, ::allowed)) {
                     is NeuralProcessClient.Outcome.Ready -> outcome.evidence

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_diag_title">Qore Diagnostics</string>
+    <string name="qore_diag_scope">Muestra de CPU de un segundo del proceso principal (excluye el proceso neuronal separado). La batería refleja el dispositivo completo; su temperatura no es la de la CPU.</string>
+    <string name="qore_diag_measure">Medir rendimiento</string>
+    <string name="qore_diag_measuring">Midiendo…</string>
+    <string name="qore_diag_failed">No se pudo completar la medición. Inténtalo nuevamente.</string>
+    <string name="qore_diag_unavailable">No disponible</string>
+    <string name="qore_diag_sample">Intervalo de muestra de CPU</string>
+    <string name="qore_diag_cpu" formatted="false">CPU del proceso principal (100% = un núcleo)</string>
+    <string name="qore_diag_cpu_value">%1$.1f%%</string>
+    <string name="qore_diag_pss">RAM proporcional del proceso principal (PSS)</string>
+    <string name="qore_diag_ram">RAM disponible del dispositivo</string>
+    <string name="qore_diag_low_memory">Presión de memoria del sistema</string>
+    <string name="qore_diag_thermal">Estado térmico de Android</string>
+    <string name="qore_diag_thermal_none">Sin limitación</string>
+    <string name="qore_diag_thermal_light">Leve</string>
+    <string name="qore_diag_thermal_moderate">Moderado</string>
+    <string name="qore_diag_thermal_severe">Severo</string>
+    <string name="qore_diag_thermal_critical">Crítico</string>
+    <string name="qore_diag_thermal_emergency">Emergencia</string>
+    <string name="qore_diag_thermal_shutdown">Apagado</string>
+    <string name="qore_diag_saver">Ahorro de batería</string>
+    <string name="qore_diag_battery">Carga de batería</string>
+    <string name="qore_diag_battery_temperature">Temperatura de la batería</string>
+    <string name="qore_diag_battery_current">Corriente de batería del dispositivo (+ carga, − descarga)</string>
+    <string name="qore_diag_startup">Primer fotograma de la actividad HiQore</string>
+    <string name="qore_diag_work">Qore Energy · presupuesto de tareas opcionales</string>
+    <string name="qore_diag_normal">Normal</string>
+    <string name="qore_diag_limited">Limitado</string>
+    <string name="qore_diag_scan_interval">Intervalo de exploración opcional</string>
+    <string name="qore_diag_parallel_searches">Límite de búsquedas simultáneas</string>
+    <string name="qore_diag_studio_searches">Búsquedas de estudio opcionales</string>
+    <string name="qore_diag_metadata">Reserva de metadatos</string>
+    <string name="qore_diag_source_rate">Fuente de audio (Hz)</string>
+    <string name="qore_diag_sink_rate">Salida de audio (Hz)</string>
+    <string name="qore_diag_underruns">Interrupciones por búfer de audio</string>
+    <string name="qore_diag_cache">Caché de voz de Lyra</string>
+    <string name="qore_diag_cache_value">%1$d clips · %2$.1f MiB</string>
+    <string name="qore_diag_on">Activo</string>
+    <string name="qore_diag_off">Inactivo</string>
+    <string name="qore_diag_ms">%1$d ms</string>
+    <string name="qore_diag_mib">%1$.1f MiB</string>
+    <string name="qore_diag_battery_value">%1$d%%</string>
+    <string name="qore_diag_temp_value">%1$.1f °C</string>
+    <string name="qore_diag_current_value">%1$+.1f mA</string>
+    <string name="qore_diag_copy">Copiar medición de rendimiento</string>
+    <string name="qore_diag_copied">Medición de rendimiento copiada</string>
+</resources>

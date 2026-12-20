@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.playback.dj
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -19,6 +20,12 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
         private set
     @Volatile var level = 0f
         private set
+    @Volatile private var levelAtMs = 0L
+
+    /** Ignore a decoder's last sample when the voice is buffering or draining. */
+    fun recentLevel(now: Long): Float? =
+        level.takeIf { levelAtMs > 0L && now - levelAtMs in 0L..320L }
+
     private var limiter = SpeechLimiter(gainDb, 48000, balance = true)
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -43,6 +50,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
             for (sample in frame) { peak = maxOf(peak, kotlin.math.abs(sample.toInt())); buffer.putShort(sample) }
         }
         level = kotlin.math.sqrt(peak / 32768f).coerceIn(0f,1f)
+        levelAtMs = SystemClock.elapsedRealtime()
         buffer.flip()
         output = buffer
     }
@@ -53,6 +61,8 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
     override fun flush() {
         output = AudioProcessor.EMPTY_BUFFER
         ended = false
+        level = 0f
+        levelAtMs = 0L
         if (pending != AudioProcessor.AudioFormat.NOT_SET) {
             frame = ShortArray(pending.channelCount)
             limiter = SpeechLimiter(gainDb, pending.sampleRate, balance = true,
@@ -69,3 +79,4 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
         frame = ShortArray(0)
     }
 }
+

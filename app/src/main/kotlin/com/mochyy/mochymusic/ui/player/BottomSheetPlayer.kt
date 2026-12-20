@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -1506,7 +1507,7 @@ private fun PlayerSheet(
                     if (!signaturePortrait && showInlineLyrics) {
                         MochiLyricsOverlay(
                             onOpen = { transition.open(PlayerPage.LYRICS) },
-                            modifier = Modifier.height(96.dp).padding(horizontal = 10.dp),
+                            modifier = Modifier.height(96.dp).requiredWidth(screenWidth),
                         )
                     }
                     Spacer(modifier = Modifier.height(20.dp))
@@ -1583,7 +1584,7 @@ private fun PlayerSheet(
                         ) {
                             MochiLyricsOverlay(
                                 onOpen = { transition.open(PlayerPage.LYRICS) },
-                                modifier = Modifier.height(76.dp).padding(horizontal = 20.dp),
+                                modifier = Modifier.height(76.dp).requiredWidth(screenWidth),
                             )
                         }
                     }

@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -70,6 +72,19 @@ internal object LyraPalette {
     }
 }
 internal enum class LyraVisualState { Idle, Listening, Thinking, Speaking, Ready, Silent }
+
+internal object LyraActivityPolicy {
+    fun visual(capturing: Boolean, decoding: Boolean, speaking: Boolean, fmEnabled: Boolean,
+               searching: Boolean, preparing: Boolean, ready: Boolean): LyraVisualState = when {
+        capturing && decoding -> LyraVisualState.Thinking
+        capturing -> LyraVisualState.Listening
+        speaking && fmEnabled -> LyraVisualState.Speaking
+        preparing || searching -> LyraVisualState.Thinking
+        ready -> LyraVisualState.Ready
+        !fmEnabled -> LyraVisualState.Silent
+        else -> LyraVisualState.Idle
+    }
+}
 
 /** Decorative activity is independent of measured audio; never use a phase as RMS. */
 internal object LyraMotionPolicy {
@@ -105,7 +120,7 @@ internal object LyraMotionPolicy {
  * Seven-bar mark shared by Home, request dialog, session window and floating control.
  * A single RMS measurement is an envelope, not a spectrum: bar geometry is fixed and
  * the envelope expands its silhouette. Indeterminate activity changes only the tint
- * and a status arc, not the height of the bars.
+ * and a status arc, not the height of the bars. Known speech position drives the progress arc.
  */
 internal object LyraBarPolicy {
     const val count = 7
@@ -156,15 +171,25 @@ internal fun LyraEmblem(
     val appearance = LocalQoreAppearance.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.STARTED)
-    val canAnimate = LyraMotionPolicy.mayAnimate(state, foreground, visible, appearance.economy, motion, appearance.motion)
+    var onScreen by remember { mutableStateOf(false) }
+    val actuallyVisible = visible && onScreen
+    val canAnimate = LyraMotionPolicy.mayAnimate(state, foreground, actuallyVisible, appearance.economy, motion, appearance.motion)
+    // Economy keeps a low-cost real signal indicator while suppressing the decorative clock.
+    val meterVisible = foreground && actuallyVisible && appearance.motion && motion.isFinite() && motion > 0f
+    val speechFrame = if (state == LyraVisualState.Speaking && meterVisible)
+        LyraSpeechMeter.frame.collectAsState() else null
+    val realProgress by remember(speechFrame) { derivedStateOf { speechFrame?.value?.progress != null } }
+    val speechLevel by remember(speechFrame) { derivedStateOf { speechFrame?.value?.level } }
+    // Actual playback position already advances the ring; avoid running a second clock for it.
+    val decorate = canAnimate && !(state == LyraVisualState.Speaking && realProgress)
     var phase by remember { mutableFloatStateOf(0f) }
     var fullBudget by remember { mutableStateOf(false) }
     var severe by remember { mutableStateOf(false) }
-    LaunchedEffect(canAnimate, state, preparing, motion, appearance.immersive) {
+    LaunchedEffect(decorate, state, preparing, motion, appearance.immersive) {
         phase = 0f
         fullBudget = false
         severe = false
-        if (!canAnimate) return@LaunchedEffect
+        if (!decorate) return@LaunchedEffect
         val start = SystemClock.elapsedRealtime()
         val period = LyraMotionPolicy.periodMs(state, preparing, motion)
         var refreshAt = start
@@ -192,12 +217,9 @@ internal fun LyraEmblem(
             }
         }
     }
-    val activeMotion = canAnimate && !severe
-    // PCM can supply a true voice envelope. TTS and some recognizers cannot; in that case the
-    // fixed-height bars and status arc remain a recognizable state indicator, not fake speech.
-    val speechLevel = if (state == LyraVisualState.Speaking && activeMotion)
-        LyraSpeechMeter.level.collectAsState().value else null
-    val reactive = if (!activeMotion) null else when (state) {
+    val activeMotion = decorate && !severe
+    // Real voice/mic levels come from the existing processors; unavailable signal remains null.
+    val reactive = if (!meterVisible || severe) null else when (state) {
         LyraVisualState.Listening -> microphoneLevel
         LyraVisualState.Speaking -> speechLevel
         else -> null
@@ -207,21 +229,25 @@ internal fun LyraEmblem(
     val envelope = key(state) {
         androidx.compose.animation.core.animateFloatAsState(
             targetValue = LyraBarPolicy.measuredLevel(reactive),
-            animationSpec = if (activeMotion && fullBudget)
+            animationSpec = if (canAnimate && !severe && (fullBudget || realProgress))
                 tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing) else snap(),
             label = "Lyra measured envelope",
         )
     }
     val colors = LyraPalette.colors(state)
     val tint = remember(colors) { Brush.linearGradient(listOf(colors.first, colors.second)) }
-    Canvas(modifier) {
+    Canvas(modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        onScreen = bounds.width > 0f && bounds.height > 0f
+    }) {
         val min = size.minDimension
         if (min <= 0f) return@Canvas
         val mid = Offset(size.width * .5f, size.height * .5f)
         val currentPhase = if (activeMotion) phase else 0f
         // Decay the last genuine sample briefly when it expires; no phase-driven height.
-        val level = if (activeMotion) envelope.value else 0f
-        // Orbit is application status, never an audio amplitude or playback percentage.
+        val level = if (meterVisible && !severe) envelope.value else 0f
+        val voiceProgress = speechFrame?.value?.progress?.takeIf { !severe }
+        // Orbit is application status; a determinate speech arc uses actual position.
         if (LyraMotionPolicy.active(state)) {
             val diameter = min * .89f
             val origin = Offset(mid.x - diameter / 2f, mid.y - diameter / 2f)
@@ -237,10 +263,16 @@ internal fun LyraEmblem(
                 LyraVisualState.Listening -> 74f
                 else -> 108f
             }
-            drawArc(colors.first.copy(alpha = .90f), angle, sweep, false,
-                topLeft = origin, size = bounds, style = ring)
-            drawArc(colors.second.copy(alpha = .76f), angle + 180f, 34f, false,
-                topLeft = origin, size = bounds, style = ring)
+            if (state == LyraVisualState.Speaking && voiceProgress != null) {
+                // Real decoder position across all clips; not estimated script time.
+                drawArc(colors.second.copy(alpha = .92f), -90f, 360f * voiceProgress, false,
+                    topLeft = origin, size = bounds, style = ring)
+            } else {
+                drawArc(colors.first.copy(alpha = .90f), angle, sweep, false,
+                    topLeft = origin, size = bounds, style = ring)
+                drawArc(colors.second.copy(alpha = .76f), angle + 180f, 34f, false,
+                    topLeft = origin, size = bounds, style = ring)
+            }
         } else if (state == LyraVisualState.Ready) {
             drawCircle(colors.first.copy(alpha = .5f), radius = min * .445f, center = mid,
                 style = Stroke(width = (min * .023f).coerceAtLeast(.85f)))
@@ -406,3 +438,4 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
         }
     }
 }
+

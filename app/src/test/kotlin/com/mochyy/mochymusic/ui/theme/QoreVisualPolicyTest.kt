@@ -65,4 +65,65 @@ class QoreVisualPolicyTest {
         assertFalse(QoreMotionPolicy.allowed(appearance.copy(global = false), true, 1f, respectsGlobal = false))
         assertFalse(QoreMotionPolicy.allowed(appearance, true, 0f, thirdPartyLook = true))
     }
+    @Test fun glassControlsChangeSharedTokensWhileDefaultsMatchExistingDesign() {
+        val normal = QoreAppearance()
+        val light = QoreGlassPolicy.tokens(normal.copy(glassOpacity = 0f, glassEdge = 0f))
+        val opaque = QoreGlassPolicy.tokens(normal.copy(glassOpacity = 1f, glassEdge = 1f))
+        assertEquals(.94f, QoreGlassPolicy.tokens(normal).fillAlpha, .001f)
+        assertTrue(light.fillAlpha >= .88f)
+        assertTrue(opaque.fillAlpha > light.fillAlpha)
+        assertEquals(0f, light.edgeAlpha, 0f)
+        assertEquals(0f, light.accentEdge, 0f)
+        assertTrue(opaque.edgeAlpha > light.edgeAlpha)
+        assertTrue(QoreGlassPolicy.chromeTint(normal.copy(glassOpacity = 1f)) >
+            QoreGlassPolicy.chromeTint(normal.copy(glassOpacity = 0f)))
+    }
+
+    @Test fun liveBlurPreferenceAndThermalBudgetKeepGlassReadable() {
+        val requested = QoreAppearance(profile = "immersive", glassOpacity = 0f)
+        val static = QoreGlassPolicy.tokens(requested.copy(glassBlur = false))
+        assertFalse(static.nativeBlur)
+        assertFalse(static.grain)
+        val protected = QoreVisualBudgetPolicy.effective(requested, false, 3)
+        assertEquals(1f, QoreGlassPolicy.tokens(protected).fillAlpha, 0f)
+        assertFalse(QoreGlassPolicy.tokens(protected).nativeBlur)
+        assertTrue(QoreGlassPolicy.tokens(requested).nativeBlur)
+    }
+
+    @Test fun invalidPreferencesUseFiniteDefaults() {
+        val default = QoreAppearance()
+        val invalid = default.copy(glassOpacity = Float.NaN, glassEdge = Float.POSITIVE_INFINITY, motionSpeed = Float.NaN)
+        assertEquals(QoreGlassPolicy.tokens(default), QoreGlassPolicy.tokens(invalid))
+        assertEquals(QoreMotionPolicy.colorMillis(default), QoreMotionPolicy.colorMillis(invalid))
+    }
+
+    @Test fun nativeGlassSwitchRespectsGlobalAndLookOverrides() {
+        val appearance = QoreAppearance()
+        assertTrue(QoreGlassPolicy.enabled(appearance, true, false))
+        assertFalse(QoreGlassPolicy.enabled(appearance.copy(glassEnabled = false), false, false))
+        assertFalse(QoreGlassPolicy.enabled(appearance.copy(global = false), true, false))
+        assertTrue(QoreGlassPolicy.enabled(appearance.copy(global = false), false, false))
+        assertFalse(QoreGlassPolicy.enabled(appearance, false, true))
+    }
+
+    @Test fun glassCaptureStopsOnlyForNativeStaticMaterial() {
+        val static = QoreAppearance(glassBlur = false)
+        assertFalse(QoreGlassPolicy.backdropCapture(static, true, false))
+        assertTrue(QoreGlassPolicy.backdropCapture(static, false, false))
+        assertTrue(QoreGlassPolicy.backdropCapture(static, true, true))
+        assertTrue(QoreGlassPolicy.backdropCapture(QoreAppearance(), true, false))
+    }
+
+    @Test fun motionSpeedBoundsNativeTransitionsWithoutChangingModuleTiming() {
+        val appearance = QoreAppearance()
+        val slow = appearance.copy(motionSpeed = 0f)
+        val fast = appearance.copy(motionSpeed = 1f)
+        assertEquals(300, QoreMotionPolicy.durationMillis(appearance, 300))
+        assertEquals(420, QoreMotionPolicy.durationMillis(slow, 300))
+        assertEquals(180, QoreMotionPolicy.durationMillis(fast, 300))
+        assertEquals(0, QoreMotionPolicy.durationMillis(fast.copy(motion = false), 300))
+        assertEquals(300, QoreMotionPolicy.durationMillis(fast, 300, native = false))
+        assertEquals(0, QoreMotionPolicy.durationMillis(fast.copy(profile = "economy"), 300))
+        assertTrue(QoreMotionPolicy.colorMillis(slow) > QoreMotionPolicy.colorMillis(fast))
+    }
 }

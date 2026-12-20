@@ -3,6 +3,7 @@ package com.mochyy.mochymusic.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,8 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -38,7 +39,8 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     LaunchedEffect(metadata?.id) { metadata?.let(vm::ensureLyricsLoaded) }
     val (motionStyle) = rememberEnumPreference(LyricsMotionStyleKey,defaultValue = LyricsMotionStyle.MOTION)
     val (highBloom) = rememberPreference(LyricsHighBloomKey,defaultValue = true)
-    val (size) = rememberPreference(CinematicLyricsStyle.SizeKey,defaultValue = 17)
+    val (size) = rememberPreference(CinematicLyricsStyle.SizeKey,defaultValue = CinematicLyricsStyle.DefaultSize)
+    val (shadow) = rememberPreference(CinematicLyricsStyle.ShadowKey,defaultValue = CinematicLyricsStyle.DefaultShadow)
     val (initial) = rememberPreference(CinematicLyricsStyle.InitialKey,defaultValue = CinematicLyricsStyle.initialColors.first())
     val (sung) = rememberPreference(CinematicLyricsStyle.SungKey,defaultValue = CinematicLyricsStyle.sungColors.first())
     val current = entity?.takeIf { it.id == metadata?.id }
@@ -59,12 +61,12 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
     }
     val entry = lines.getOrNull(index)?.takeIf { it.text.isNotBlank() } ?: return
     val shown = rememberShownLyric(entry)
-    Box(modifier.fillMaxWidth().clipToBounds().background(
-        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Transparent))
-    ),contentAlignment = Alignment.Center) {
-        key(metadata?.id,index,size,initial,sung) {
+    val backdrop = remember(shadow) { CinematicLyricsStyle.backdropBrush(shadow) }
+    Box(modifier.fillMaxWidth().clipToBounds().background(backdrop), contentAlignment = Alignment.Center) {
+        key(metadata?.id,index,size,initial,sung,shadow) {
             LyricsGlowLine(
                 entry = shown.entry,
+                modifier = Modifier.widthIn(max = 600.dp),
                 state = LyricsLineState.ACTIVE,
                 blurStage = 0,
                 positionProvider = clock,
@@ -79,8 +81,9 @@ internal fun MochiLyricsOverlay(onOpen: () -> Unit, modifier: Modifier = Modifie
                 waveEnabled = motionStyle.shaded,
                 compactOverlay = true,
                 overlaySize = CinematicLyricsStyle.size(size),
-                overlayInitial = CinematicLyricsStyle.color(initial,CinematicLyricsStyle.initialColors),
-                overlaySung = CinematicLyricsStyle.color(sung,CinematicLyricsStyle.sungColors),
+                overlayInitial = CinematicLyricsStyle.color(initial),
+                overlaySung = CinematicLyricsStyle.color(sung),
+                overlayShadow = CinematicLyricsStyle.shadowFraction(shadow),
             )
         }
     }

@@ -18,6 +18,7 @@ import com.mochyy.mochymusic.db.entities.PlaylistTransition
 import com.mochyy.mochymusic.mixit.MixItLimits
 import com.mochyy.mochymusic.mixit.MixItPlanner
 import com.mochyy.mochymusic.playback.audio.CrossmixTransitionAudioProcessor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -153,6 +154,7 @@ class CrossmixDirector(
         val outProcessor: CrossmixTransitionAudioProcessor,
         val inProcessor: CrossmixTransitionAudioProcessor,
         val base: PlaybackParameters,
+        val automatic: Boolean,
     ) {
         val jobs = ArrayList<Job>()
         var released = false
@@ -201,7 +203,27 @@ class CrossmixDirector(
         planningKey = key
         val jump = testJump
         testJump = false
-        planningJob = scope.launch { prepareTransition(player, item, next, nextIndex, duration, jump, custom) }
+        planningJob = scope.launch {
+            try {
+                prepareTransition(player, item, next, nextIndex, duration, jump, custom)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                // Optional planning/preparation must not strand the current deck in its ramp
+                // or leave a silent armed player. Never interfere with a promoted session.
+                android.util.Log.w(Tag, "CrossMix preparation failed", error)
+                if (running == null && stillCurrent(player, item)) {
+                    armed?.let(::giveUp)
+                    host.processorFor(player)?.clear()
+                    restoreSpeed()
+                    report("CrossMix no pudo preparar la transición; reproducción normal")
+                    if (custom == null && nextIndex in 0 until player.mediaItemCount &&
+                        host.nextIndex() == nextIndex && player.getMediaItemAt(nextIndex).mediaId == next.mediaId) {
+                        host.onAutomaticMixUnavailable(player, nextIndex)
+                    }
+                }
+            }
+        }
     }
 
     /** the listener moved the playhead: a planned transition is re-timed, a running one ends cleanly */
@@ -249,11 +271,7 @@ class CrossmixDirector(
         planningKey = null
         fmPlannedBoundary = null
         restoreSpeed()
-        armed?.let { incoming ->
-            host.processorFor(incoming)?.clear()
-            host.discard(incoming)
-        }
-        armed = null
+        armed?.let(::giveUp)
         // the outgoing side is only armed right before the hand over, so if a transition was called off after that the song plays on untouched
         if (clearCurrentProcessor && running == null) {
             host.processorFor(host.currentPlayer)?.clear()
@@ -290,8 +308,17 @@ class CrossmixDirector(
 
         val startedAt = System.currentTimeMillis()
         // lyrics come over the network while the audio is analysed (only needed for auto planning)
-        val outLyrics = if (custom == null) scope.async { host.lyrics(item) } else null
-        val inLyrics = if (custom == null) scope.async { host.lyrics(next) } else null
+        suspend fun optionalLyrics(track: MediaItem): String? = try {
+            host.lyrics(track)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            // Network or provider errors are not playback errors; the native audio analysis still works.
+            android.util.Log.w(Tag, "Optional transition lyrics unavailable", error)
+            null
+        }
+        val outLyrics = if (custom == null) scope.async { optionalLyrics(item) } else null
+        val inLyrics = if (custom == null) scope.async { optionalLyrics(next) } else null
         var plan = try {
             val inNeedsWholeTrack = custom != null && custom.inStartMs > 110_000L
             val (outAnalysis, inAnalysis) = if (custom != null) {
@@ -570,42 +597,73 @@ class CrossmixDirector(
         // armed before it has decoded a thing, a paused player still fills its audio buffer and that is the first audio heard on play, so it must already be the transition's and never a blip of the next song at full volume
         inProcessor.arm(script(effectivePlan, CrossmixRole.Incoming, effectivePlan.inStartMs.toDouble(), 0L))
         inProcessor.setBeatLockDelay(initialDelayMs)
-        var failed = false
+        var observedError: PlaybackException? = null
         val errorListener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { failed = true }
+            override fun onPlayerError(error: PlaybackException) { observedError = error }
         }
         incoming.addListener(errorListener)
-        incoming.prepare()
-
-        // go or no go decided before the outgoing side is touched, ready isn't enough since a paused player can be ready before its renderer has decoded anything
+        // Decide before touching the outgoing deck. A transient connection failure can
+        // retry the same prepared player exactly once while there is still real runway.
         val goDeadline = if (hasCustom) effectivePlan.outStartMs + CustomCatchUpMs else effectiveFirstMoveMs - GoMarginMs
-        while (incoming.playbackState != Player.STATE_READY || !inProcessor.configured) {
-            if (failed || !stillCurrent(outgoing, item) || outgoing.currentPosition > goDeadline) {
-                incoming.removeListener(errorListener)
-                if (stillCurrent(outgoing, item)) {
+        var retried = false
+        try {
+            incoming.prepare()
+            while (true) {
+                val error = observedError ?: incoming.playerError
+                if (!stillCurrent(outgoing, item)) {
+                    giveUp(incoming)
+                    return
+                }
+                val tooLate = outgoing.currentPosition > goDeadline
+                val runway = ((goDeadline - outgoing.currentPosition) /
+                    outgoing.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
+                if (error != null && AdaptiveCrossmixPolicy.shouldRetryLoad(
+                        custom = hasCustom,
+                        retryUsed = retried,
+                        transientNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                        stillPlaying = outgoing.isPlaying,
+                        wallRunwayMs = runway,
+                    )) {
+                    retried = true
+                    observedError = null
+                    report("CrossMix · reintentando carga de la siguiente pista", quietWhileMixing = true)
+                    inProcessor.arm(script(effectivePlan, CrossmixRole.Incoming, effectivePlan.inStartMs.toDouble(), 0L))
+                    inProcessor.setBeatLockDelay(initialDelayMs)
+                    incoming.prepare()
+                    // Let Media3 clear the previous error and dispatch the new preparation state.
+                    delay(160)
+                    continue
+                }
+                if (error != null || tooLate || inProcessor.unsupported) {
                     report(
                         when {
-                            failed -> "The next song failed to load: played through"
+                            error != null -> "The next song failed to load: played through"
+                            inProcessor.unsupported -> "Formato de la siguiente pista no compatible con CrossMix"
                             incoming.playbackState == Player.STATE_READY -> "The next song's audio didn't start in time: played through"
                             else -> "The next song didn't load in time: played through"
                         },
                         quietWhileMixing = true,
                     )
+                    giveUp(incoming)
+                    if (!hasCustom && stillCurrent(outgoing, item)) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                    return
                 }
-                giveUp(incoming)
-                if (!hasCustom && stillCurrent(outgoing, item)) host.onAutomaticMixUnavailable(outgoing, nextIndex)
-                return
+                if (incoming.playbackState == Player.STATE_READY && inProcessor.configured) break
+                // A paused transition need not poll at playback cadence.
+                delay(if (outgoing.isPlaying) 40L else 250L)
             }
-            delay(40)
+        } finally {
+            // Cancellation may already have discarded the deck; avoid touching a released player.
+            if (armed === incoming) incoming.removeListener(errorListener)
         }
-        incoming.removeListener(errorListener)
 
         // A paused deck may lose READY or its audio format before the scheduled hand-over.
         // Do not touch the outgoing effect or promote an unready automatic transition.
         fun automaticLaunchBlocker() = if (hasCustom) null else AdaptiveCrossmixPolicy.launchBlocker(
             ready = incoming.playbackState == Player.STATE_READY,
             hasError = incoming.playerError != null,
-            audioReady = inProcessor.configured,
+            audioReady = inProcessor.configured && !inProcessor.canBypass(),
             audioSupported = !inProcessor.unsupported && outProcessor.canRender,
         )
 
@@ -688,7 +746,7 @@ class CrossmixDirector(
         }
 
         armed = null
-        val session = Running(effectivePlan, outgoing, incoming, outProcessor, inProcessor, base)
+        val session = Running(effectivePlan, outgoing, incoming, outProcessor, inProcessor, base, automatic = !hasCustom)
         running = session
         // the mix owns the outgoing song now: it goes when the mix is over, at whatever speed it had
         speedRamp = null
@@ -746,6 +804,7 @@ class CrossmixDirector(
     }
 
     private fun giveUp(incoming: ExoPlayer) {
+        if (armed !== incoming) return // an earlier cancellation already released it
         armed = null
         host.processorFor(incoming)?.clear()
         host.discard(incoming)
@@ -836,7 +895,22 @@ class CrossmixDirector(
     private suspend fun releaseOutgoingWhenDone(session: Running) {
         val plan = session.plan
         val outgoing = session.outgoing
+        var bufferingSince: Long? = null
         while (scope.isActive && running === session && !session.released) {
+            val incoming = session.incoming
+            val now = android.os.SystemClock.elapsedRealtime()
+            val activelyBuffering = incoming.playWhenReady && incoming.playbackState == Player.STATE_BUFFERING
+            bufferingSince = if (activelyBuffering) bufferingSince ?: now else null
+            if (host.currentPlayer === incoming && AdaptiveCrossmixPolicy.shouldExitStalledOverlap(
+                    automatic = session.automatic,
+                    hasError = incoming.playerError != null,
+                    bufferingMs = bufferingSince?.let { now - it } ?: 0L,
+                )) {
+                // Promotion already happened; ordinary MusicService playback recovery owns this
+                // track now. Just release the old deck and clear the stalled mix's PCM script.
+                abortRunning("recuperación de la transición", recoveringPlayback = true)
+                return
+            }
             val ended = outgoing.playbackState == Player.STATE_ENDED ||
                 outgoing.playbackState == Player.STATE_IDLE ||
                 (!outgoing.playWhenReady && outgoing.currentPosition >= plan.outStartMs + plan.effectiveLengthBeats * plan.outBeatMs)
@@ -878,14 +952,14 @@ class CrossmixDirector(
         schedule()
     }
 
-    private fun abortRunning(reason: String) {
+    private fun abortRunning(reason: String, recoveringPlayback: Boolean = false) {
         val session = running ?: return
         report("Mix stopped early ($reason)")
         running = null
         cancelPending(clearCurrentProcessor = false)
         session.jobs.forEach { it.cancel() }
         host.onMixingChanged(false)
-        session.inProcessor.finish()
+        if (recoveringPlayback) session.inProcessor.clear() else session.inProcessor.finish()
         if (!session.released) {
             session.outProcessor.fadeOutNow()
             session.released = true
@@ -893,9 +967,14 @@ class CrossmixDirector(
         }
         // whatever plays next plays at the listener's own tempo
         val current = session.incoming.playbackParameters
-        if (current.speed != session.base.speed) session.incoming.playbackParameters = session.base
+        if ((!recoveringPlayback || abs(current.speed - session.lastSetSpeed) < 0.0005f) &&
+            (current.speed != session.base.speed || current.pitch != session.base.pitch)) {
+            session.incoming.playbackParameters = session.base
+        }
         userBaseParameters = null
-        scope.launch { delay(150); schedule() }
+        // Leave network/provider retry and queue continuity to the ordinary current-player
+        // events after a promoted deck stalls; don't immediately plan another transition.
+        if (!recoveringPlayback) scope.launch { delay(150); schedule() }
     }
 
     private fun script(plan: CrossmixPlan, role: CrossmixRole, calibrationMs: Double, calibrationNanos: Long) =

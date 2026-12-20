@@ -141,9 +141,9 @@ fun FrostedChromeGlass(
     }
     val appearance = LocalQoreAppearance.current
     val custom = qoreGlassEnabled()
-    val seed = LocalQoreArtworkSeed.current
+    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
-    val tokens = remember(appearance.mode, appearance.profile) { QoreGlassPolicy.tokens(appearance) }
+    val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) { QoreGlassPolicy.tokens(appearance) }
     val black = pureBlack || (custom && appearance.mode == "amoled")
     val color = if (black) Color.Black else GlassChromeColor
     // A changing palette only invalidates the drawing of chrome during the finite colour transition.
@@ -167,7 +167,7 @@ fun FrostedChromeGlass(
     val nativeGlass = !custom || tokens.nativeBlur
     Box(
         modifier = modifier
-            .then(if (!custom) Modifier else Modifier.drawWithCache {
+            .then(if (!custom || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
                 val strength = appearance.intensity
                 val inset = 1.dp.toPx()
                 val sheen = Brush.verticalGradient(
@@ -215,7 +215,7 @@ fun FrostedChromeGlass(
                 state = state,
                 blurRadius = { GlassChromeBlurRadius },
                 tint = color.copy(alpha = if (custom) {
-                    if (appearance.immersive) .72f else .81f
+                    QoreGlassPolicy.chromeTint(appearance)
                 } else FrostTintAlpha),
                 foundationColor = color,
                 accentWash = accentWash,

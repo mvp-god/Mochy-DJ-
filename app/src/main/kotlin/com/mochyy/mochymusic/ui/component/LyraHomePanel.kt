@@ -43,6 +43,7 @@ import com.mochyy.mochymusic.models.QueueData
 import com.mochyy.mochymusic.playback.voice.LyraRefinementPolicy
 import com.mochyy.mochymusic.playback.dj.DjVoice
 import com.mochyy.mochymusic.playback.dj.LyraSessionStage
+import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,6 +104,7 @@ internal fun LyraHomePanel(
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
+    var decodingVoice by remember { mutableStateOf(false) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     var microphonePause by remember(player) { mutableStateOf<Boolean?>(null) }
     fun finishCapture() {
@@ -118,7 +120,8 @@ internal fun LyraHomePanel(
     val preRollPreparing by player.service.lyraPreparing.collectAsState()
     val prefs = remember(context) { DjVoice.prefs(context) }
     var fmEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean("enabled", false)) }
-    val djSpeaking by player.service.lyraSpeaking.collectAsState()
+    // The speech deck supplies one stable lifecycle even when the DJ is initialized later.
+    val speaking by LyraSpeechMeter.active.collectAsState()
     // The session flow is stable even before the optional DJ instance is initialized.
     val session by player.service.lyraSession.collectAsState()
     val sessionStage = session?.stage
@@ -126,7 +129,6 @@ internal fun LyraHomePanel(
     val preparing = sessionStage == LyraSessionStage.CONTEXT || sessionStage == LyraSessionStage.VOICE ||
         (sessionStage == null && preRollPreparing)
     val sessionReady = sessionStage == LyraSessionStage.READY
-    val speaking = djSpeaking || sessionStage == LyraSessionStage.SPEAKING
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "enabled") fmEnabled = prefs.getBoolean("enabled", false)
@@ -267,6 +269,7 @@ internal fun LyraHomePanel(
         val old = recognizer
         recognizer = null
         listening = false
+        decodingVoice = false
         micLevel = null
         meterAt = 0L
         old?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
@@ -308,17 +311,24 @@ internal fun LyraHomePanel(
         microphonePause = player.service.beginLyraListening()
         recognizer = engine
         listening = true
+        decodingVoice = false
         try {
             engine.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { if (recognizer === engine) micLevel = null }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {
-                    if (recognizer !== engine || !listening) return
+                    if (recognizer !== engine || !listening || decodingVoice) return
                     val now = SystemClock.elapsedRealtime()
                     if (now - meterAt >= 45L) { meterAt = now; micLevel = LyraWavePolicy.microphone(rmsdB) }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { if (recognizer === engine) micLevel = null }
+                override fun onEndOfSpeech() {
+                    if (recognizer === engine) {
+                        micLevel = null
+                        meterAt = 0L
+                        decodingVoice = true
+                    }
+                }
                 override fun onError(error: Int) {
                     if (recognizer !== engine) return
                     stopVoice()
@@ -347,7 +357,12 @@ internal fun LyraHomePanel(
     fun requestVoice() {
         if (busy) return
         if (listening) {
-            try { recognizer?.stopListening() } catch (_: Exception) { stopVoice() }
+            if (!decodingVoice && recognizer != null) {
+                decodingVoice = true
+                micLevel = null
+                meterAt = 0L
+                try { recognizer?.stopListening() } catch (_: Exception) { stopVoice() }
+            }
             return
         }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
@@ -372,20 +387,14 @@ internal fun LyraHomePanel(
     LaunchedEffect(open) { if (!open) stopVoice() }
     // Meter callbacks may stop without immediately delivering recognition results. Expire the
     // last measurement rather than make an old nonzero RMS look like continuing speech.
-    LaunchedEffect(listening) {
-        while (listening) {
+    LaunchedEffect(listening, decodingVoice) {
+        while (listening && !decodingVoice) {
             kotlinx.coroutines.delay(100L)
             if (micLevel != null && !LyraMotionPolicy.freshMeter(SystemClock.elapsedRealtime(), meterAt)) micLevel = null
         }
     }
-    val state = when {
-        listening -> LyraVisualState.Listening
-        speaking && fmEnabled -> LyraVisualState.Speaking
-        preparing || searching -> LyraVisualState.Thinking
-        sessionReady -> LyraVisualState.Ready
-        !fmEnabled -> LyraVisualState.Silent
-        else -> LyraVisualState.Idle
-    }
+    val state = LyraActivityPolicy.visual(listening, decodingVoice, speaking, fmEnabled,
+        searching, preparing, sessionReady)
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }
     if (compact) {
         LyraHoldButton(state, fmEnabled, { query = ""; message = ""; guideOpen = false; open = true }, { toggleFm() }, modifier,
@@ -398,6 +407,7 @@ internal fun LyraHomePanel(
         val examples = remember(es) { LyraCommandGuide.examples.map { if (es) it.es else it.en } }
         var sample by remember { mutableIntStateOf(0) }
         val status = when {
+            listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
             listening -> localized("Escuchando…", "Listening…")
             speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
             preparing -> localized("Preparando tu sesión…", "Preparing your session…")
@@ -496,11 +506,16 @@ internal fun LyraHomePanel(
                     label = { Text(localized("Canción, artista o género", "Song, artist or genre")) }, singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = LyraPalette.lime, unfocusedBorderColor = LyraPalette.pale.copy(alpha = .5f),
                         focusedTextColor = Color.White, unfocusedTextColor = Color.White))
-                Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
+                Button(enabled = !busy && !decodingVoice, colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
                     onClick = { requestVoice() }) {
-                    Text(if (listening) localized("Terminar", "Finish") else localized("Hablar", "Speak"))
+                    Text(when {
+                        decodingVoice -> localized("Procesando…", "Processing…")
+                        listening -> localized("Terminar", "Finish")
+                        else -> localized("Hablar", "Speak")
+                    })
                 }
                 if (listening || searching || preparing || sessionReady || (speaking && fmEnabled) || message.isNotBlank()) Text(when {
+                    listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
                     listening -> localized("Escuchando…", "Listening…")
                     speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
                     preparing -> localized("Preparando tu sesión…", "Preparing your session…")
@@ -520,3 +535,4 @@ internal fun LyraHomePanel(
         dismissButton = { TextButton(enabled = !busy, onClick = { stopVoice(); open = false }) { Text(localized("Cerrar", "Close"), color = LyraPalette.pale) } },
     )
 }
+

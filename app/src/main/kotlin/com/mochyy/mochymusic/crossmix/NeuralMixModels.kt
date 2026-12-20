@@ -96,6 +96,8 @@ internal object NeuralMixModels {
     private var thermalSample = 0
     private var saverSample = false
     private var memorySafe = false
+    private val recoveryGate = NeuralRecoveryGate()
+    private var resourcesRecovered = false
     @Synchronized private fun sampleResources(context: Context) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < thermalSampleAt || now - thermalSampleAt >= 1000L) {
@@ -107,16 +109,18 @@ internal object NeuralMixModels {
                 val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
                 NeuralThermalPolicy.memoryAllows(info.availMem, info.threshold, info.lowMemory, am.isLowRamDevice)
             }.getOrDefault(false)
+            resourcesRecovered = recoveryGate.allows(now, thermalSample, saverSample, memorySafe)
             thermalSampleAt = now
         }
     }
     @Synchronized fun budget(context: Context): NeuralThermalPolicy.Budget {
         sampleResources(context)
-        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, profile(context), memorySafe, speechBusy, settingsOpen)
+        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, profile(context), memorySafe && resourcesRecovered, speechBusy, settingsOpen)
     }
-    @Synchronized fun workerResourcesAllowed(context: Context): Boolean {
+    @Synchronized fun workerResourcesAllowed(context: Context, request: NeuralThermalPolicy.Budget): Boolean {
         sampleResources(context)
-        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, 3, memorySafe).allowed
+        // The request sets the ceiling; a warmer worker can only reduce it, never enlarge it.
+        return NeuralThermalPolicy.evaluate(thermalSample, saverSample, 2, memorySafe && resourcesRecovered).covers(request)
     }
 
     suspend fun download(context: Context) = withContext(Dispatchers.IO) {

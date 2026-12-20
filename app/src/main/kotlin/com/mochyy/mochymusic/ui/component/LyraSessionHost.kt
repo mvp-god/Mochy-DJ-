@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mochyy.mochymusic.playback.MusicService
 import com.mochyy.mochymusic.playback.dj.LyraSessionStage
+import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.delay
 
@@ -52,6 +53,7 @@ internal fun LyraSessionHost(service: MusicService) {
     val session by service.lyraSession.collectAsState()
     val frame = session ?: return
     if (frame.id == hiddenId) return
+    val speaking by LyraSpeechMeter.active.collectAsState()
 
     val config = LocalConfiguration.current
     val es = config.locales[0].language == "es"
@@ -61,11 +63,12 @@ internal fun LyraSessionHost(service: MusicService) {
         LyraSessionStage.CONTEXT -> label("Consultando información musical…", "Gathering music context…")
         LyraSessionStage.VOICE -> label("Generando la voz…", "Generating the voice…")
         LyraSessionStage.READY -> label("Tu sesión está lista", "Your session is ready")
-        LyraSessionStage.SPEAKING -> label("Lyra presenta", "Lyra introduces")
+        LyraSessionStage.SPEAKING -> if (speaking) label("Lyra presenta", "Lyra introduces")
+            else label("Finalizando…", "Finishing…")
     }
     val motion = if (com.mochyy.mochymusic.ui.theme.qoreMotionActive(respectGlobal = false)) AppMotion.durationScale.scaleFactor else 0f
     val visual = when {
-        frame.stage == LyraSessionStage.SPEAKING -> LyraVisualState.Speaking
+        frame.stage == LyraSessionStage.SPEAKING -> if (speaking) LyraVisualState.Speaking else LyraVisualState.Ready
         frame.stage == LyraSessionStage.READY -> LyraVisualState.Ready
         else -> LyraVisualState.Thinking
     }
@@ -179,3 +182,4 @@ private fun SessionScript(script: String, motion: Float) {
         color = Color.White, style = MaterialTheme.typography.bodyLarge,
     )
 }
+

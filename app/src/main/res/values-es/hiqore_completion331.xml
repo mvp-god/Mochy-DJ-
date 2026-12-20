@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_lyrics_studio">Estudio de letras</string>
+    <string name="qore_lyrics_color">Color personalizado</string>
+    <string name="qore_lyrics_hex">Color HEX (#RRGGBB)</string>
+    <string name="qore_lyrics_hex_invalid">Introduce seis dígitos hexadecimales</string>
+    <string name="qore_lyrics_hue">Tono</string>
+    <string name="qore_lyrics_saturation">Saturación</string>
+    <string name="qore_lyrics_brightness">Brillo</string>
+    <string name="qore_lyrics_shadow">Sombra de letras</string>
+    <string name="qore_lyrics_preview_initial">Letra por cantar</string>
+    <string name="qore_lyrics_preview_sung">Letra sincronizada</string>
+    <string name="qore_liquid_glass">Liquid Glass 2.0</string>
+    <string name="qore_glass_opacity">Opacidad del cristal</string>
+    <string name="qore_glass_highlight">Reflejos del borde</string>
+    <string name="qore_glass_blur">Desenfoque de cristal en tiempo real</string>
+    <string name="qore_motion_speed">Velocidad de animación</string>
+    <string name="qore_glass_note">El modo económico, el ahorro de batería y la protección térmica pueden limitar el cristal en tiempo real. Los temas de módulos conservan su apariencia.</string>
+    <string name="qore_glass_reset">Restablecer ajustes del cristal</string>
+</resources>

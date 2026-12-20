@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,9 @@ import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.utils.PlaybackLogEntry
 import com.mochyy.mochymusic.utils.PlaybackLogLevel
 import com.mochyy.mochymusic.utils.PlaybackLogManager
+import com.mochyy.mochymusic.utils.QoreDeviceDiagnostics
+import com.mochyy.mochymusic.utils.QoreDiagnosticSnapshot
+import com.mochyy.mochymusic.ui.launch.QoreLaunchTiming
 
 /** newest entries first, capped so the scrolling column stays responsive */
 private const val VISIBLE_ENTRIES = 200
@@ -59,6 +63,7 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var measuring by remember { mutableStateOf(false) }
+    var measurementFailed by remember { mutableStateOf(false) }
 
     SubSettingsScaffold(
         title = stringResource(R.string.playback_diagnostics_title),
@@ -96,32 +101,73 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                 Spacer(Modifier.height(8.dp))
 
                 DiagnosticsRow(stringResource(R.string.playback_last_stream), lastValidated?.details ?: "—")
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.qore_diag_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.qore_diag_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(enabled = !measuring, onClick = {
                     measuring = true
+                    measurementFailed = false
+                    snapshot = emptyList()
                     scope.launch {
                         try {
+                            val measured = QoreDeviceDiagnostics.capture(context)
                             val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
                             val work = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context)
                             val fm = com.mochyy.mochymusic.playback.dj.DjVoice.prefs(context)
-                            val extra = withContext(Dispatchers.IO) {
-                                val cache = com.mochyy.mochymusic.playback.dj.DjVoice.cacheStats(context)
-                                listOf("RAM PSS (MiB)" to (android.os.Debug.getPss() / 1024).toString(),
-                                    "Voice cache" to ("${cache.first} clips · ${cache.second / 1048576} MiB"))
+                            val cache = withContext(Dispatchers.IO) {
+                                com.mochyy.mochymusic.playback.dj.DjVoice.cacheStats(context)
                             }
-                            snapshot = listOf("Optional work" to if (work.extraPrefetch) "Normal" else "Limited",
-                                "Audio source (Hz)" to (stream?.sampleRate?.toString() ?: "—"),
-                                "Audio sink (Hz)" to (stream?.outputSampleRate?.toString() ?: "—"),
-                                "Audio underruns" to (stream?.underruns?.toString() ?: "—"),
-                                "FM" to (fm.getString("automaticStatus", "—") ?: "—")) + extra
-                        } finally { measuring = false }
+                            val unavailable = context.getString(R.string.qore_diag_unavailable)
+                            val startup = QoreLaunchTiming.firstFrameMs
+                            val energy = if (work.extraPrefetch) R.string.qore_diag_normal else R.string.qore_diag_limited
+                            snapshot = diagnosticRows(context, measured) + listOf(
+                                context.getString(R.string.qore_diag_startup) to
+                                    (startup?.let { context.getString(R.string.qore_diag_ms, it) } ?: unavailable),
+                                context.getString(R.string.qore_diag_work) to context.getString(energy),
+                                context.getString(R.string.qore_diag_scan_interval) to
+                                    context.getString(R.string.qore_diag_ms, work.scanIntervalMs),
+                                context.getString(R.string.qore_diag_parallel_searches) to work.parallelSearches.toString(),
+                                context.getString(R.string.qore_diag_studio_searches) to work.studioSearches.toString(),
+                                context.getString(R.string.qore_diag_metadata) to diagnosticOnOff(context, work.metadataReserve),
+                                context.getString(R.string.qore_diag_source_rate) to (stream?.sampleRate?.toString() ?: unavailable),
+                                context.getString(R.string.qore_diag_sink_rate) to (stream?.outputSampleRate?.toString() ?: unavailable),
+                                context.getString(R.string.qore_diag_underruns) to (stream?.underruns?.toString() ?: unavailable),
+                                "Lyra FM" to (fm.getString("automaticStatus", unavailable) ?: unavailable),
+                                context.getString(R.string.qore_diag_cache) to
+                                    context.getString(R.string.qore_diag_cache_value, cache.first, cache.second / 1_048_576.0),
+                            )
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            measurementFailed = true
+                        } finally {
+                            measuring = false
+                        }
                     }
-                }) { Text(if (measuring) "…" else if (context.resources.configuration.locales[0].language == "es") "Medir rendimiento" else "Measure performance") }
+                }) {
+                    Text(stringResource(if (measuring) R.string.qore_diag_measuring else R.string.qore_diag_measure))
+                }
+                if (measurementFailed) {
+                    Text(stringResource(R.string.qore_diag_failed), color = MaterialTheme.colorScheme.error)
+                }
                 snapshot.forEach { (name, value) -> DiagnosticsRow(name, value) }
+                if (snapshot.isNotEmpty()) {
+                    TextButton(onClick = {
+                        val report = snapshot.joinToString("\n") { (name, value) -> "$name: $value" }
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Qore Diagnostics", report))
+                        Toast.makeText(context, context.getString(R.string.qore_diag_copied), Toast.LENGTH_SHORT).show()
+                    }) { Text(stringResource(R.string.qore_diag_copy)) }
+                }
                 TextButton(onClick = {
                     scope.launch {
                         val report = withContext(Dispatchers.IO) { recentCrashReport(context) }
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("Mochi crash report", report))
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("HiQore crash report", report))
                         Toast.makeText(context, if (context.resources.configuration.locales[0].language == "es")
                             "Informe de cierre copiado" else "Crash report copied", Toast.LENGTH_SHORT).show()
                     }
@@ -188,6 +234,46 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
     }
 }
 
+private fun diagnosticOnOff(context: Context, value: Boolean?): String = context.getString(
+    when (value) {
+        true -> R.string.qore_diag_on
+        false -> R.string.qore_diag_off
+        null -> R.string.qore_diag_unavailable
+    }
+)
+
+private fun diagnosticRows(context: Context, measured: QoreDiagnosticSnapshot): List<Pair<String, String>> {
+    val unavailable = context.getString(R.string.qore_diag_unavailable)
+    val thermal = when (measured.thermalStatus) {
+        0 -> R.string.qore_diag_thermal_none
+        1 -> R.string.qore_diag_thermal_light
+        2 -> R.string.qore_diag_thermal_moderate
+        3 -> R.string.qore_diag_thermal_severe
+        4 -> R.string.qore_diag_thermal_critical
+        5 -> R.string.qore_diag_thermal_emergency
+        6 -> R.string.qore_diag_thermal_shutdown
+        else -> R.string.qore_diag_unavailable
+    }
+    return listOf(
+        context.getString(R.string.qore_diag_sample) to context.getString(R.string.qore_diag_ms, measured.sampleMs),
+        context.getString(R.string.qore_diag_cpu) to
+            (measured.mainProcessCpuPercent?.let { context.getString(R.string.qore_diag_cpu_value, it) } ?: unavailable),
+        context.getString(R.string.qore_diag_pss) to
+            (measured.mainProcessPssKiB?.let { context.getString(R.string.qore_diag_mib, it / 1024.0) } ?: unavailable),
+        context.getString(R.string.qore_diag_ram) to
+            (measured.availableRamBytes?.let { context.getString(R.string.qore_diag_mib, it / 1_048_576.0) } ?: unavailable),
+        context.getString(R.string.qore_diag_low_memory) to diagnosticOnOff(context, measured.lowMemory),
+        context.getString(R.string.qore_diag_thermal) to context.getString(thermal),
+        context.getString(R.string.qore_diag_saver) to diagnosticOnOff(context, measured.powerSaver),
+        context.getString(R.string.qore_diag_battery) to
+            (measured.batteryPercent?.let { context.getString(R.string.qore_diag_battery_value, it) } ?: unavailable),
+        context.getString(R.string.qore_diag_battery_temperature) to
+            (measured.batteryCelsius?.let { context.getString(R.string.qore_diag_temp_value, it) } ?: unavailable),
+        context.getString(R.string.qore_diag_battery_current) to
+            (measured.batteryCurrentMa?.let { context.getString(R.string.qore_diag_current_value, it) } ?: unavailable),
+    )
+}
+
 @Composable
 private fun PlaybackLogLevel.tint(): Color =
     when (this) {
@@ -236,7 +322,7 @@ private fun copyLogs(
             }
         }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    clipboard?.setPrimaryClip(ClipData.newPlainText("mochy playback log", text))
+    clipboard?.setPrimaryClip(ClipData.newPlainText("HiQore playback log", text))
 }
 
 /** Device-local only; the listener chooses whether to share the redacted report. */
@@ -257,7 +343,7 @@ private fun recentCrashReport(context: Context): String {
     val voiceReport = listOf("provider", "fmVoiceSource", "fmVoiceDiagnostic", "lastStatus", "fmSchedulerStatus")
         .joinToString("\n") { "$it: ${voice.getString(it, "").orEmpty().take(400)}" }
     return com.mochyy.mochymusic.utils.CrashHandler.sanitizeCrashLog(
-        "Mochi DJ ${com.mochyy.mochymusic.BuildConfig.VERSION_NAME}\n" +
+        "HiQore Music ${com.mochyy.mochymusic.BuildConfig.VERSION_NAME}\n" +
             "Device: ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
             "Recent process exit reasons:\n${exits.ifBlank { "Unavailable" }}\n\n" +
             (javaCrash ?: "No saved Java exception.") + "\n\nLyra voice diagnostics:\n" + voiceReport)

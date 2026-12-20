@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_lyrics_studio">Lyrics Studio</string>
+    <string name="qore_lyrics_color">Custom color</string>
+    <string name="qore_lyrics_hex">HEX color (#RRGGBB)</string>
+    <string name="qore_lyrics_hex_invalid">Enter six hexadecimal digits</string>
+    <string name="qore_lyrics_hue">Hue</string>
+    <string name="qore_lyrics_saturation">Saturation</string>
+    <string name="qore_lyrics_brightness">Brightness</string>
+    <string name="qore_lyrics_shadow">Lyrics shadow</string>
+    <string name="qore_lyrics_preview_initial">Unsung lyrics</string>
+    <string name="qore_lyrics_preview_sung">Sung lyrics</string>
+    <string name="qore_liquid_glass">Liquid Glass 2.0</string>
+    <string name="qore_glass_opacity">Glass opacity</string>
+    <string name="qore_glass_highlight">Glass edge highlights</string>
+    <string name="qore_glass_blur">Live glass blur</string>
+    <string name="qore_motion_speed">Animation speed</string>
+    <string name="qore_glass_note">Economy, battery saver and thermal protection can limit live glass. Module looks retain their own appearance.</string>
+    <string name="qore_glass_reset">Reset glass defaults</string>
+</resources>

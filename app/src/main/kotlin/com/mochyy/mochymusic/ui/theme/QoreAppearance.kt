@@ -30,6 +30,14 @@ internal val QoreGlobalKey = booleanPreferencesKey("hiqore_ambient_global")
 internal val QoreIntensityKey = floatPreferencesKey("hiqore_ambient_intensity")
 internal val QoreShadeKey = floatPreferencesKey("hiqore_ambient_shade")
 internal val QoreMotionKey = booleanPreferencesKey("hiqore_ambient_motion")
+internal val QoreGlassEnabledKey = booleanPreferencesKey("hiqore_glass_enabled")
+internal val QoreGlassOpacityKey = floatPreferencesKey("hiqore_glass_opacity")
+internal val QoreGlassEdgeKey = floatPreferencesKey("hiqore_glass_edge")
+internal val QoreGlassBlurKey = booleanPreferencesKey("hiqore_glass_blur")
+internal val QoreMotionSpeedKey = floatPreferencesKey("hiqore_motion_speed")
+
+internal fun qoreUnit(value: Float, fallback: Float = .5f): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else fallback
 
 @Immutable
 data class QoreAppearance(
@@ -39,6 +47,11 @@ data class QoreAppearance(
     val intensity: Float = 0.68f,
     val shade: Float = 0.32f,
     val motion: Boolean = true,
+    val glassEnabled: Boolean = true,
+    val glassOpacity: Float = .5f,
+    val glassEdge: Float = .5f,
+    val glassBlur: Boolean = true,
+    val motionSpeed: Float = .5f,
 ) {
     val economy: Boolean get() = profile == "economy"
     val immersive: Boolean get() = profile == "immersive"
@@ -64,8 +77,14 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (intensity) = rememberPreference(QoreIntensityKey, 0.68f)
     val (shade) = rememberPreference(QoreShadeKey, 0.32f)
     val (motion) = rememberPreference(QoreMotionKey, true)
-    return QoreAppearance(mode, profile, global, if (intensity.isFinite()) intensity.coerceIn(0f, 1f) else 0.68f,
-        if (shade.isFinite()) shade.coerceIn(0f, 1f) else 0.32f, motion)
+    val (glassEnabled) = rememberPreference(QoreGlassEnabledKey, true)
+    val (glassOpacity) = rememberPreference(QoreGlassOpacityKey, .5f)
+    val (glassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
+    val (glassBlur) = rememberPreference(QoreGlassBlurKey, true)
+    val (speed) = rememberPreference(QoreMotionSpeedKey, .5f)
+    return QoreAppearance(mode, profile, global, qoreUnit(intensity, .68f),
+        qoreUnit(shade, .32f), motion, glassEnabled, qoreUnit(glassOpacity),
+        qoreUnit(glassEdge), glassBlur, qoreUnit(speed))
 }
 
 internal data class QoreColors(val surface: Color, val glow: Color, val accent: Color, val gold: Color)

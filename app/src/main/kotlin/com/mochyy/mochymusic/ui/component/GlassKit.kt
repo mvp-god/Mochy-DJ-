@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.mochyy.mochymusic.constants.DisableBlurKey
 import com.mochyy.mochymusic.link.isTelevision
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled
 import com.mochyy.mochymusic.utils.rememberPreference
 
 @Stable
@@ -430,7 +431,8 @@ fun GlassPillBackground(
         Box(modifier = flatMod)
         return
     }
-    val (disableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val (legacyDisableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val disableBlur = legacyDisableBlur || !qoreBackdropCaptureEnabled()
     if (disableBlur && progressive == null) {
         val clipped = if (shape != null) modifier.clip(shape) else modifier.clipToBounds()
         Spacer(
