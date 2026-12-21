@@ -4,7 +4,7 @@ package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreTransition
 
 private val TrackWidth = 52.dp
 private val TrackHeight = 32.dp
@@ -40,7 +43,12 @@ fun AppSwitch(
     thumbContent: (@Composable () -> Unit)? = null,
 ) {
     val alpha = if (enabled) 1f else 0.38f
-    val animSpec = tween<Color>(150)
+    val animSpec = qoreTransition<Color>(150)
+    // Small controls share the native material's palette without another
+    // per-switch shader. Checked/unchecked remain visually distinct.
+    val nativeTint = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+    val checkedTint = if (nativeTint)
+        androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.Black, .38f) else Grey
     // a theme that draws things as lines gets an outlined track, and a thumb that lights up in its colour when on
     val line = LookTheme.line?.takeIf { LookTheme.outline > 0.dp }
     val borderWidth = if (line != null) LookTheme.outline else 1.dp
@@ -49,7 +57,7 @@ fun AppSwitch(
     val trackColor by animateColorAsState(
         targetValue = when {
             line != null -> line.copy(alpha = if (checked) 0.18f * alpha else 0f)
-            checked -> Grey.copy(alpha = alpha)
+            checked -> checkedTint.copy(alpha = alpha)
             else -> Grey.copy(alpha = 0f)
         },
         animationSpec = animSpec,
@@ -76,7 +84,7 @@ fun AppSwitch(
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) TrackWidth - ThumbSize - ThumbInset else ThumbInset,
-        animationSpec = tween(150),
+        animationSpec = qoreTransition(150),
         label = "thumbOffset"
     )
 

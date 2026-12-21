@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -77,6 +79,9 @@ import com.mochyy.mochymusic.ui.screens.search.searchTopBarHeight
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.utils.rememberPreference
 
 internal val BubbleColor = Color(0xFF1C1C1E)
@@ -218,8 +223,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(BubbleColor)
+                                        .qoreGlassSurface(RoundedCornerShape(20.dp), BubbleColor)
                                         .clickable {
                                             SettingsHighlight.pending = item.key
                                             open(com.mochyy.mochymusic.ui.screens.devices.steeredSettingsRoute(section.id))
@@ -274,8 +278,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(BubbleColor)
+                                    .qoreGlassSurface(RoundedCornerShape(20.dp), BubbleColor)
                                     .clickable {
                                         SettingsHighlight.pending = entry.highlightKey
                                         open(entry.route)
@@ -602,12 +605,16 @@ internal fun CategoryBubble(
     // lit while its page is open beside the list on a wide screen
     selected: Boolean = false,
 ) {
+    val shape = RoundedCornerShape(22.dp)
+    val glass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+    val selectedOutline = MaterialTheme.colorScheme.primary.copy(alpha = .45f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (selected) SelectedBubbleColor else BubbleColor)
+            .qoreGlassSurface(shape, if (selected) SelectedBubbleColor else BubbleColor,
+                cornerRadiusDp = 22f)
+            .then(if (selected && glass) Modifier.border(1.dp, selectedOutline, shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart

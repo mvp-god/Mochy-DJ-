@@ -31,6 +31,8 @@ import com.mochyy.mochymusic.playback.queues.YouTubeQueue
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop
+import com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost
+import com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.screens.search.SearchColors
 import com.mochyy.mochymusic.ui.screens.search.SearchField
@@ -65,11 +67,11 @@ fun LibraryScaffold(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SearchColors.page(pureBlack)),
+            .background(qoreAmbientPageColor(SearchColors.page(pureBlack))),
     ) {
         // Ambient rendering sits behind the existing scroll surface and does not
         // replace a Look module's background or the explicit pure-black setting.
-        if (!pureBlack && ActiveSkin.appBackground == null) {
+        if (!LocalQoreAmbientHost.current && !pureBlack && ActiveSkin.appBackground == null) {
             QoreAmbientBackdrop(Modifier.fillMaxSize(), player = false)
         }
         // only the list is recorded, the top bar draws this recording as its glass so recording the bar too made the node draw itself and crashed natively when a scroll settled with the title collapsed, and it's recorded while scrolling so the blur stays up

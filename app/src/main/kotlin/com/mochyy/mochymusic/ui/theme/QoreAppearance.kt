@@ -30,6 +30,14 @@ internal val QoreGlobalKey = booleanPreferencesKey("hiqore_ambient_global")
 internal val QoreIntensityKey = floatPreferencesKey("hiqore_ambient_intensity")
 internal val QoreShadeKey = floatPreferencesKey("hiqore_ambient_shade")
 internal val QoreMotionKey = booleanPreferencesKey("hiqore_ambient_motion")
+// Independent wave controls: do not silently change the player's existing intensity
+// or the timing of navigation/Lyra animations.
+internal val QoreAmbientWavesKey = booleanPreferencesKey("hiqore_ambient_waves")
+internal val QoreAmbientWaveIntensityKey = floatPreferencesKey("hiqore_ambient_wave_intensity")
+internal val QoreAmbientWaveSpeedKey = floatPreferencesKey("hiqore_ambient_wave_speed")
+internal val QoreAmbientThermalKey = booleanPreferencesKey("hiqore_ambient_thermal_early")
+internal const val QoreDefaultWaveIntensity = 1f
+internal const val QoreDefaultWaveSpeed = .96f
 internal val QoreGlassEnabledKey = booleanPreferencesKey("hiqore_glass_enabled")
 internal val QoreGlassOpacityKey = floatPreferencesKey("hiqore_glass_opacity")
 internal val QoreGlassEdgeKey = floatPreferencesKey("hiqore_glass_edge")
@@ -87,6 +95,10 @@ data class QoreAppearance(
     val glassPlayer: Boolean = true,
     val glassOverlays: Boolean = true,
     val glassCards: Boolean = true,
+    val ambientWaves: Boolean = true,
+    val waveIntensity: Float = QoreDefaultWaveIntensity,
+    val waveSpeed: Float = QoreDefaultWaveSpeed,
+    val ambientThermalEarly: Boolean = true,
 ) {
     val economy: Boolean get() = profile == "economy"
     val immersive: Boolean get() = profile == "immersive"
@@ -111,6 +123,11 @@ internal object QoreVisualBudgetPolicy {
 
 val LocalQoreAppearance = compositionLocalOf { QoreAppearance() }
 internal val LocalQoreArtworkSeed = compositionLocalOf { Color(0xFF337C48) }
+internal val LocalQoreAmbientSeed = compositionLocalOf { Color(0xFF337C48) }
+
+@Composable
+internal fun qoreGlassArtworkSeed(area: QoreGlassArea): Color =
+    if (area == QoreGlassArea.Player) LocalQoreArtworkSeed.current else LocalQoreAmbientSeed.current
 
 @Composable
 fun rememberQoreAppearance(): QoreAppearance {
@@ -141,6 +158,10 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (glassPlayer) = rememberPreference(QoreGlassPlayerKey, true)
     val (glassOverlays) = rememberPreference(QoreGlassOverlaysKey, true)
     val (glassCards) = rememberPreference(QoreGlassCardsKey, true)
+    val (waves) = rememberPreference(QoreAmbientWavesKey, true)
+    val (waveIntensity) = rememberPreference(QoreAmbientWaveIntensityKey, QoreDefaultWaveIntensity)
+    val (waveSpeed) = rememberPreference(QoreAmbientWaveSpeedKey, QoreDefaultWaveSpeed)
+    val (thermalEarly) = rememberPreference(QoreAmbientThermalKey, true)
     return QoreAppearance(
         mode = mode,
         profile = profile,
@@ -169,6 +190,10 @@ fun rememberQoreAppearance(): QoreAppearance {
         glassPlayer = glassPlayer,
         glassOverlays = glassOverlays,
         glassCards = glassCards,
+        ambientWaves = waves,
+        waveIntensity = qoreUnit(waveIntensity, QoreDefaultWaveIntensity),
+        waveSpeed = qoreUnit(waveSpeed, QoreDefaultWaveSpeed),
+        ambientThermalEarly = thermalEarly,
     )
 }
 

@@ -176,6 +176,8 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProfileIdCard
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.UserProfileViewModel
@@ -469,11 +471,12 @@ fun ProfileScreen(navController: NavController) {
     val bottomBarInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 
     // the Mochy page, and over it the profile page when the card has been tapped
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    val pageColor = qoreAmbientPageColor(Color.Black)
+    Box(modifier = Modifier.fillMaxSize().background(pageColor)) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(pageColor)
                 .onGloballyPositioned { rootOnScreen = it.positionOnScreen() }
                 .pointerInput(Unit) {
                     // a new touch is "in the header" only if the header itself says so (it sees it next)
@@ -1158,8 +1161,7 @@ private fun ActionTile(
         modifier = modifier
             .height(114.dp)
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
@@ -1199,8 +1201,7 @@ private fun MascotBannerCard(
             .fillMaxWidth()
             .height(94.dp)
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
             .padding(start = 16.dp, end = 20.dp),
     ) {
@@ -1282,8 +1283,7 @@ private fun VersionCard(
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onCardClick)
             .clipToBounds(),
     ) {
@@ -1439,8 +1439,7 @@ private fun DeveloperCard(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
@@ -1483,8 +1482,7 @@ private fun SupportTile(
         modifier = modifier
             .height(112.dp)
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .drawWithCache {
                 val star = buildRoundedStarPath(
                     center = Offset(size.width * 0.94f, size.height * 0.50f),
@@ -1526,8 +1524,7 @@ private fun PlaygroundTile(
         modifier = modifier
             .height(112.dp)
             .tactilePressScale(interaction)
-            .clip(RoundedCornerShape(CardCornerDp))
-            .background(PageCard)
+            .qoreGlassSurface(RoundedCornerShape(CardCornerDp), PageCard, cornerRadiusDp = CardCornerDp.value)
             .drawWithCache {
                 val tri = buildRoundedPolygonPath(
                     center = Offset(size.width * 0.88f, size.height * 0.24f),

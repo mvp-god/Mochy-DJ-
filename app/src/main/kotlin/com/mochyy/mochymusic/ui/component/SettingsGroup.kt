@@ -48,7 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
-import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
 import com.mochyy.mochymusic.ui.theme.qoreTransition
@@ -102,7 +103,7 @@ private fun ClassicItems(items: List<SettingsItem>) {
             ) {
 
                 val shape = RoundedCornerShape(20.dp)
-                val nativeGlass = qoreGlassEnabled()
+                val nativeGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
                 val fallback = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
 
                 Card(
@@ -145,7 +146,7 @@ private fun clusterItems(items: List<SettingsItem>): List<ItemCluster> {
 private fun GroupedItems(items: List<SettingsItem>) {
     val clusters = clusterItems(items)
     val shape = RoundedCornerShape(28.dp)
-    val nativeGlass = qoreGlassEnabled()
+    val nativeGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
     val fallback = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
 
     Card(
@@ -188,7 +189,11 @@ private fun ClusterRows(cluster: ItemCluster) {
     )
 
     // Expanded sub-menu background slightly brighter than accent surface, or pure outline under a look theme
-    val pillColor = LookTheme.cardFill(Color(0xFF282830)).copy(alpha = pillAlpha)
+    // The parent group already draws glass. Keep the nested expanded cluster
+    // a tonal highlight rather than creating a second optical surface.
+    val pillColor = if (qoreAreaGlassEnabled(QoreGlassArea.Cards)) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .65f * pillAlpha)
+    } else LookTheme.cardFill(Color(0xFF282830)).copy(alpha = pillAlpha)
 
     Box(
         modifier = Modifier
@@ -264,11 +269,14 @@ private fun SettingsItemRow(
     ) {
 
         item.icon?.let { icon ->
+            val glass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+            val iconPlate = if (glass) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFE5E5EA)
+            val iconInk = if (glass) MaterialTheme.colorScheme.onSurface else Color(0xFF1C1C1E)
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(com.mochyy.mochymusic.ui.theme.CircleShape)
-                    .background(Color(0xFFE5E5EA)),
+                    .background(iconPlate),
                 contentAlignment = Alignment.Center
             ) {
                 if (item.showBadge) {
@@ -284,9 +292,9 @@ private fun SettingsItemRow(
                                 painter = icon,
                                 contentDescription = null,
                                 tint = if (!item.enabled)
-                                    Color(0xFF1C1C1E).copy(alpha = 0.38f)
+                                    iconInk.copy(alpha = 0.38f)
                                 else
-                                    Color(0xFF1C1C1E),
+                                    iconInk,
                                 modifier = Modifier.size(20.dp)
                             )
                         } else {
@@ -304,9 +312,9 @@ private fun SettingsItemRow(
                             painter = icon,
                             contentDescription = null,
                             tint = if (!item.enabled)
-                                Color(0xFF1C1C1E).copy(alpha = 0.38f)
+                                iconInk.copy(alpha = 0.38f)
                             else
-                                Color(0xFF1C1C1E),
+                                iconInk,
                             modifier = Modifier.size(16.dp)
                         )
                     } else {

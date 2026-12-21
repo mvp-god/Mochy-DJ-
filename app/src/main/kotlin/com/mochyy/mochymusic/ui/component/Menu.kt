@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 
 @Composable
 fun Material3MenuGroup(
@@ -66,15 +68,22 @@ internal fun MenuItemRow(
     val rowShape = RoundedCornerShape(16.dp)
     val ink = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White
     val rowBorder = com.mochyy.mochymusic.ui.theme.LookTheme.border
+    val glass = qoreAreaGlassEnabled(QoreGlassArea.Overlays)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize()
-            .clip(rowShape)
-            .background(MenuRowSurface)
-            .then(if (rowBorder != null) Modifier.border(rowBorder, rowShape) else Modifier)
+            .then(
+                // The containing sheet already owns the optical background. Use a
+                // matching tonal row without a separate AGSL shader or backdrop capture.
+                if (glass) Modifier.clip(rowShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .84f))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rowShape)
+                else Modifier.clip(rowShape).background(MenuRowSurface)
+                    .then(if (rowBorder != null) Modifier.border(rowBorder, rowShape) else Modifier)
+            )
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },

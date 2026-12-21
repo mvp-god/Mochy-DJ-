@@ -117,7 +117,7 @@ fun SearchScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SearchColors.page(pureBlack))
+                .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(SearchColors.page(pureBlack)))
         ) {
             SearchBrowseContent(
                 listState = rememberLazyListState(),
@@ -256,7 +256,7 @@ fun SearchScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SearchColors.page(pureBlack))
+            .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(SearchColors.page(pureBlack)))
     ) {
 
         Box(

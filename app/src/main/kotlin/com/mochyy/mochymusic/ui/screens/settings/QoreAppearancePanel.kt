@@ -38,6 +38,12 @@ import com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox
 import com.mochyy.mochymusic.ui.component.SwitchPreference
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.QoreAmbientWavesKey
+import com.mochyy.mochymusic.ui.theme.QoreAmbientWaveIntensityKey
+import com.mochyy.mochymusic.ui.theme.QoreAmbientWaveSpeedKey
+import com.mochyy.mochymusic.ui.theme.QoreAmbientThermalKey
+import com.mochyy.mochymusic.ui.theme.QoreDefaultWaveIntensity
+import com.mochyy.mochymusic.ui.theme.QoreDefaultWaveSpeed
 import com.mochyy.mochymusic.ui.theme.QoreGlassBarsKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassBendKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassBlurKey
@@ -67,7 +73,7 @@ import com.mochyy.mochymusic.ui.theme.QoreProfileKey
 import com.mochyy.mochymusic.ui.theme.QoreShadeKey
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
-import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreRange
 import com.mochyy.mochymusic.ui.theme.qoreUnit
@@ -90,6 +96,10 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (glassEdge, setGlassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
     val (glassBlur, setGlassBlur) = rememberPreference(QoreGlassBlurKey, true)
     val (motionSpeed, setMotionSpeed) = rememberPreference(QoreMotionSpeedKey, .5f)
+    val (waves, setWaves) = rememberPreference(QoreAmbientWavesKey, true)
+    val (waveIntensity, setWaveIntensity) = rememberPreference(QoreAmbientWaveIntensityKey, QoreDefaultWaveIntensity)
+    val (waveSpeed, setWaveSpeed) = rememberPreference(QoreAmbientWaveSpeedKey, QoreDefaultWaveSpeed)
+    val (earlyThermal, setEarlyThermal) = rememberPreference(QoreAmbientThermalKey, true)
 
     val (glassStyle, setGlassStyle) = rememberPreference(QoreGlassStyleKey, "regular")
     val (glassColorLift, setGlassColorLift) = rememberPreference(QoreGlassColorLiftKey, 0.35f)
@@ -111,7 +121,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
 
     val shape = RoundedCornerShape(20.dp)
     val fallback = MaterialTheme.colorScheme.surfaceVariant
-    val nativeGlass = qoreGlassEnabled()
+    val nativeGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
     Card(
         modifier = modifier.fillMaxWidth().then(
             if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback) else Modifier
@@ -155,6 +165,24 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                 QoreSlider(stringResource(R.string.qore_intensity), intensity, setIntensity)
                 QoreSlider(stringResource(R.string.qore_shade), shade, setShade)
                 if (motion) QoreSlider(stringResource(R.string.qore_motion_speed), motionSpeed, setMotionSpeed)
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text(stringResource(R.string.qore_ambient_waves_title), style = MaterialTheme.typography.titleSmall)
+                SwitchPreference(
+                    title = { Text(stringResource(R.string.qore_ambient_waves)) },
+                    description = stringResource(R.string.qore_ambient_waves_desc),
+                    checked = waves,
+                    onCheckedChange = setWaves,
+                )
+                if (waves) {
+                    QoreSlider(stringResource(R.string.qore_ambient_wave_intensity), qoreUnit(waveIntensity, QoreDefaultWaveIntensity), setWaveIntensity)
+                    QoreSlider(stringResource(R.string.qore_ambient_wave_speed), qoreUnit(waveSpeed, QoreDefaultWaveSpeed), setWaveSpeed)
+                    SwitchPreference(
+                        title = { Text(stringResource(R.string.qore_ambient_thermal_early)) },
+                        description = stringResource(R.string.qore_ambient_thermal_desc),
+                        checked = earlyThermal,
+                        onCheckedChange = setEarlyThermal,
+                    )
+                }
 
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text(stringResource(R.string.qore_glass_studio_title), style = MaterialTheme.typography.titleSmall)

@@ -78,7 +78,8 @@ import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
-import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 import kotlin.math.PI
@@ -346,8 +347,8 @@ private fun GridRecommendationsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(SettingsGridCardShape)
-            .background(SettingsGridCardColor),
+            .qoreGlassSurface(SettingsGridCardShape, SettingsGridCardColor,
+                cornerRadiusDp = SettingsGridCardCornerRadius.value),
     ) {
         recommendations.forEachIndexed { index, recommendation ->
             if (index > 0) {
@@ -415,7 +416,7 @@ internal fun SettingsGridCard(
     artwork: @Composable BoxScope.() -> Unit,
 ) {
     val bgColor = if (selected) SettingsGridCardSelectedColor else SettingsGridCardColor
-    val nativeGlass = qoreGlassEnabled()
+    val nativeGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
     val borderColor = if (nativeGlass) MaterialTheme.colorScheme.primary.copy(alpha = .40f)
         else Color.White.copy(alpha = .14f)
     Box(
@@ -510,7 +511,7 @@ internal fun SettingsViewSwitcher(
             modifier = Modifier
                 .size(width = pillWidth, height = pillHeight)
                 .then(
-                    if (qoreGlassEnabled()) Modifier.qoreGlassSurface(pillShape, Color(0xFF232325))
+                    if (qoreAreaGlassEnabled(QoreGlassArea.Cards)) Modifier.qoreGlassSurface(pillShape, Color(0xFF232325), cornerRadiusDp = 21f)
                     else Modifier.clip(pillShape).background(Color(0xFF232325)),
                 ),
         ) {

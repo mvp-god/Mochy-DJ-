@@ -41,6 +41,7 @@ import com.mochyy.mochymusic.modules.skin.ActiveGlass
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
 import com.mochyy.mochymusic.ui.theme.LocalQoreArtworkSeed
+import com.mochyy.mochymusic.ui.theme.qoreGlassArtworkSeed
 import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
@@ -102,7 +103,9 @@ fun FrostedChromeGlass(
     }
     val appearance = LocalQoreAppearance.current
     val custom = qoreAreaGlassEnabled(QoreGlassArea.Bars)
-    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
+    val seed = if (appearance.mode == "dynamic") {
+        if (surface == ChromeSurface.Panel) LocalQoreArtworkSeed.current else qoreGlassArtworkSeed(QoreGlassArea.Bars)
+    } else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
     val black = pureBlack || (custom && appearance.mode == "amoled")
     val moduleGlass = rememberChromeModuleGlass(pureBlack = black)
@@ -353,7 +356,7 @@ internal fun QoreBackdropGlassBox(
                 }
             }
         } else if (appearance.glassBlur) {
-            val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
+            val seed = if (appearance.mode == "dynamic") qoreGlassArtworkSeed(area) else Color.Unspecified
             val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
             val foundation = remember(tones, appearance.shade) {
                 lerp(tones.surface, GlassChromeColor, 0.55f)

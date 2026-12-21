@@ -84,7 +84,7 @@ fun ModuleChartScreen(
     }
     val rows = remember(list, columns) { list.withIndex().chunked(columns) }
 
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(Color.Black)), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = ChartMaxWidth),
             contentPadding = PaddingValues(top = statusTop + 12.dp, bottom = 140.dp),

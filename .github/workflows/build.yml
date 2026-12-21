@@ -3,7 +3,7 @@ name: CI & Debug Build
 on:
   workflow_dispatch:
   push:
-    branches: [ '**' ]
+    branches: [ '**', '!hiqore-music-3.4.2-hifi-core' ]
     paths-ignore:
       - 'README.md'
       - 'fastlane/**'

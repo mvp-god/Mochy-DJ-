@@ -474,7 +474,7 @@ fun Modifier.qoreGlassSurface(
     val appearance = LocalQoreAppearance.current
     val lowQuality = LocalBlurQuality.current == BlurQuality.LOW
     val moduleGlass = rememberActiveModuleGlassForArea(area)
-    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
+    val seed = if (appearance.mode == "dynamic") qoreGlassArtworkSeed(area) else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
     val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) {
         QoreGlassPolicy.tokens(appearance)

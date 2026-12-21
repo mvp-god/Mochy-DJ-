@@ -61,6 +61,8 @@ import com.mochyy.mochymusic.ui.screens.settings.devspace.openDevUrl
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop
+import com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost
+import com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
@@ -127,7 +129,7 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(qoreAmbientPageColor(Color.Black))) {
         val columns = when {
             fontScale >= 1.4f -> 1
             maxWidth >= 900.dp -> 3
@@ -135,7 +137,7 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
             maxWidth >= 360.dp -> 2
             else -> 1
         }
-        QoreAmbientBackdrop(Modifier.matchParentSize())
+        if (!LocalQoreAmbientHost.current) QoreAmbientBackdrop(Modifier.matchParentSize())
         Column(
             Modifier
                 .align(Alignment.TopCenter)

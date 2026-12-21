@@ -139,7 +139,7 @@ fun SearchSidePane(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SearchColors.page(pureBlack))
+                .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(SearchColors.page(pureBlack)))
                 .glassRoot(glassState, isActive = { collapse.value > 0.01f }),
         ) {
             SearchActiveContent(

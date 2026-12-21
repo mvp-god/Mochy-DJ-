@@ -101,7 +101,7 @@ fun DeveloperSpaceScreen(navController: NavController, initialPage: Int = 0) {
     val glassState = remember { GlassState() }
     val ready = stats != null || !loading
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(Color.Black))) {
         // glassRoot wraps the content only, the glass bar is a sibling or it crashes (see docs/notes/settings.md)
         Box(
             Modifier

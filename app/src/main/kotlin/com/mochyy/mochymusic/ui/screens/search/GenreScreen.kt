@@ -140,7 +140,7 @@ fun GenreScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(SearchColors.page(pureBlack)),
+                .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(SearchColors.page(pureBlack))),
     ) {
         Box(modifier = Modifier.fillMaxSize().glassRoot(glassState)) {
             LazyColumn(

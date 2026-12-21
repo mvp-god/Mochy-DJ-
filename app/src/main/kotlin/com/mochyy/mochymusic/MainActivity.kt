@@ -595,21 +595,23 @@ class MainActivity : ComponentActivity() {
         val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
         val selectedThemeColor = Color(selectedThemeColorInt)
 
-        var themeColor by rememberSaveable(stateSaver = ColorSaver) {
+        val qoreAppearance = com.mochyy.mochymusic.ui.theme.rememberQoreAppearance()
+        val externalAmbient = com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground != null ||
+            com.mochyy.mochymusic.modules.skin.ActiveSkin.theme != null
+        val wantsAmbientArtwork = qoreAppearance.global && qoreAppearance.mode == "dynamic" &&
+            !pureBlack && !externalAmbient
+        val wantsArtwork = enableDynamicTheme || wantsAmbientArtwork
+        var artworkSeed by rememberSaveable(stateSaver = ColorSaver) {
             mutableStateOf(selectedThemeColor)
         }
-
-        LaunchedEffect(selectedThemeColor) {
-            if (!enableDynamicTheme) {
-                themeColor = selectedThemeColor
-            }
-        }
-
-        // Start with the saved palette; artwork loading is optional and must not block the intro.
-        LaunchedEffect(playerConnection, enableDynamicTheme, selectedThemeColor) {
-            val playerConnection = playerConnection
-            if (!enableDynamicTheme || playerConnection == null) {
-                themeColor = selectedThemeColor
+        // Share one thumbnail extraction. Selecting Qore Dynamic must work independently
+        // of the older player-artwork preference; do not change the player's saved choice.
+        val themeColor = if (enableDynamicTheme) artworkSeed else selectedThemeColor
+        val ambientArtworkColor = if (wantsAmbientArtwork) artworkSeed else themeColor
+        LaunchedEffect(playerConnection, wantsArtwork, selectedThemeColor) {
+            val connection = playerConnection
+            if (!wantsArtwork || connection == null) {
+                artworkSeed = selectedThemeColor
                 return@LaunchedEffect
             }
 
@@ -617,8 +619,8 @@ class MainActivity : ComponentActivity() {
             if (introRequested) LaunchGate.awaitIntro()
             // pause dynamic theme extraction while the activity is stopped so background track changes don't decode covers or recompose hidden ui
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                playerConnection.service.currentMediaMetadata.map { it?.thumbnailUrl }.distinctUntilChanged().collectLatest { thumbnail ->
-                    themeColor = if (thumbnail == null) selectedThemeColor else withContext(Dispatchers.IO) {
+                connection.service.currentMediaMetadata.map { it?.thumbnailUrl }.distinctUntilChanged().collectLatest { thumbnail ->
+                    artworkSeed = if (thumbnail == null) selectedThemeColor else withContext(Dispatchers.IO) {
                         try {
                             val result = imageLoader.execute(
                                 ImageRequest.Builder(this@MainActivity)
@@ -642,28 +644,30 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val qoreAppearance = com.mochyy.mochymusic.ui.theme.rememberQoreAppearance()
         val visualPower = remember { getSystemService(android.os.PowerManager::class.java) }
         var visualSaver by remember { mutableStateOf(visualPower?.isPowerSaveMode == true) }
         var visualThermal by remember {
             mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0)
         }
-        var visualThermalHeldAt by remember { mutableStateOf(-com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.ThermalCooldownMs) }
-        // Foreground-only environmental sampling with hysteresis; no service, audio or recommendation work.
+        var visualForeground by remember {
+            mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+        }
+        // Same tested recovery policy as optional playback work. Restart observation after
+        // backgrounding rather than counting time when thermal state was not being sampled.
         LaunchedEffect(visualPower) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                while (true) {
-                    visualSaver = visualPower?.isPowerSaveMode == true
-                    val raw = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    val next = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.stableThermal(
-                        visualThermal, raw, now, visualThermalHeldAt,
-                    )
-                    if (next != visualThermal) {
-                        visualThermal = next
-                        visualThermalHeldAt = now
+                visualForeground = true
+                val recovery = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.ThermalRecovery()
+                recovery.update(visualThermal, android.os.SystemClock.elapsedRealtime())
+                try {
+                    while (true) {
+                        visualSaver = visualPower?.isPowerSaveMode == true
+                        val raw = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
+                        visualThermal = recovery.update(raw, android.os.SystemClock.elapsedRealtime())
+                        delay(5_000L)
                     }
-                    delay(5_000L)
+                } finally {
+                    visualForeground = false
                 }
             }
         }
@@ -679,6 +683,7 @@ class MainActivity : ComponentActivity() {
             pureBlack = pureBlack,
             qore = visualAppearance,
             artworkColor = themeColor,
+            ambientColor = ambientArtworkColor,
         ) {
             // a look theme's paper goes behind everything, and its screen shader over everything
             val lookPaper = com.mochyy.mochymusic.modules.skin.ActiveSkin.theme?.color { background }
@@ -1029,6 +1034,8 @@ class MainActivity : ComponentActivity() {
                     LocalHideAppChrome provides hideAppChrome,
                     com.mochyy.mochymusic.ui.theme.LocalDetailAccentState provides detailAccentState,
                     LocalArtworkColor provides themeColor,
+                    com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost provides
+                        com.mochyy.mochymusic.ui.theme.QoreAmbientPolicy.host(visualAppearance, externalAmbient),
                     LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
                     LocalDownloadUtil provides downloadUtil,
                     LocalShimmerTheme provides ShimmerTheme,
@@ -1401,7 +1408,14 @@ class MainActivity : ComponentActivity() {
                                                 },
                                             ),
                                     ) {
-                                        com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop(Modifier.fillMaxSize())
+                                        com.mochyy.mochymusic.ui.theme.QoreGlobalAmbientBackdrop(
+                                            modifier = Modifier.fillMaxSize(),
+                                            artworkSeed = ambientArtworkColor,
+                                            visible = visualForeground && !appContentObscured.value &&
+                                                !hideBottomChrome && !hideAppChrome.value && !popupSheetOpen,
+                                            thermal = visualThermal,
+                                            saver = visualSaver,
+                                        )
                                         com.mochyy.mochymusic.ui.screens.settings.modules.ModuleAppBackground(
                                             currentRoute = currentRoute,
                                             modifier = Modifier.fillMaxSize(),

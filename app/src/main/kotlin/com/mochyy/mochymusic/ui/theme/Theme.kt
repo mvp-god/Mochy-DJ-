@@ -43,6 +43,7 @@ fun MochyTheme(
     pureBlack: Boolean = false,
     qore: QoreAppearance = QoreAppearance(),
     artworkColor: Color = DefaultThemeColor,
+    ambientColor: Color = artworkColor,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -93,7 +94,7 @@ fun MochyTheme(
     val effectiveQore = if (pureBlack) qore.copy(mode = "amoled") else qore
     val nativeMaterial = effectiveQore.glassEnabled && ActiveSkin.appBackground == null
     // Only appearance inputs that can affect the global palette invalidate this cached scheme.
-    val paletteSeed = if (effectiveQore.mode == "dynamic") artworkColor else Color.Unspecified
+    val paletteSeed = if (effectiveQore.mode == "dynamic") ambientColor else Color.Unspecified
     val opacity = if (nativeMaterial) qoreUnit(effectiveQore.glassOpacity) else .5f
     val edge = if (nativeMaterial) QoreGlassPolicy.edgeMultiplier(effectiveQore) else 1f
     val colorScheme = remember(baseColorScheme, pureBlack, darkTheme, look, effectiveQore.mode, effectiveQore.global, opacity, edge, paletteSeed) {
@@ -128,7 +129,11 @@ fun MochyTheme(
 
     val resolvedFonts = AppFonts.resolvedFonts()
     val typography = remember(resolvedFonts) { appTypography(resolvedFonts) }
-    CompositionLocalProvider(LocalQoreAppearance provides effectiveQore, LocalQoreArtworkSeed provides artworkColor) {
+    CompositionLocalProvider(
+        LocalQoreAppearance provides effectiveQore,
+        LocalQoreArtworkSeed provides artworkColor,
+        LocalQoreAmbientSeed provides ambientColor,
+    ) {
     MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
