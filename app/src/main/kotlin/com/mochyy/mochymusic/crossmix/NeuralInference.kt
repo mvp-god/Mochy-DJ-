@@ -72,6 +72,36 @@ internal data class NeuralEvidence(val complete: Boolean, val segments: List<Neu
     }
 }
 
+internal class NeuralModelUnavailableException : IllegalStateException()
+
+/** One active RunOptions owned by the inference thread. Cancel only sets ORT's flag;
+ * never close its native handle, tensor or session concurrently with session.run. */
+internal class NeuralRunCancellation {
+    private val lock = Any()
+    @Volatile var cancelled = false
+        private set
+    private var active: OrtSession.RunOptions? = null
+
+    fun cancel() = synchronized(lock) {
+        cancelled = true
+        // ORT documents setTerminate as terminating incomplete runs sharing this instance.
+        active?.let { runCatching { it.setTerminate(true) } }
+        Unit
+    }
+
+    fun <T> run(block: (OrtSession.RunOptions) -> T): T = OrtSession.RunOptions().use { options ->
+        synchronized(lock) {
+            check(!cancelled) { "Inference cancelled" }
+            active = options
+        }
+        try {
+            block(options)
+        } finally {
+            synchronized(lock) { active = null }
+        }
+    }
+}
+
 internal object NeuralInference {
     data class BeatGrid(val beats: LongArray, val downbeats: LongArray, val bpm: Float, val confidence: Float)
 
@@ -122,21 +152,23 @@ internal object NeuralInference {
     }
 
     private fun beat(session: OrtSession, window: NeuralPcmCapture.Window,
-                     allowed: () -> Boolean, metrics: NeuralJobMetrics): BeatGrid? {
+                     allowed: () -> Boolean, metrics: NeuralJobMetrics, cancellation: NeuralRunCancellation): BeatGrid? {
         val mel = metrics.timed(NeuralStage.BEAT_PREPARE) {
             NeuralSpectrum.resample(window, 22050, -1, allowed)?.let { NeuralSpectrum.mel(it, allowed) }
         } ?: return null
         if (!allowed()) return null
         val env = OrtEnvironment.getEnvironment()
         OnnxTensor.createTensor(env, FloatBuffer.wrap(mel.data), longArrayOf(1, mel.frames.toLong(), 128)).use { tensor ->
-            metrics.timed(NeuralStage.BEAT_INFERENCE) { session.run(mapOf(session.inputNames.single() to tensor)) }.use { result ->
-                if (result.size() < 2) return null
-                val b = (result.get(0) as? OnnxTensor)?.floatBuffer ?: return null
-                val d = (result.get(1) as? OnnxTensor)?.floatBuffer ?: return null
-                if (b.remaining() != mel.frames || d.remaining() != mel.frames) return null
+            metrics.timed(NeuralStage.BEAT_INFERENCE) {
+                cancellation.run { config -> session.run(mapOf(session.inputNames.single() to tensor), config) }
+            }.use { result ->
+                require(result.size() >= 2)
+                val b = (result.get(0) as? OnnxTensor)?.floatBuffer ?: error("Invalid model output")
+                val d = (result.get(1) as? OnnxTensor)?.floatBuffer ?: error("Invalid model output")
+                require(b.remaining() == mel.frames && d.remaining() == mel.frames)
                 val beat = FloatArray(mel.frames); b.get(beat)
                 val down = FloatArray(mel.frames); d.get(down)
-                if (beat.any { !it.isFinite() } || down.any { !it.isFinite() }) return null
+                require(beat.all { it.isFinite() } && down.all { it.isFinite() })
                 return grid(beat, down, window.startMs)
             }
         }
@@ -144,7 +176,7 @@ internal object NeuralInference {
 
     private fun vocal(session: OrtSession, window: NeuralPcmCapture.Window,
                       allowed: () -> Boolean, metrics: NeuralJobMetrics,
-                      workspace: NeuralSpectrum.VocalWorkspace): FloatArray? {
+                      workspace: NeuralSpectrum.VocalWorkspace, cancellation: NeuralRunCancellation): FloatArray? {
         val input = metrics.timed(NeuralStage.VOCAL_PREPARE) {
             NeuralSpectrum.vocal(window, workspace, allowed)
         } ?: return null
@@ -153,9 +185,11 @@ internal object NeuralInference {
         val bins = NeuralSpectrum.VocalBins
         val frames = NeuralSpectrum.VocalFrames
         OnnxTensor.createTensor(env, input.buffer, longArrayOf(1, 2, bins.toLong(), frames.toLong())).use { tensor ->
-            metrics.timed(NeuralStage.VOCAL_INFERENCE) { session.run(mapOf(session.inputNames.single() to tensor)) }.use { output ->
-                val target = (output.get(0) as? OnnxTensor)?.floatBuffer ?: return null
-                if (target.remaining() != 2 * bins * frames) return null
+            metrics.timed(NeuralStage.VOCAL_INFERENCE) {
+                cancellation.run { config -> session.run(mapOf(session.inputNames.single() to tensor), config) }
+            }.use { output ->
+                val target = (output.get(0) as? OnnxTensor)?.floatBuffer ?: error("Invalid model output")
+                require(target.remaining() == 2 * bins * frames)
                 val seconds = ((input.frames - 1) * 1024L / 44100L).toInt()
                 if (seconds == 0) return null
                 val bucket = Array(seconds) { ArrayList<Float>(45) }
@@ -170,7 +204,7 @@ internal object NeuralInference {
                         val i = (channel * bins + bin) * frames + frame
                         val mix = input.buffer.get(i)
                         val voice = target.get(i)
-                        if (!mix.isFinite() || !voice.isFinite()) return null
+                        require(mix.isFinite() && voice.isFinite())
                         if (mix > 1e-6f) { sum += (voice / mix).coerceIn(0f, 1f); n++ }
                     }
                     bucket[second] += if (n > 0) (sum / n).toFloat() else 0f
@@ -187,38 +221,45 @@ internal object NeuralInference {
     /** No ORT sessions retained after the job. At most one model resident at a time. */
     fun analyze(context: Context, windows: List<NeuralPcmCapture.Window>,
                 complete: Boolean, budget: NeuralThermalPolicy.Budget, stillAllowed: () -> Boolean,
-                metrics: NeuralJobMetrics): NeuralEvidence? {
+                metrics: NeuralJobMetrics, cancellation: NeuralRunCancellation = NeuralRunCancellation()): NeuralEvidence? {
         if (windows.isEmpty() || !stillAllowed()) return null
         if (!budget.allowed) return null
-        val beatFile = NeuralMixModels.workerModel(context, NeuralMixModels.beat) ?: return null
-        val vocalFile = NeuralMixModels.workerModel(context, NeuralMixModels.vocal) ?: return null
+        metrics.stage(NeuralProgress.LOAD_MODELS)
+        val beatFile = NeuralMixModels.workerModel(context, NeuralMixModels.beat) ?: throw NeuralModelUnavailableException()
+        val vocalFile = NeuralMixModels.workerModel(context, NeuralMixModels.vocal) ?: throw NeuralModelUnavailableException()
         val env = OrtEnvironment.getEnvironment()
         val grids = arrayOfNulls<BeatGrid>(windows.size)
         val voices = arrayOfNulls<FloatArray>(windows.size)
         try {
             options(budget.threads).use { config ->
                 metrics.timed(NeuralStage.BEAT_SESSION) { env.createSession(beatFile.absolutePath, config) }.use { session ->
-                    for ((index, window) in windows.withIndex()) {
-                        if (!stillAllowed()) break
-                        grids[index] = beat(session, window, stillAllowed, metrics)
-                    }
+                    try {
+                        for ((index, window) in windows.withIndex()) {
+                            if (!stillAllowed()) break
+                            grids[index] = beat(session, window, stillAllowed, metrics, cancellation)
+                        }
+                    } finally { metrics.stage(NeuralProgress.BEAT_CLOSE) }
                 }
             }
         } catch (error: Exception) {
+            if (stillAllowed()) metrics.modelError = true
             android.util.Log.w("NeuralCrossmix", "Beat inference unavailable", error)
         }
         if (stillAllowed()) {
             try {
                 options(budget.threads).use { config ->
                     metrics.timed(NeuralStage.VOCAL_SESSION) { env.createSession(vocalFile.absolutePath, config) }.use { session ->
-                        val workspace = NeuralSpectrum.VocalWorkspace()
-                        for ((index, window) in windows.withIndex()) {
-                            if (!stillAllowed()) break
-                            voices[index] = vocal(session, window, stillAllowed, metrics, workspace)
-                        }
+                        try {
+                            val workspace = NeuralSpectrum.VocalWorkspace()
+                            for ((index, window) in windows.withIndex()) {
+                                if (!stillAllowed()) break
+                                voices[index] = vocal(session, window, stillAllowed, metrics, workspace, cancellation)
+                            }
+                        } finally { metrics.stage(NeuralProgress.VOCAL_CLOSE) }
                     }
                 }
             } catch (error: Exception) {
+                if (stillAllowed()) metrics.modelError = true
                 android.util.Log.w("NeuralCrossmix", "Vocal inference unavailable", error)
             }
         }
@@ -232,6 +273,6 @@ internal object NeuralInference {
                 voice = voice ?: FloatArray(0),
             )
         }
-        return segments.takeIf { it.isNotEmpty() }?.let { NeuralEvidence(complete && it.size == windows.size, it) }
+        return segments.takeIf { it.isNotEmpty() }?.let { NeuralEvidence(complete && !metrics.modelError && it.size == windows.size, it) }
     }
 }

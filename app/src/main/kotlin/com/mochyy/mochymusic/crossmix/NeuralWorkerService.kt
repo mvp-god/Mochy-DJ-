@@ -13,47 +13,68 @@ class NeuralWorkerService : Service() {
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "neural-isolated")
     }
     private val active = AtomicBoolean(false)
-    @Volatile private var cancelled = false
+    private val cancellation = NeuralRunCancellation()
+    private var activeToken: String? = null
     private val handler = Handler(Looper.getMainLooper()) { message ->
-        if (message.what != NeuralWire.Request) return@Handler false
-        val reply = message.replyTo ?: return@Handler true
         val token = message.data.getString("token") ?: return@Handler true
-        if (!active.compareAndSet(false, true)) {
-            respond(reply, token, NeuralWire.Failed)
+        if (message.what == NeuralWire.Cancel) {
+            if (token == activeToken && active.get()) cancellation.cancel()
             return@Handler true
         }
+        if (message.what != NeuralWire.Request) return@Handler false
+        val reply = message.replyTo ?: return@Handler true
+        if (!active.compareAndSet(false, true)) {
+            respond(reply, token, NeuralJobCause.WORKER_BUSY)
+            return@Handler true
+        }
+        activeToken = token
         executor.execute {
-            var status = NeuralWire.Failed
+            var cause = NeuralJobCause.WORKER_ERROR
             var metrics: NeuralJobMetrics? = null
             try {
                 check(NeuralWire.workerProcess(this)) { "Neural worker must run outside playback" }
-                val measurement = NeuralJobMetrics().also { metrics = it }
+                val measurement = NeuralJobMetrics { stage ->
+                    NeuralExitMarker.update(this, stage)
+                    runCatching {
+                        reply.send(Message.obtain(null, NeuralWire.Progress, stage.ordinal, Process.myPid()).apply {
+                            data = Bundle().apply { putString("token", token) }
+                        })
+                    }
+                }.also { metrics = it }
+                measurement.stage(NeuralProgress.READ_REQUEST)
                 val work = NeuralWire.readRequest(NeuralWire.request(this, token))
-                val allowed = { !cancelled && !Thread.currentThread().isInterrupted &&
+                val allowed = { !cancellation.cancelled && !Thread.currentThread().isInterrupted &&
                     NeuralMixModels.workerResourcesAllowed(this, work.budget) }
                 if (!allowed()) {
-                    status = NeuralWire.Skipped
+                    cause = NeuralJobCause.POLICY
                 } else {
-                    val result = NeuralInference.analyze(this, work.windows, work.complete, work.budget, allowed, measurement)
-                    if (!allowed()) status = NeuralWire.Skipped
+                    val result = NeuralInference.analyze(this, work.windows, work.complete, work.budget,
+                        allowed, measurement, cancellation)
+                    if (!allowed()) cause = NeuralJobCause.POLICY
                     else if (result != null) {
+                        measurement.stage(NeuralProgress.WRITE_RESULT)
                         NeuralWire.writeEvidence(NeuralWire.response(this, token), result)
-                        status = NeuralWire.Success
-                    } else status = NeuralWire.Skipped
+                        cause = if (measurement.modelError) NeuralJobCause.PARTIAL_MODEL_ERROR else NeuralJobCause.READY
+                    } else cause = if (measurement.modelError) NeuralJobCause.MODEL_ERROR else NeuralJobCause.NO_EVIDENCE
                 }
             } catch (error: Throwable) {
+                cause = when {
+                    cancellation.cancelled -> NeuralJobCause.POLICY
+                    error is NeuralModelUnavailableException -> NeuralJobCause.MODEL_UNAVAILABLE
+                    else -> NeuralJobCause.WORKER_ERROR
+                }
                 android.util.Log.w("NeuralWorker", "Optional inference stopped: " + error.javaClass.simpleName)
             } finally {
                 active.set(false)
-                respond(reply, token, status, runCatching { metrics?.finish() }.getOrNull())
+                respond(reply, token, cause, runCatching { metrics?.finish() }.getOrNull())
             }
         }
         true
     }
     override fun onBind(intent: Intent): IBinder = Messenger(handler).binder
-    private fun respond(reply: Messenger, token: String, status: Int, metrics: Bundle? = null) {
+    private fun respond(reply: Messenger, token: String, cause: NeuralJobCause, metrics: Bundle? = null) {
         runCatching {
-            reply.send(Message.obtain(null, NeuralWire.Reply, status, 0).apply {
+            reply.send(Message.obtain(null, NeuralWire.Reply, cause.ordinal, 0).apply {
                 data = Bundle().apply {
                     putString("token", token)
                     metrics?.let { putBundle("metrics", it) }
@@ -62,11 +83,14 @@ class NeuralWorkerService : Service() {
         }
     }
     override fun onDestroy() {
-        cancelled = true
+        cancellation.cancel()
         executor.shutdownNow()
         super.onDestroy()
         // A one-shot optional process: reclaim ONNX native arena even if a call cannot
         // be interrupted. Never terminate the playback process.
-        if (NeuralWire.workerProcess(this)) Process.killProcess(Process.myPid())
+        if (NeuralWire.workerProcess(this)) {
+            NeuralExitMarker.update(this, NeuralProgress.TEARDOWN)
+            Process.killProcess(Process.myPid())
+        }
     }
 }

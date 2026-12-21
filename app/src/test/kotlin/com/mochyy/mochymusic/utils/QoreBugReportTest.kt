@@ -138,6 +138,26 @@ class QoreBugReportTest {
         assertTrue(report.contains("ARR supported (Android 16+): true"))
     }
 
+    @Test fun neuralReportExportsOnlyClosedCausePhaseAndRelativeExitTiming() {
+        val report = QoreBugReport.render(base.copy(
+            neural = com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(
+                lastCause = com.mochyy.mochymusic.crossmix.NeuralJobCause.DISCONNECTED,
+                lastProgress = com.mochyy.mochymusic.crossmix.NeuralProgress.VOCAL_INFERENCE,
+                workerPid = 8675309, startedAtMillis = 1730000000000L,
+                finishedAtMillis = 1730000000010L,
+            ),
+            exits = listOf(QoreReportExit(true, 5, 6, 1, 2, 3000L,
+                com.mochyy.mochymusic.crossmix.NeuralProgress.VOCAL_INFERENCE, true)),
+        ))
+        assertTrue(report.contains("Last job cause: DISCONNECTED"))
+        assertTrue(report.contains("Last worker phase: VOCAL_INFERENCE"))
+        assertTrue(report.contains("Exit age (ms): 3000"))
+        assertTrue(report.contains("Matches last worker PID/time: true"))
+        assertFalse(report.contains("8675309"))
+        assertFalse(report.contains("1730000000000"))
+    }
+
+
     @Test fun neuralReportHasIndependentWorkerMetricsAndNoInventedPeak() {
         val report = QoreBugReport.render(base.copy(neural =
             com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(

@@ -13,6 +13,9 @@ internal data class QoreReportExit(
     val status: Int,
     val pssKiB: Long,
     val rssKiB: Long,
+    val ageMs: Long? = null,
+    val progress: com.mochyy.mochymusic.crossmix.NeuralProgress? = null,
+    val matchesLastNeuralJob: Boolean? = null,
 )
 
 internal data class QoreReportSnapshot(
@@ -147,6 +150,8 @@ internal object QoreBugReport {
         appendLine("Disk evidence hits: ${value(neural?.diskEvidenceHits)}")
         appendLine("Cached evidence capture avoided: ${value(neural?.cacheCaptureAvoided)}")
         appendLine("Last job status: ${neural?.lastStatus?.name ?: "Unavailable"}")
+        appendLine("Last job cause: ${neural?.lastCause?.name ?: "Unavailable"}")
+        appendLine("Last worker phase: ${neural?.lastProgress?.name ?: "Unavailable"}")
         appendLine("Last requested threads: ${value(neural?.lastBudget?.threads)}")
         appendLine("Last requested window (seconds): ${value(neural?.lastBudget?.windowSeconds)}")
         appendLine("Last requested tail: ${value(neural?.lastBudget?.tail)}")
@@ -205,6 +210,7 @@ internal object QoreBugReport {
         appendLine("Recent process exits: ${exits.size.coerceAtMost(6)}")
         exits.take(6).forEach {
             appendLine("${if (it.analysisProcess) "Analysis" else "Main"} process | reason: ${it.reason} | status: ${it.status} | PSS KiB: ${it.pssKiB} | RSS KiB: ${it.rssKiB}")
+            if (it.analysisProcess) appendLine("  Exit age (ms): ${value(it.ageMs)} | Last recorded phase: ${it.progress?.name ?: "Unavailable"} | Matches last worker PID/time: ${value(it.matchesLastNeuralJob)}")
         }
     }
 

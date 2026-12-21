@@ -7,6 +7,55 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class NeuralAudioPolicyTest {
+    @Test fun neuralJobCausesSeparatePolicyNoEvidenceAndWorkerFailures() {
+        assertEquals(NeuralJobStatus.SKIPPED, NeuralJobCause.POLICY.status)
+        assertEquals(NeuralJobStatus.SKIPPED, NeuralJobCause.NO_EVIDENCE.status)
+        assertEquals(NeuralJobStatus.CANCELLED, NeuralJobCause.CANCELLED.status)
+        assertEquals(NeuralJobStatus.READY, NeuralJobCause.PARTIAL_MODEL_ERROR.status)
+        for (cause in listOf(NeuralJobCause.MODEL_ERROR, NeuralJobCause.BIND_FAILED,
+            NeuralJobCause.SEND_FAILED, NeuralJobCause.DISCONNECTED, NeuralJobCause.BINDING_DIED,
+            NeuralJobCause.NULL_BINDING, NeuralJobCause.TIMEOUT, NeuralJobCause.BAD_RESPONSE,
+            NeuralJobCause.MODEL_UNAVAILABLE, NeuralJobCause.WORKER_ERROR)) {
+            assertEquals(NeuralJobStatus.FAILED, cause.status)
+        }
+    }
+
+    @Test fun workerReplyAcceptsOnlyWorkerTerminalCauses() {
+        for (cause in NeuralJobCause.entries) {
+            assertEquals(if (cause.workerReply) cause else NeuralJobCause.BAD_RESPONSE,
+                NeuralJobCause.decodeWorker(cause.ordinal))
+        }
+        assertEquals(NeuralJobCause.BAD_RESPONSE, NeuralJobCause.decodeWorker(-1))
+        assertEquals(NeuralJobCause.BAD_RESPONSE, NeuralJobCause.decodeWorker(Int.MAX_VALUE))
+    }
+
+    @Test fun processExitMarkerIsBoundedAndRejectsUnknownData() {
+        for (stage in NeuralProgress.entries) {
+            val marker = NeuralExitMarker.encode(stage)
+            assertEquals(4, marker.size)
+            assertEquals(stage, NeuralExitMarker.decode(marker))
+        }
+        assertNull(NeuralExitMarker.decode(null))
+        assertNull(NeuralExitMarker.decode("private information".toByteArray()))
+        val marker = NeuralExitMarker.encode(NeuralProgress.BEAT_INFERENCE)
+        marker[3] = -1
+        assertNull(NeuralExitMarker.decode(marker))
+    }
+
+    @Test fun historicalExitCorrelationRequiresMatchingPidAndCurrentJobWindow() {
+        val job = NeuralDiagnosticSnapshot(workerPid = 23, startedAtMillis = 1_000L,
+            finishedAtMillis = 2_000L)
+        assertTrue(NeuralExitMarker.matches(23, 1_500L, job))
+        assertFalse(NeuralExitMarker.matches(24, 1_500L, job))
+        assertFalse(NeuralExitMarker.matches(23, 999L, job))
+        assertFalse(NeuralExitMarker.matches(23, 4_001L, job))
+        assertFalse(NeuralExitMarker.matches(23, 1_500L, job.copy(finishedAtMillis = null)))
+        assertEquals(500L, NeuralExitMarker.age(2_000L, 1_500L))
+        assertNull(NeuralExitMarker.age(2_000L, 2_001L))
+        assertNull(NeuralExitMarker.age(2_000L, 0L))
+    }
+
+
     @Test fun moderateAndSevereHeatAlwaysDisableInference() {
         for (thermal in 2..6) for (profile in 0..3)
             assertFalse(NeuralThermalPolicy.evaluate(thermal, false, profile).allowed)

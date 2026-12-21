@@ -11,6 +11,8 @@ import java.io.*
 internal object NeuralWire {
     const val Request = 1
     const val Reply = 2
+    const val Progress = 3
+    const val Cancel = 4
     const val Success = 0
     const val Skipped = 1
     const val Failed = 2

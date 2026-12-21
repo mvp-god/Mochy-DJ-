@@ -19,10 +19,10 @@ internal object NeuralProcessClient {
                         budget: NeuralThermalPolicy.Budget, allowed: () -> Boolean): Outcome {
         NeuralDiagnostics.submitted(budget, windows.size)
         if (!allowed() || !budget.allowed) {
-            NeuralDiagnostics.finished(NeuralWire.Skipped)
+            NeuralDiagnostics.finished(NeuralJobCause.POLICY)
             return Outcome.Skipped
         }
-        var status = NeuralWire.Failed
+        var cause = NeuralJobCause.IPC_ERROR
         var sample: NeuralJobSample? = null
         val token = UUID.randomUUID().toString()
         val input = NeuralWire.request(context, token)
@@ -30,71 +30,98 @@ internal object NeuralProcessClient {
         try {
             NeuralWire.cleanOld(context)
             NeuralWire.writeRequest(input, NeuralWire.Work(windows, complete, budget))
-            val code = withContext(Dispatchers.Main.immediate) {
-                val reply = CompletableDeferred<Int>()
+            cause = withContext(Dispatchers.Main.immediate) {
+                val reply = CompletableDeferred<NeuralJobCause>()
                 val handler = Handler(Looper.getMainLooper()) { message ->
-                    if (message.what == NeuralWire.Reply && message.data.getString("token") == token) {
-                        sample = NeuralJobSample.from(message.data.getBundle("metrics"))
-                        reply.complete(message.arg1)
+                    if (message.data.getString("token") == token) {
+                        when (message.what) {
+                            NeuralWire.Progress -> if (reply.isActive) {
+                                NeuralProgress.entries.getOrNull(message.arg1)?.let {
+                                    NeuralDiagnostics.progress(it, message.arg2)
+                                }
+                            }
+                            NeuralWire.Reply -> if (reply.isActive) {
+                                sample = NeuralJobSample.from(message.data.getBundle("metrics"))
+                                reply.complete(NeuralJobCause.decodeWorker(message.arg1))
+                            }
+                        }
                     }
                     true
                 }
                 val receiver = Messenger(handler)
+                var sender: Messenger? = null
                 val connection = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                         if (!reply.isActive) return
                         try {
-                            Messenger(binder).send(Message.obtain(null, NeuralWire.Request).apply {
+                            val remote = Messenger(binder)
+                            remote.send(Message.obtain(null, NeuralWire.Request).apply {
                                 replyTo = receiver
                                 data = Bundle().apply { putString("token", token) }
                             })
-                        } catch (error: Exception) { reply.complete(NeuralWire.Failed) }
+                            sender = remote
+                        } catch (error: Exception) { reply.complete(NeuralJobCause.SEND_FAILED) }
                     }
-                    override fun onServiceDisconnected(name: ComponentName) { reply.complete(NeuralWire.Failed) }
-                    override fun onBindingDied(name: ComponentName) { reply.complete(NeuralWire.Failed) }
-                    override fun onNullBinding(name: ComponentName) { reply.complete(NeuralWire.Failed) }
+                    override fun onServiceDisconnected(name: ComponentName) { reply.complete(NeuralJobCause.DISCONNECTED) }
+                    override fun onBindingDied(name: ComponentName) { reply.complete(NeuralJobCause.BINDING_DIED) }
+                    override fun onNullBinding(name: ComponentName) { reply.complete(NeuralJobCause.NULL_BINDING) }
                 }
                 try {
                     val bound = context.bindService(Intent(context, NeuralWorkerService::class.java), connection,
                         Context.BIND_AUTO_CREATE or Context.BIND_NOT_FOREGROUND or Context.BIND_WAIVE_PRIORITY)
-                    if (!bound) NeuralWire.Failed else
+                    if (!bound) NeuralJobCause.BIND_FAILED else
                         withContext(Dispatchers.IO) {
                             withTimeoutOrNull(75_000L) {
                                 while (allowed()) {
                                     val result = withTimeoutOrNull(250L) { reply.await() }
                                     if (result != null) return@withTimeoutOrNull result
                                 }
-                                NeuralWire.Skipped
-                            } ?: NeuralWire.Failed
+                                // Prefer terminal evidence already received to a later policy change.
+                                if (reply.isCompleted) reply.await() else NeuralJobCause.POLICY
+                            } ?: NeuralJobCause.TIMEOUT
                         }
                 } finally {
-                    reply.cancel()
-                    runCatching { context.unbindService(connection) }
-                    handler.removeCallbacksAndMessages(null)
+                    // Cooperative stop first, without blocking the main thread or extending inference
+                    // indefinitely. Unbind still reclaims the optional process when ORT cannot stop.
+                    withContext(NonCancellable) {
+                        if (reply.isActive && sender != null) {
+                            runCatching {
+                                sender?.send(Message.obtain(null, NeuralWire.Cancel).apply {
+                                    data = Bundle().apply { putString("token", token) }
+                                })
+                            }
+                            withTimeoutOrNull(500L) { reply.await() }
+                        }
+                        reply.cancel()
+                        runCatching { context.unbindService(connection) }
+                        handler.removeCallbacksAndMessages(null)
+                    }
                 }
             }
-            if (!allowed()) {
-                status = NeuralWire.Skipped
-                return Outcome.Skipped
+            // Model removal/disable can race the worker's file check; this isn't a crash.
+            if (cause == NeuralJobCause.MODEL_UNAVAILABLE && !allowed()) cause = NeuralJobCause.POLICY
+            if (cause.status == NeuralJobStatus.READY) {
+                // No stale evidence may be published if the budget disappeared during the job.
+                if (!allowed()) {
+                    cause = NeuralJobCause.POLICY
+                    return Outcome.Skipped
+                }
+                val evidence = NeuralWire.readEvidence(output)
+                if (evidence == null) {
+                    cause = NeuralJobCause.BAD_RESPONSE
+                    return Outcome.Failed
+                }
+                return Outcome.Ready(evidence)
             }
-            val outcome = when (code) {
-                NeuralWire.Success -> NeuralWire.readEvidence(output)?.let { Outcome.Ready(it) } ?: Outcome.Failed
-                NeuralWire.Skipped -> Outcome.Skipped
-                else -> Outcome.Failed
-            }
-            status = when (outcome) {
-                is Outcome.Ready -> NeuralWire.Success
-                Outcome.Skipped -> NeuralWire.Skipped
-                Outcome.Failed -> NeuralWire.Failed
-            }
-            return outcome
+            return if (cause.status == NeuralJobStatus.SKIPPED) Outcome.Skipped else Outcome.Failed
         } catch (cancel: CancellationException) {
-            status = -1
+            cause = NeuralJobCause.CANCELLED
             throw cancel
         } catch (error: Exception) {
+            cause = NeuralJobCause.IPC_ERROR
             return Outcome.Failed
         } finally {
-            NeuralDiagnostics.finished(status, sample)
+            NeuralDiagnostics.finished(cause, sample)
             input.delete()
             output.delete()
         }
