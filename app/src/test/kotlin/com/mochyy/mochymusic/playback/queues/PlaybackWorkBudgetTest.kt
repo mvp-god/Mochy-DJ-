@@ -8,6 +8,24 @@ class PlaybackWorkBudgetTest {
     @Test fun batterySaver() { val b=PlaybackWorkBudget.policy(0,true); assertFalse(b.extraPrefetch); assertEquals(1,b.parallelSearches); assertFalse(b.metadataReserve) }
     @Test fun moderateThermal() { val b=PlaybackWorkBudget.policy(2,false); assertEquals(2,b.studioSearches); assertEquals(15000L,b.scanIntervalMs) }
     @Test fun severeThermal() { val b=PlaybackWorkBudget.policy(3,false); assertEquals(0,b.studioSearches); assertFalse(PlaybackWorkBudget.scanAllowed(true,true,b)) }
+    @Test fun lightThermalRestrictsSpeculationWithoutChangingRankingOrLyra() {
+        val normal = PlaybackWorkBudget.policy(0, false)
+        val light = PlaybackWorkBudget.policy(1, false)
+        assertTrue(normal.audioPrefetch)
+        assertFalse(light.audioPrefetch)
+        assertTrue(light.extraPrefetch)
+        assertTrue(light.metadataReserve)
+        assertEquals(1, light.parallelSearches)
+        assertTrue(light.studioSearches > 0)
+        assertTrue(light.scanIntervalMs > normal.scanIntervalMs)
+    }
+
+    @Test fun saverAndMoreSevereHeatKeepAudioPrefetchDisabled() {
+        assertFalse(PlaybackWorkBudget.policy(0, true).audioPrefetch)
+        assertFalse(PlaybackWorkBudget.policy(1, true).audioPrefetch)
+        assertFalse(PlaybackWorkBudget.policy(2, false).audioPrefetch)
+        assertFalse(PlaybackWorkBudget.policy(3, false).audioPrefetch)
+    }
     @Test fun pausedAndBuffering() { val b=PlaybackWorkBudget.policy(0,false); assertFalse(PlaybackWorkBudget.scanAllowed(false,true,b)); assertFalse(PlaybackWorkBudget.scanAllowed(true,false,b)); assertTrue(PlaybackWorkBudget.scanAllowed(true,true,b)) }
     @org.junit.Test fun optionalBudgetSnapshotExpiresAndHandlesClockReset() {
         org.junit.Assert.assertFalse(PlaybackWorkBudget.refreshDue(1999, 1000))

@@ -244,7 +244,7 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                     creatingReport = true
                     scope.launch {
                         try {
-                            val measured = QoreDeviceDiagnostics.capture(context)
+                            val measured = QoreDeviceDiagnostics.capture(context, requestedMs = 10_000L)
                             val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
                             reportPreview = captureQoreBugReport(context, measured, stream)
                         } catch (cancel: CancellationException) {

@@ -43,6 +43,8 @@ internal data class QoreReportSnapshot(
     val resampledTo: Int? = null,
     val lyraStatus: QoreReportLyraStatus? = null,
     val neural: com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot? = null,
+    val nativeAnalysis: com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot? = null,
+    val optionalAudioPrefetch: Boolean? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -93,6 +95,18 @@ internal object QoreBugReport {
         appendLine("Battery (%): ${value(device?.batteryPercent)}")
         appendLine("Battery temperature (°C): ${decimal(device?.batteryCelsius)}")
         appendLine("Battery current (mA): ${decimal(device?.batteryCurrentMa)}")
+        appendLine("Initial battery temperature (°C): ${decimal(device?.initialBatteryCelsius)}")
+        appendLine("Battery current average (mA, hardware window): ${decimal(device?.hardwareAverageCurrentMa)}")
+        appendLine("Screen interactive at capture end: ${value(device?.screenInteractive)}")
+        appendLine("Optional audio prefetch budget: ${value(snapshot.optionalAudioPrefetch)}")
+        appendLine()
+        appendLine("[Native CrossMix analysis | since player process start]")
+        val native = snapshot.nativeAnalysis
+        appendLine("Native decodes started: ${value(native?.started)}")
+        appendLine("Native decodes active: ${value(native?.active)}")
+        appendLine("Native decodes completed: ${value(native?.completed)}")
+        appendLine("Native decodes interrupted: ${value(native?.interrupted)}")
+        appendLine("Native decode cumulative wall (ms): ${value(native?.wallMs)}")
         appendLine()
         appendLine("[Playback]")
         appendLine("Source sample rate (Hz): ${value(snapshot.sourceRate)}")

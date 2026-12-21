@@ -113,6 +113,20 @@ class QoreBugReportTest {
         assertFalse(report.contains("NaN"))
     }
 
+    @Test fun extendedMetricsUseTypedValuesAndLabelHardwareWindow() {
+        val report = QoreBugReport.render(base.copy(
+            device = QoreDiagnosticSnapshot(10000, 75.0, null, null, null, 1, false, 50, 38.0, -600.0,
+                initialBatteryCelsius = 37.8, hardwareAverageCurrentMa = -580.0, screenInteractive = true),
+            nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot(3, 1, 1, 1, 1250),
+            optionalAudioPrefetch = false,
+        ))
+        assertTrue(report.contains("Sample duration (ms): 10000"))
+        assertTrue(report.contains("Battery current average (mA, hardware window): -580.00"))
+        assertTrue(report.contains("Initial battery temperature (°C): 37.80"))
+        assertTrue(report.contains("Native decodes active: 1"))
+        assertTrue(report.contains("Optional audio prefetch budget: false"))
+    }
+
     @Test fun neuralReportHasIndependentWorkerMetricsAndNoInventedPeak() {
         val report = QoreBugReport.render(base.copy(neural =
             com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(

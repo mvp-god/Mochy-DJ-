@@ -6250,7 +6250,7 @@ class MusicService :
         val connected = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val profile = audioProfile.value
         return com.mochyy.mochymusic.playback.audio.SmartBufferPolicy.Environment(
-            extraBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).extraPrefetch,
+            extraBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(this).audioPrefetch,
             offline = com.mochyy.mochymusic.utils.OfflineMode.isOn,
             dataSaver = com.mochyy.mochymusic.utils.DataSaver.isActive(this),
             metered = manager?.isActiveNetworkMetered != false,

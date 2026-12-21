@@ -66,6 +66,8 @@ internal suspend fun captureQoreBugReport(
             resampledTo = stream?.resampledTo,
             lyraStatus = QoreBugReport.lyraStatus(prefs.getString("automaticStatus", null)),
             neural = com.mochyy.mochymusic.crossmix.NeuralDiagnostics.snapshot(),
+            nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisDiagnostics.snapshot(),
+            optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
         )
     )
 }

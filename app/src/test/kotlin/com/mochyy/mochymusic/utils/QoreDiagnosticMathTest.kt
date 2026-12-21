@@ -38,6 +38,13 @@ class QoreDiagnosticMathTest {
         assertEquals(0.0, QoreDiagnosticMath.batteryCurrentMa(0)!!, 0.001)
         assertNull(QoreDiagnosticMath.batteryCurrentMa(Int.MIN_VALUE))
     }
+    @Test fun reportSamplingWindowIsBounded() {
+        assertEquals(1_000L, QoreDiagnosticMath.boundedSampleMs(0))
+        assertEquals(10_000L, QoreDiagnosticMath.boundedSampleMs(10_000L))
+        assertEquals(30_000L, QoreDiagnosticMath.boundedSampleMs(30_000L))
+        assertEquals(60_000L, QoreDiagnosticMath.boundedSampleMs(Long.MAX_VALUE))
+    }
+
     @Test fun thermalStatusesAreOnlyAndroidDefinedValues() {
         assertEquals(0, QoreDiagnosticMath.thermalStatus(0))
         assertEquals(6, QoreDiagnosticMath.thermalStatus(6))

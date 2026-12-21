@@ -25,6 +25,9 @@ internal data class QoreDiagnosticSnapshot(
     val batteryPercent: Int?,
     val batteryCelsius: Double?,
     val batteryCurrentMa: Double?,
+    val initialBatteryCelsius: Double? = null,
+    val hardwareAverageCurrentMa: Double? = null,
+    val screenInteractive: Boolean? = null,
 )
 
 /** Unit conversions intentionally keep unavailable data distinct from genuine zero. */
@@ -43,15 +46,22 @@ internal object QoreDiagnosticMath {
         microamps.takeUnless { it == Int.MIN_VALUE }?.div(1_000.0)
 
     fun thermalStatus(status: Int): Int? = status.takeIf { it in 0..6 }
+
+    fun boundedSampleMs(requested: Long): Long = requested.coerceIn(1_000L, 60_000L)
 }
 
 /** A single user-requested measurement. No background polling, network, or persistent telemetry. */
 internal object QoreDeviceDiagnostics {
-    suspend fun capture(context: Context): QoreDiagnosticSnapshot = withContext(Dispatchers.IO) {
+    suspend fun capture(context: Context, requestedMs: Long = 1_000L): QoreDiagnosticSnapshot = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        val initialTemperature = runCatching {
+            app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                ?.let(QoreDiagnosticMath::batteryCelsius)
+        }.getOrNull()
         val clockStart = SystemClock.elapsedRealtime()
         val cpuStart = Process.getElapsedCpuTime()
-        delay(1_000L)
+        delay(QoreDiagnosticMath.boundedSampleMs(requestedMs))
         val cpuEnd = Process.getElapsedCpuTime()
         val sampleMs = SystemClock.elapsedRealtime() - clockStart
 
@@ -96,6 +106,13 @@ internal object QoreDeviceDiagnostics {
             batteryPercent = percent,
             batteryCelsius = temperature,
             batteryCurrentMa = current,
+            initialBatteryCelsius = initialTemperature,
+            hardwareAverageCurrentMa = runCatching {
+                app.getSystemService(BatteryManager::class.java)?.getIntProperty(
+                    BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE
+                )?.let(QoreDiagnosticMath::batteryCurrentMa)
+            }.getOrNull(),
+            screenInteractive = runCatching { power?.isInteractive }.getOrNull(),
         )
     }
 }

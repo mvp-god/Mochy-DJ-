@@ -7,12 +7,16 @@ import android.os.PowerManager
 /** Optional metadata/prefetch work only. Never change the audio pipeline. */
 internal object PlaybackWorkBudget {
     data class Budget(val scanIntervalMs: Long, val studioSearches: Int, val parallelSearches: Int,
-                      val extraPrefetch: Boolean, val metadataReserve: Boolean)
+                      val extraPrefetch: Boolean, val metadataReserve: Boolean,
+                      val audioPrefetch: Boolean = extraPrefetch)
 
     // Android thermal values: 0 none, 1 light, 2 moderate, 3 severe or higher.
     fun policy(thermal: Int, saver: Boolean): Budget = when {
         thermal >= 3 -> Budget(30_000, 0, 1, false, false)
         thermal >= 2 || saver -> Budget(15_000, 2, 1, false, false)
+        // At LIGHT, preserve recommendation ranking and Lyra's metadata reserve.
+        // Only speculative audio warmup and search concurrency are reduced early.
+        thermal == 1 -> Budget(12_000, 3, 1, true, true, audioPrefetch = false)
         else -> Budget(8_000, 4, 2, true, true)
     }
 

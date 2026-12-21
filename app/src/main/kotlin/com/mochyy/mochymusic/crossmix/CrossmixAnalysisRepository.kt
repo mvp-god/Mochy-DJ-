@@ -139,7 +139,17 @@ class CrossmixAnalysisRepository(
                         failures.remove(mediaId)
                         cached
                     } else (
-                        withTimeoutOrNull(timeoutMs) { decodeAndAnalyze(uri, cacheKey, wholeTrack, progress, partial, mediaId, capture) }
+                        withTimeoutOrNull(timeoutMs) {
+                            val start = android.os.SystemClock.elapsedRealtime()
+                            QoreNativeAnalysisDiagnostics.begin()
+                            var success = false
+                            try {
+                                decodeAndAnalyze(uri, cacheKey, wholeTrack, progress, partial, mediaId, capture)
+                                    .also { success = true }
+                            } finally {
+                                QoreNativeAnalysisDiagnostics.end(android.os.SystemClock.elapsedRealtime() - start, success)
+                            }
+                        }
                             ?: cached.also {
                                 if (it == null) failures[mediaId] = "timed out after ${timeoutMs / 1_000} s with " +
                                     "${progress.decodedUs / 1_000_000} s of audio decoded"
