@@ -27,9 +27,11 @@ internal class NeuralEvidenceStore(private val context: Context) {
     @Volatile private var activeCapture: NeuralPcmCapture? = null
 
     fun potentiallyUseful(id: String, whole: Boolean): Boolean {
-        if (!NeuralMixModels.enabled(context) || !NeuralMixModels.budget(context).allowed) return false
+        if (!NeuralMixModels.enabled(context)) return false
+        val budget = NeuralMixModels.budget(context)
+        if (!budget.allowed) return false
         val cached = memory.get(id)
-        if (cached != null && (!whole || cached.complete)) return false
+        if (cached != null && (!whole || !budget.tail || cached.complete)) return false
         if (activeCapture != null || jobs.isNotEmpty()) return false
         val last = attempted.get(token(id, whole)) ?: return true
         return SystemClock.elapsedRealtime() - last > 15 * 60_000L
@@ -43,11 +45,19 @@ internal class NeuralEvidenceStore(private val context: Context) {
     fun load(id: String) {
         if (memory.get(id) != null || examined.get(id) == true) return
         val value = read(id)
-        if (value != null) memory.put(id, value) else examined.put(id, true)
+        if (value != null) {
+            memory.put(id, value)
+            NeuralDiagnostics.diskEvidenceHit()
+        } else examined.put(id, true)
     }
 
     @Synchronized fun capture(id: String, whole: Boolean): NeuralPcmCapture? {
-        if (!potentiallyUseful(id, whole)) return null
+        if (!potentiallyUseful(id, whole)) {
+            val cached = memory.get(id)
+            if (cached != null && (!whole || cached.complete || !NeuralMixModels.budget(context).tail))
+                NeuralDiagnostics.cacheCaptureAvoided()
+            return null
+        }
         val budget = NeuralMixModels.budget(context)
         if (!budget.allowed) return null
         attempted.put(token(id, whole), SystemClock.elapsedRealtime())
@@ -60,9 +70,9 @@ internal class NeuralEvidenceStore(private val context: Context) {
 
     @Synchronized fun submit(id: String, windows: List<NeuralPcmCapture.Window>, complete: Boolean) {
         if (windows.isEmpty() || !NeuralMixModels.enabled(context) || jobs.isNotEmpty()) return
-        val budget = NeuralMixModels.budget(context)
-        if (!budget.allowed || windows.any { !NeuralWire.validWindow(it.startMs, it.rate, it.stereo.size, budget.windowSeconds) } ||
-            (windows.size > 1 && !budget.tail)) return
+        val ceiling = NeuralMixModels.budget(context)
+        val budget = NeuralThermalPolicy.requestFor(windows) ?: return
+        if (!ceiling.covers(budget)) return
         val task = scope.async<Unit>(start = CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
             fun allowed() = owner?.isActive == true && NeuralMixModels.enabled(context) &&

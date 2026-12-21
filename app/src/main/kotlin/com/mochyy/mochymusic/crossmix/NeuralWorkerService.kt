@@ -24,15 +24,17 @@ class NeuralWorkerService : Service() {
         }
         executor.execute {
             var status = NeuralWire.Failed
+            var metrics: NeuralJobMetrics? = null
             try {
                 check(NeuralWire.workerProcess(this)) { "Neural worker must run outside playback" }
+                val measurement = NeuralJobMetrics().also { metrics = it }
                 val work = NeuralWire.readRequest(NeuralWire.request(this, token))
                 val allowed = { !cancelled && !Thread.currentThread().isInterrupted &&
                     NeuralMixModels.workerResourcesAllowed(this, work.budget) }
                 if (!allowed()) {
                     status = NeuralWire.Skipped
                 } else {
-                    val result = NeuralInference.analyze(this, work.windows, work.complete, work.budget, allowed)
+                    val result = NeuralInference.analyze(this, work.windows, work.complete, work.budget, allowed, measurement)
                     if (!allowed()) status = NeuralWire.Skipped
                     else if (result != null) {
                         NeuralWire.writeEvidence(NeuralWire.response(this, token), result)
@@ -43,16 +45,19 @@ class NeuralWorkerService : Service() {
                 android.util.Log.w("NeuralWorker", "Optional inference stopped: " + error.javaClass.simpleName)
             } finally {
                 active.set(false)
-                respond(reply, token, status)
+                respond(reply, token, status, runCatching { metrics?.finish() }.getOrNull())
             }
         }
         true
     }
     override fun onBind(intent: Intent): IBinder = Messenger(handler).binder
-    private fun respond(reply: Messenger, token: String, status: Int) {
+    private fun respond(reply: Messenger, token: String, status: Int, metrics: Bundle? = null) {
         runCatching {
             reply.send(Message.obtain(null, NeuralWire.Reply, status, 0).apply {
-                data = Bundle().apply { putString("token", token) }
+                data = Bundle().apply {
+                    putString("token", token)
+                    metrics?.let { putBundle("metrics", it) }
+                }
             })
         }
     }

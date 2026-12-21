@@ -266,13 +266,23 @@ class CrossmixAnalysisRepository(
         val limitUs = if (wholeTrack) MaxTrackMs * 1_000L else HeadMs * 1_000L
         val resampler = MonoResampler()
         var activeCapture = capture
+        var lastCaptureCheck = -250L
         var totalMs = 0L
         val outcome = StreamPcmDecoder.decode(
             dataSourceFactory(), uri, mediaId, limitUs,
             onDuration = { durationUs -> totalMs = minOf(durationUs, limitUs) / 1_000L },
         ) { pcm, channels, sampleRate, presentationUs ->
             // Duplicate before the native resampler consumes the buffer; no second decode.
-            if (activeCapture != null && !NeuralMixModels.budget(context).allowed) activeCapture = null
+            activeCapture?.let {
+                val captureNow = android.os.SystemClock.elapsedRealtime()
+                if (captureNow < lastCaptureCheck || captureNow - lastCaptureCheck >= 250L) {
+                    lastCaptureCheck = captureNow
+                    if (!NeuralMixModels.enabled(context) || !it.fits(NeuralMixModels.budget(context))) {
+                        it.discard()
+                        activeCapture = null
+                    }
+                }
+            }
             activeCapture?.consume(pcm, channels, sampleRate)
             resampler.push(pcm, channels, sampleRate, analyzer)
             progress.decodedUs = presentationUs
@@ -292,8 +302,9 @@ class CrossmixAnalysisRepository(
         }
         val native = analyzer.finish(complete = wholeTrack && complete)
             ?: error("only ${lastPresentationUs / 1_000_000} s of audio came through")
-        activeCapture?.takeIf { NeuralMixModels.budget(context).allowed }?.let {
-            neural.submit(analysisId, it.windows(wholeTrack && complete), wholeTrack && complete)
+        activeCapture?.takeIf { it.fits(NeuralMixModels.budget(context)) }?.let {
+            val measuredWhole = wholeTrack && wholeStream
+            neural.submit(analysisId, it.windows(measuredWhole), it.completeEvidence(measuredWhole))
         }
         return native
     }

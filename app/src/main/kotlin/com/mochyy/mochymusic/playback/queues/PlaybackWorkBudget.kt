@@ -19,8 +19,27 @@ internal object PlaybackWorkBudget {
     // Hysteresis: heat is honoured at once, but optional work is restored one level at a time
     // after a cooldown, so a status hovering around a boundary does not toggle workers on and off.
     const val ThermalCooldownMs = 30_000L
-    private var heldThermal = 0
-    private var heldThermalAt = -ThermalCooldownMs
+    // Shared optional-work hysteresis. Cooldown starts at the first observed lower status,
+    // not when the previous hot status was first observed.
+    internal class ThermalRecovery {
+        private var held = 0
+        private var coolSince: Long? = null
+        fun update(raw: Int, now: Long): Int {
+            if (raw >= held) {
+                held = raw
+                coolSince = null
+            } else {
+                val start = coolSince
+                if (start == null || now < start) coolSince = now
+                else if (now - start >= ThermalCooldownMs) {
+                    held--
+                    coolSince = if (raw < held) now else null
+                }
+            }
+            return held
+        }
+    }
+    private val thermalRecovery = ThermalRecovery()
 
     fun stableThermal(held: Int, raw: Int, now: Long, heldAt: Long): Int = when {
         raw >= held -> raw
@@ -39,9 +58,7 @@ internal object PlaybackWorkBudget {
         val pm = context.getSystemService(PowerManager::class.java)
         val saver = pm?.isPowerSaveMode == true
         val rawThermal = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
-        val thermal = stableThermal(heldThermal, rawThermal, now, heldThermalAt).also {
-            if (it != heldThermal) { heldThermal = it; heldThermalAt = now }
-        }
+        val thermal = thermalRecovery.update(rawThermal, now)
         return policy(thermal, saver).also { cached = it; cachedAt = now }
     }
 

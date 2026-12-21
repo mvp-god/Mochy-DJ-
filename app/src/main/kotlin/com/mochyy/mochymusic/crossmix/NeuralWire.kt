@@ -76,14 +76,15 @@ internal object NeuralWire {
     fun readEvidence(file: File): NeuralEvidence? = runCatching {
         require(file.isFile && file.length() in 1L..65536L)
         DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
-            require(input.readInt() == 1)
+            val version = input.readInt()
+            require(version in 1..2)
             val complete = input.readBoolean()
             val count = input.readInt(); require(count in 1..2)
             fun longs(): LongArray {
                 val n = input.readInt(); require(n in 0..200)
                 return LongArray(n) { input.readLong() }
             }
-            val evidence = NeuralEvidence(complete, List(count) {
+            val evidence = NeuralEvidence(complete && (version >= 2 || count > 1), List(count) {
                 val start = input.readLong(); val end = input.readLong()
                 require(start >= 0 && end > start && end - start <= 19_000L)
                 val beats = longs(); val downs = longs()
@@ -100,7 +101,7 @@ internal object NeuralWire {
 
     fun writeEvidence(file: File, value: NeuralEvidence) {
         DataOutputStream(BufferedOutputStream(file.outputStream())).use { output ->
-            output.writeInt(1); output.writeBoolean(value.complete); output.writeInt(value.segments.size)
+            output.writeInt(2); output.writeBoolean(value.complete); output.writeInt(value.segments.size)
             for (s in value.segments) {
                 output.writeLong(s.startMs); output.writeLong(s.endMs)
                 output.writeInt(s.beats.size); s.beats.forEach(output::writeLong)

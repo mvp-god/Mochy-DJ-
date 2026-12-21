@@ -112,4 +112,22 @@ class QoreBugReportTest {
         assertFalse(report.contains("Infinity"))
         assertFalse(report.contains("NaN"))
     }
+
+    @Test fun neuralReportHasIndependentWorkerMetricsAndNoInventedPeak() {
+        val report = QoreBugReport.render(base.copy(neural =
+            com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(
+                submitted = 2, ready = 1, skipped = 1,
+                lastStatus = com.mochyy.mochymusic.crossmix.NeuralJobStatus.SKIPPED,
+                lastSample = com.mochyy.mochymusic.crossmix.NeuralJobSample(
+                    1234, 1210, 1000, null,
+                    mapOf(com.mochyy.mochymusic.crossmix.NeuralStage.BEAT_INFERENCE to 800L)
+                )
+            )
+        ))
+        assertTrue(report.contains("Worker CPU time (ms): 1210"))
+        assertTrue(report.contains("Main process CPU (%): Unavailable"))
+        assertTrue(report.contains("Worker PSS after (KiB): Unavailable"))
+        assertTrue(report.contains("BEAT_INFERENCE wall time (ms): 800"))
+        assertTrue(report.contains("VOCAL_INFERENCE wall time (ms): Unavailable"))
+    }
 }

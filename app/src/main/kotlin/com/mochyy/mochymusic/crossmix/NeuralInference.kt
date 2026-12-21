@@ -20,12 +20,15 @@ internal data class NeuralSegment(
 
 internal data class NeuralEvidence(val complete: Boolean, val segments: List<NeuralSegment>) {
     fun vocalAt(ms: Long): Float? {
+        var measured: Float? = null
         for (s in segments) {
             if (ms < s.startMs || ms >= s.endMs) continue
             val index = ((ms - s.startMs) / 1000).toInt()
-            return s.voice.getOrNull(index)?.takeIf { it.isFinite() && it in 0f..1f }
+            val value = s.voice.getOrNull(index)?.takeIf { it.isFinite() && it in 0f..1f } ?: continue
+            // Overlapping measured windows must not hide a vocal peak or treat unknown as silence.
+            measured = measured?.let { max(it, value) } ?: value
         }
-        return null
+        return measured
     }
 
     /** Only require quiet when the ENTIRE proposed speech window has neural evidence. */
@@ -119,13 +122,14 @@ internal object NeuralInference {
     }
 
     private fun beat(session: OrtSession, window: NeuralPcmCapture.Window,
-                     allowed: () -> Boolean): BeatGrid? {
-        val mono = NeuralSpectrum.resample(window, 22050, -1)
-        val mel = NeuralSpectrum.mel(mono, allowed) ?: return null
+                     allowed: () -> Boolean, metrics: NeuralJobMetrics): BeatGrid? {
+        val mel = metrics.timed(NeuralStage.BEAT_PREPARE) {
+            NeuralSpectrum.resample(window, 22050, -1, allowed)?.let { NeuralSpectrum.mel(it, allowed) }
+        } ?: return null
         if (!allowed()) return null
         val env = OrtEnvironment.getEnvironment()
         OnnxTensor.createTensor(env, FloatBuffer.wrap(mel.data), longArrayOf(1, mel.frames.toLong(), 128)).use { tensor ->
-            session.run(mapOf(session.inputNames.single() to tensor)).use { result ->
+            metrics.timed(NeuralStage.BEAT_INFERENCE) { session.run(mapOf(session.inputNames.single() to tensor)) }.use { result ->
                 if (result.size() < 2) return null
                 val b = (result.get(0) as? OnnxTensor)?.floatBuffer ?: return null
                 val d = (result.get(1) as? OnnxTensor)?.floatBuffer ?: return null
@@ -139,14 +143,17 @@ internal object NeuralInference {
     }
 
     private fun vocal(session: OrtSession, window: NeuralPcmCapture.Window,
-                      allowed: () -> Boolean): FloatArray? {
-        val input = NeuralSpectrum.vocal(window, allowed) ?: return null
+                      allowed: () -> Boolean, metrics: NeuralJobMetrics,
+                      workspace: NeuralSpectrum.VocalWorkspace): FloatArray? {
+        val input = metrics.timed(NeuralStage.VOCAL_PREPARE) {
+            NeuralSpectrum.vocal(window, workspace, allowed)
+        } ?: return null
         if (!allowed()) return null
         val env = OrtEnvironment.getEnvironment()
         val bins = NeuralSpectrum.VocalBins
         val frames = NeuralSpectrum.VocalFrames
         OnnxTensor.createTensor(env, input.buffer, longArrayOf(1, 2, bins.toLong(), frames.toLong())).use { tensor ->
-            session.run(mapOf(session.inputNames.single() to tensor)).use { output ->
+            metrics.timed(NeuralStage.VOCAL_INFERENCE) { session.run(mapOf(session.inputNames.single() to tensor)) }.use { output ->
                 val target = (output.get(0) as? OnnxTensor)?.floatBuffer ?: return null
                 if (target.remaining() != 2 * bins * frames) return null
                 val seconds = ((input.frames - 1) * 1024L / 44100L).toInt()
@@ -179,7 +186,8 @@ internal object NeuralInference {
 
     /** No ORT sessions retained after the job. At most one model resident at a time. */
     fun analyze(context: Context, windows: List<NeuralPcmCapture.Window>,
-                complete: Boolean, budget: NeuralThermalPolicy.Budget, stillAllowed: () -> Boolean): NeuralEvidence? {
+                complete: Boolean, budget: NeuralThermalPolicy.Budget, stillAllowed: () -> Boolean,
+                metrics: NeuralJobMetrics): NeuralEvidence? {
         if (windows.isEmpty() || !stillAllowed()) return null
         if (!budget.allowed) return null
         val beatFile = NeuralMixModels.workerModel(context, NeuralMixModels.beat) ?: return null
@@ -189,10 +197,10 @@ internal object NeuralInference {
         val voices = arrayOfNulls<FloatArray>(windows.size)
         try {
             options(budget.threads).use { config ->
-                env.createSession(beatFile.absolutePath, config).use { session ->
+                metrics.timed(NeuralStage.BEAT_SESSION) { env.createSession(beatFile.absolutePath, config) }.use { session ->
                     for ((index, window) in windows.withIndex()) {
                         if (!stillAllowed()) break
-                        grids[index] = beat(session, window, stillAllowed)
+                        grids[index] = beat(session, window, stillAllowed, metrics)
                     }
                 }
             }
@@ -202,10 +210,11 @@ internal object NeuralInference {
         if (stillAllowed()) {
             try {
                 options(budget.threads).use { config ->
-                    env.createSession(vocalFile.absolutePath, config).use { session ->
+                    metrics.timed(NeuralStage.VOCAL_SESSION) { env.createSession(vocalFile.absolutePath, config) }.use { session ->
+                        val workspace = NeuralSpectrum.VocalWorkspace()
                         for ((index, window) in windows.withIndex()) {
                             if (!stillAllowed()) break
-                            voices[index] = vocal(session, window, stillAllowed)
+                            voices[index] = vocal(session, window, stillAllowed, metrics, workspace)
                         }
                     }
                 }
@@ -223,6 +232,6 @@ internal object NeuralInference {
                 voice = voice ?: FloatArray(0),
             )
         }
-        return segments.takeIf { it.isNotEmpty() }?.let { NeuralEvidence(complete, it) }
+        return segments.takeIf { it.isNotEmpty() }?.let { NeuralEvidence(complete && it.size == windows.size, it) }
     }
 }

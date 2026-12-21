@@ -144,7 +144,8 @@ class NeuralAudioPolicyTest {
         assertFalse(gate.allows(15000, 0, false, true))
         assertFalse(gate.allows(17000, 0, true, true))
         assertFalse(gate.allows(36999, 0, false, true))
-        assertTrue(gate.allows(37000, 0, false, true))
+        assertFalse(gate.allows(37000, 0, false, true))
+        assertTrue(gate.allows(56999, 0, false, true))
     }
 
     @Test fun budgetCannotContinueHeavyInferenceAfterThermalDowngrade() {
@@ -160,5 +161,155 @@ class NeuralAudioPolicyTest {
         assertFalse(NeuralThermalPolicy.cachedEnrichmentAllowed(1))
         assertTrue(NeuralThermalPolicy.cachedEnrichmentAllowed(2))
         assertFalse(NeuralThermalPolicy.cachedEnrichmentAllowed(3))
+    }
+
+    @Test fun coolingStartsAtFirstObservedCoolSampleNotFirstHotSample() {
+        val gate = NeuralRecoveryGate()
+        assertFalse(gate.allows(0, 3, false, true))
+        assertFalse(gate.allows(120_000, 0, false, true))
+        assertFalse(gate.allows(139_999, 0, false, true))
+        assertTrue(gate.allows(140_000, 0, false, true))
+    }
+
+    @Test fun captureStopsWhenThermalBudgetShrinks() {
+        val capture = NeuralPcmCapture(12, true)
+        assertTrue(capture.fits(NeuralThermalPolicy.evaluate(0, false, 2)))
+        assertFalse(capture.fits(NeuralThermalPolicy.evaluate(1, false, 2)))
+        capture.discard()
+        assertTrue(capture.windows(true).isEmpty())
+    }
+
+    @Test fun aCompleteNativeDecodeIsNotCompleteNeuralEvidenceWithOnlyAHead() {
+        val rate = 22050
+        val capture = NeuralPcmCapture(8, false)
+        repeat(3) { capture.consume(ShortBuffer.wrap(ShortArray(rate * 4 * 2)), 2, rate) }
+        assertEquals(1, capture.windows(true).size)
+        assertFalse(capture.completeEvidence(true))
+        val short = NeuralPcmCapture(8, false)
+        short.consume(ShortBuffer.wrap(ShortArray(rate * 8)), 1, rate)
+        assertTrue(short.completeEvidence(true))
+        assertFalse(short.completeEvidence(false))
+    }
+
+    @Test fun stereoBulkCapturePreservesExactFramesAcrossWrapAndChunkBoundaries() {
+        val rate = 22050
+        val size = rate * 11
+        val values = ShortArray(size * 2) { i -> (i % 32749).toShort() }
+        val capture = NeuralPcmCapture(8, true)
+        val source = ShortBuffer.wrap(values)
+        val split = rate * 3 * 2
+        source.limit(split)
+        capture.consume(source, 2, rate)
+        assertEquals(0, source.position())
+        source.limit(values.size)
+        source.position(split)
+        capture.consume(source, 2, rate)
+        assertEquals(split, source.position())
+        val windows = capture.windows(true)
+        assertEquals(2, windows.size)
+        assertEquals(3000L, windows.last().startMs)
+        assertArrayEquals(values.copyOf(rate * 8 * 2), windows.first().stereo)
+        assertArrayEquals(values.copyOfRange(rate * 3 * 2, values.size), windows.last().stereo)
+        assertTrue(capture.completeEvidence(true))
+    }
+
+    @Test fun legacySingleSegmentCompletionIsNotMistakenForKnownTail() {
+        val file = java.io.File.createTempFile("neural-legacy", ".bin")
+        try {
+            val evidence = NeuralEvidence(true, listOf(NeuralSegment(0, 8000,
+                longArrayOf(0, 500), longArrayOf(0), 120f, 0.9f, floatArrayOf(0.1f))))
+            NeuralWire.writeEvidence(file, evidence)
+            assertTrue(NeuralWire.readEvidence(file)!!.complete)
+            java.io.RandomAccessFile(file, "rw").use { it.writeInt(1) }
+            val legacy = NeuralWire.readEvidence(file)!!
+            assertFalse(legacy.complete)
+            assertArrayEquals(evidence.segments.single().beats, legacy.segments.single().beats)
+        } finally { file.delete() }
+    }
+
+    @Test fun workerBudgetReflectsActualWindowsInsteadOfProfileMaximum() {
+        val rate = 22050
+        val head = NeuralPcmCapture.Window(0, rate, ShortArray(rate * 8 * 2))
+        val tail = head.copy(startMs = 12000)
+        val request = NeuralThermalPolicy.requestFor(listOf(head))!!
+        val light = NeuralThermalPolicy.evaluate(1, false, 2)
+        assertTrue(light.covers(request))
+        assertFalse(light.covers(NeuralThermalPolicy.requestFor(listOf(head, tail))!!))
+    }
+
+    @Test fun resamplingStopsOnCancellationAtEqualAndUnequalRates() {
+        val window = NeuralPcmCapture.Window(0, 44100, ShortArray(44100 * 2))
+        for (rate in listOf(44100, 22050)) {
+            var checks = 0
+            assertNull(NeuralSpectrum.resample(window, rate, -1) { ++checks < 3 })
+            assertEquals(3, checks)
+        }
+    }
+
+    @Test fun cachedPolyphaseKernelsPreserveConstantInputAndChannelSeparation() {
+        val window = NeuralPcmCapture.Window(0, 48000, ShortArray(4800) { if (it % 2 == 0) 8192 else -8192 })
+        val left = NeuralSpectrum.resample(window, 44100, 0) { true }!!
+        val right = NeuralSpectrum.resample(window, 44100, 1) { true }!!
+        val mono = NeuralSpectrum.resample(window, 44100, -1) { true }!!
+        assertTrue(left.all { kotlin.math.abs(it - 0.25f) < 1e-5f })
+        assertTrue(right.all { kotlin.math.abs(it + 0.25f) < 1e-5f })
+        assertTrue(mono.all { it == 0f })
+        assertArrayEquals(left, NeuralSpectrum.resample(window, 44100, 0) { true }!!, 0f)
+    }
+
+    @Test fun vocalWorkspaceReusesInputAndClearsPaddingBeforeShorterWindow() {
+        val workspace = NeuralSpectrum.VocalWorkspace()
+        val first = workspace.prepare(300)
+        val stride = NeuralSpectrum.VocalFrames
+        first.put(299, 0.9f)
+        first.put(stride * 2 + 299, 0.7f)
+        val second = workspace.prepare(200)
+        assertSame(first, second)
+        assertEquals(0f, second.get(299), 0f)
+        assertEquals(0f, second.get(stride * 2 + 299), 0f)
+        assertEquals(0, second.position())
+    }
+
+    @Test fun polyphaseFrontendMatchesOriginalReferenceIncludingReflectedBoundaries() {
+        val source = ShortArray(200) { ((it * 7919) % 65536 - 32768).toShort() }
+        val window = NeuralPcmCapture.Window(0, 48000, source)
+        val rate = 22050
+        val expected = FloatArray((window.frames.toLong() * rate / window.rate).toInt())
+        val step = window.rate.toDouble() / rate
+        val cutoff = rate.toDouble() / window.rate * 0.94
+        for (index in expected.indices) {
+            val pos = index * step
+            val center = kotlin.math.floor(pos).toInt()
+            val phase = ((pos - center) * 128).toInt().coerceIn(0, 127)
+            val weights = FloatArray(24) { tap ->
+                val x = (tap - 11) - phase.toDouble() / 128
+                val sinc = if (kotlin.math.abs(x) < 1e-8) cutoff else sin(PI * cutoff * x) / (PI * x)
+                (sinc * (0.5 + 0.5 * kotlin.math.cos(PI * x / 12))).toFloat()
+            }
+            val sum = weights.sum().takeIf { kotlin.math.abs(it) > 1e-6f } ?: 1f
+            var result = 0f
+            for (tap in weights.indices) {
+                val frame = center + tap - 11
+                val period = (window.frames - 1) * 2
+                val mapped = ((frame % period) + period) % period
+                val reflected = if (mapped < window.frames) mapped else period - mapped
+                val mono = (source[reflected * 2].toInt() + source[reflected * 2 + 1].toInt()) / 65536f
+                result += mono * (weights[tap] / sum)
+            }
+            expected[index] = result.coerceIn(-1f, 1f)
+        }
+        assertArrayEquals(expected, NeuralSpectrum.resample(window, rate, -1) { true }!!, 0f)
+    }
+
+    @Test fun overlappingVocalEvidenceUsesObservedPeakAndSkipsUnknownBins() {
+        val head = NeuralSegment(0, 3000, longArrayOf(), longArrayOf(), 0f, 0f,
+            floatArrayOf(0.1f, -1f, 0.1f))
+        val tail = NeuralSegment(1000, 4000, longArrayOf(), longArrayOf(), 0f, 0f,
+            floatArrayOf(0.7f, 0.8f, -1f))
+        val evidence = NeuralEvidence(true, listOf(head, tail))
+        assertEquals(0.7f, evidence.vocalAt(1500)!!, 0f)
+        assertEquals(0.8f, evidence.vocalAt(2500)!!, 0f)
+        assertNull(evidence.vocalAt(3500))
+        assertEquals(false, evidence.quiet(1000, 2900))
     }
 }

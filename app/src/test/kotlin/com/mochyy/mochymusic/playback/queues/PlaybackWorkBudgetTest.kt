@@ -21,4 +21,25 @@ class PlaybackWorkBudgetTest {
         org.junit.Assert.assertEquals(0, PlaybackWorkBudget.stableThermal(0, 0, 31_000, 0))
     }
     @Test fun clockGoingBackwardsDoesNotFreezeRecovery() { org.junit.Assert.assertEquals(1, PlaybackWorkBudget.stableThermal(2, 0, 5, 1000)) }
+
+    @Test fun prolongedHeatDoesNotCountAsCooldown() {
+        val recovery = PlaybackWorkBudget.ThermalRecovery()
+        assertEquals(3, recovery.update(3, 0))
+        assertEquals(3, recovery.update(3, 120_000))
+        assertEquals(3, recovery.update(0, 121_000))
+        assertEquals(3, recovery.update(0, 150_999))
+        assertEquals(2, recovery.update(0, 151_000))
+        assertEquals(2, recovery.update(0, 180_999))
+        assertEquals(1, recovery.update(0, 181_000))
+    }
+
+    @Test fun renewedHeatRestartsCooldown() {
+        val recovery = PlaybackWorkBudget.ThermalRecovery()
+        assertEquals(2, recovery.update(2, 0))
+        assertEquals(2, recovery.update(0, 10_000))
+        assertEquals(2, recovery.update(2, 30_000))
+        assertEquals(2, recovery.update(0, 31_000))
+        assertEquals(2, recovery.update(0, 60_999))
+        assertEquals(1, recovery.update(0, 61_000))
+    }
 }

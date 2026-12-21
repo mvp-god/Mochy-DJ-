@@ -42,6 +42,7 @@ internal data class QoreReportSnapshot(
     val resampledFrom: Int? = null,
     val resampledTo: Int? = null,
     val lyraStatus: QoreReportLyraStatus? = null,
+    val neural: com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -113,6 +114,30 @@ internal object QoreBugReport {
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
+        appendLine()
+        appendLine("[Neural analysis | since player process start]")
+        val neural = snapshot.neural
+        val last = neural?.lastSample
+        appendLine("Submitted jobs: ${value(neural?.submitted)}")
+        appendLine("Ready jobs: ${value(neural?.ready)}")
+        appendLine("Skipped jobs: ${value(neural?.skipped)}")
+        appendLine("Failed jobs: ${value(neural?.failed)}")
+        appendLine("Cancelled jobs: ${value(neural?.cancelled)}")
+        appendLine("Disk evidence hits: ${value(neural?.diskEvidenceHits)}")
+        appendLine("Cached evidence capture avoided: ${value(neural?.cacheCaptureAvoided)}")
+        appendLine("Last job status: ${neural?.lastStatus?.name ?: "Unavailable"}")
+        appendLine("Last requested threads: ${value(neural?.lastBudget?.threads)}")
+        appendLine("Last requested window (seconds): ${value(neural?.lastBudget?.windowSeconds)}")
+        appendLine("Last requested tail: ${value(neural?.lastBudget?.tail)}")
+        appendLine("Last requested window count: ${value(neural?.lastWindows)}")
+        appendLine("Worker wall time (ms): ${value(last?.wallMs)}")
+        appendLine("Worker CPU time (ms): ${value(last?.cpuMs)}")
+        appendLine("Worker PSS before (KiB): ${value(last?.pssBeforeKiB)}")
+        appendLine("Worker PSS after (KiB): ${value(last?.pssAfterKiB)}")
+        com.mochyy.mochymusic.crossmix.NeuralStage.entries.forEach { stage ->
+            appendLine("${stage.name} wall time (ms): ${value(last?.stages?.get(stage))}")
+        }
+        appendLine("PSS readings are samples, not a peak; no worker reply means unavailable.")
         appendLine()
         appendLine("[Modules]")
         appendLine("Installed: ${value(snapshot.installedModules)}")
