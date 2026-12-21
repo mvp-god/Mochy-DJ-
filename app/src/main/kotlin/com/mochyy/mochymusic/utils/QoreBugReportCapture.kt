@@ -68,6 +68,7 @@ internal suspend fun captureQoreBugReport(
             neural = com.mochyy.mochymusic.crossmix.NeuralDiagnostics.snapshot(),
             nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisDiagnostics.snapshot(),
             optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
+            display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),
         )
     )
 }

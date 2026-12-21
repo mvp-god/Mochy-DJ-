@@ -99,25 +99,35 @@ fun DriveYouTubeVideo(
         return positionAt?.invoke(songMs) ?: if (duration > 0L) songMs % duration else null
     }
 
-    LaunchedEffect(session, streams) {
-        session.load(streams, quality, autoCap, target(playerConnection.player.currentPosition) ?: 0L)
-    }
-    LaunchedEffect(session, quality, autoCap) { session.setQuality(quality, autoCap) }
-
-    LaunchedEffect(session) {
-        snapshotFlow { session.failures }.filter { it in 1..MaxRefreshes }.collectLatest { count ->
-            delay(1_000L * count * count)
-            CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()?.let { streams = it }
+    val syncLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(session, streams, syncLifecycle) {
+        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            session.load(streams, quality, autoCap, target(playerConnection.player.currentPosition) ?: 0L)
         }
     }
+    LaunchedEffect(session, quality, autoCap, syncLifecycle) {
+        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.setQuality(quality, autoCap) }
+    }
 
-    val syncLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (isActive) {
-                val player = playerConnection.player
-                session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
-                delay(SyncIntervalMs)
+            snapshotFlow { session.failures }.filter { it in 1..MaxRefreshes }.collectLatest { count ->
+                delay(1_000L * count * count)
+                CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()?.let { streams = it }
+            }
+        }
+    }
+    LaunchedEffect(session, syncLifecycle) {
+        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (isActive) {
+                    val player = playerConnection.player
+                    session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
+                    delay(SyncIntervalMs)
+                }
+            } finally {
+                if (!syncLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                    session.sync(null, 1f, false)
             }
         }
     }
@@ -201,12 +211,14 @@ fun YouTubeVideoSurface(
                 if (!sampler.read(session.frameSurface, textureView)) continue
                 read = true
 
+                val wantEdges = currentOnAmbient != null
+                val wantTones = currentOnFrameColors != null
                 // analyse the frame off the main thread so scanning 20k pixels every 300ms never stalls a 120hz frame
                 val (reading, edges, tones) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     sampler.bitmap.getPixels(pixels, 0, SampleSize, 0, 0, SampleSize, SampleSize)
                     val r = VideoLetterbox.analyze(pixels, SampleSize, SampleSize)
-                    val e = edgeColors(pixels, SampleSize, horizontal.inset, vertical.inset)
-                    val t = com.mochyy.mochymusic.ui.player.flagship.ambientTones(pixels, SampleSize, SampleSize, horizontal.inset, vertical.inset)
+                    val e = if (wantEdges) edgeColors(pixels, SampleSize, horizontal.inset, vertical.inset) else null
+                    val t = if (wantTones) com.mochyy.mochymusic.ui.player.flagship.ambientTones(pixels, SampleSize, SampleSize, horizontal.inset, vertical.inset) else null
                     Triple(r, e, t)
                 }
                 val now = SystemClock.uptimeMillis()
@@ -219,8 +231,8 @@ fun YouTubeVideoSurface(
                     if (vertical.offer(reading.vertical, now)) launch { barInsetY.animateTo(vertical.inset, zoomSpec) }
                     if (horizontal.offer(reading.horizontal, now)) launch { barInsetX.animateTo(horizontal.inset, zoomSpec) }
                 }
-                currentOnAmbient?.invoke(edges)
-                currentOnFrameColors?.invoke(tones)
+                edges?.let { currentOnAmbient?.invoke(it) }
+                tones?.let { currentOnFrameColors?.invoke(it) }
             }
         }
     }

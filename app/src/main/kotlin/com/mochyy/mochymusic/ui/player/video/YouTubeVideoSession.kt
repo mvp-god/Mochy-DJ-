@@ -434,6 +434,11 @@ object YouTubeVideoSessions {
         main.postDelayed(drop, LingerMs)
     }
 
+    // Called on the activity's main thread when the window stops; pause even composed sessions.
+    fun pauseAll() {
+        entries.values.forEach { it.session.sync(null, 1f, false) }
+    }
+
     // frees lingering video players straight away when the ui hides instead of waiting out the hand-over window
     fun releaseIdle() {
         main.post {

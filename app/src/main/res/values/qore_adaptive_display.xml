@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_display_profile_title">Adaptive display refresh</string>
+    <string name="qore_display_auto">Intelligent adaptive (recommended)</string>
+    <string name="qore_display_max">Maximum smoothness</string>
+    <string name="qore_display_system">System default</string>
+    <string name="qore_display_profile_desc">Requests refresh rates based on interaction, content and heat. Android and the display decide the actual rate. Thermal protection takes priority.</string>
+</resources>

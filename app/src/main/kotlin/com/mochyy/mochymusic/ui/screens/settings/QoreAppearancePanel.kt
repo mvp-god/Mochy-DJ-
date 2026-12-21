@@ -87,6 +87,9 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
     val (mode, setMode) = rememberPreference(QoreModeKey, "original")
     val (profile, setProfile) = rememberPreference(QoreProfileKey, "balanced")
+    val (legacyHigh) = rememberPreference(com.mochyy.mochymusic.constants.EnableHighRefreshRateKey, true)
+    val (displayMode, setDisplayMode) = rememberPreference(com.mochyy.mochymusic.ui.theme.QoreDisplayModeKey, "legacy")
+    val effectiveDisplayMode = com.mochyy.mochymusic.ui.theme.QoreDisplayPolicy.mode(displayMode, legacyHigh).name.lowercase(Locale.ROOT)
     val (global, setGlobal) = rememberPreference(QoreGlobalKey, true)
     val (intensity, setIntensity) = rememberPreference(QoreIntensityKey, 0.68f)
     val (shade, setShade) = rememberPreference(QoreShadeKey, 0.32f)
@@ -160,6 +163,14 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                     "auto" to stringResource(R.string.qore_visual_auto)
                 ), setProfile)
                 if (profile == "auto") Text(stringResource(R.string.qore_visual_auto_desc), style = MaterialTheme.typography.bodySmall)
+                QoreChoice(stringResource(R.string.qore_display_profile_title), effectiveDisplayMode, listOf(
+                    "auto" to stringResource(R.string.qore_display_auto),
+                    "max" to stringResource(R.string.qore_display_max),
+                    "balanced" to stringResource(R.string.qore_balanced),
+                    "economy" to stringResource(R.string.qore_economy),
+                    "system" to stringResource(R.string.qore_display_system),
+                ), setDisplayMode)
+                Text(stringResource(R.string.qore_display_profile_desc), style = MaterialTheme.typography.bodySmall)
                 SwitchPreference(title = { Text(stringResource(R.string.qore_global)) }, checked = global, onCheckedChange = setGlobal)
                 SwitchPreference(title = { Text(stringResource(R.string.qore_motion)) }, checked = motion, onCheckedChange = setMotion)
                 QoreSlider(stringResource(R.string.qore_intensity), intensity, setIntensity)

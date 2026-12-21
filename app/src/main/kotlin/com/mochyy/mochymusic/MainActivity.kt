@@ -379,6 +379,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        qoreLastTouch.value = -1L
+        com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.clear(window)
+        com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.pauseAll()
         playerConnection?.isUiVisible?.value = false
         if (!isTelevision() && com.mochyy.mochymusic.link.phone.PhoneLinkHost.hasPairedDevices(this)) {
             phoneLink.get().appHidden()
@@ -439,7 +442,13 @@ class MainActivity : ComponentActivity() {
     }
 
     // home can show the same playlist in two rows, so the card under the finger claims the page's grow animation before the tap lands
+    private val qoreLastTouch = kotlinx.coroutines.flow.MutableStateFlow(-1L)
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE ||
+            ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_SCROLL) {
+            qoreLastTouch.value = android.os.SystemClock.elapsedRealtime()
+        }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             com.mochyy.mochymusic.ui.component.claimContainerTransformAt(androidx.compose.ui.geometry.Offset(ev.x, ev.y))
         }
@@ -525,6 +534,8 @@ class MainActivity : ComponentActivity() {
     ) {
         val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
         val enableHighRefreshRate by rememberPreference(EnableHighRefreshRateKey, defaultValue = true)
+        val savedDisplayMode by rememberPreference(com.mochyy.mochymusic.ui.theme.QoreDisplayModeKey, defaultValue = "legacy")
+        val displayMode = com.mochyy.mochymusic.ui.theme.QoreDisplayPolicy.mode(savedDisplayMode, enableHighRefreshRate)
         val context = LocalContext.current
 
         LaunchedEffect(Unit) {
@@ -551,35 +562,6 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(keepScreenOn) {
             rootView.keepScreenOn = keepScreenOn
             onDispose { rootView.keepScreenOn = false }
-        }
-
-        LaunchedEffect(enableHighRefreshRate) {
-            val window = this@MainActivity.window
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val layoutParams = window.attributes
-                if (enableHighRefreshRate) {
-                    layoutParams.preferredDisplayModeId = highRefreshModeId()
-                } else {
-                    val modes = window.windowManager.defaultDisplay.supportedModes
-                    val mode60 = modes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                        ?: modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
-
-                    if (mode60 != null) {
-                        layoutParams.preferredDisplayModeId = mode60.modeId
-                    }
-                }
-                window.attributes = layoutParams
-            } else {
-                val params = window.attributes
-                if (enableHighRefreshRate) {
-                    params.preferredRefreshRate = 0f
-                    params.preferredDisplayModeId = highRefreshModeId()
-                } else {
-                    params.preferredRefreshRate = 60f
-                    params.preferredDisplayModeId = 0
-                }
-                window.attributes = params
-            }
         }
 
         val useDarkTheme = ForceDarkTheme
@@ -833,6 +815,32 @@ class MainActivity : ComponentActivity() {
                 )
 
                 PlayerSystemBarsSync(playerBottomSheetState)
+
+                val refreshPlayerVisible by remember(playerBottomSheetState) {
+                    derivedStateOf { playerBottomSheetState.progress > 0.2f }
+                }
+                LaunchedEffect(displayMode, visualForeground, refreshPlayerVisible, visualThermal, visualSaver, visualAppearance.economy) {
+                    if (!visualForeground) {
+                        com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.clear(window)
+                        return@LaunchedEffect
+                    }
+                    fun applyRate(active: Boolean) {
+                        com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.apply(
+                            window, displayMode, true, active, refreshPlayerVisible,
+                            visualThermal, visualSaver, visualAppearance.economy,
+                        )
+                    }
+                    qoreLastTouch.collectLatest { last ->
+                        val hold = com.mochyy.mochymusic.ui.theme.QoreDisplayPolicy.remainingInteraction(
+                            android.os.SystemClock.elapsedRealtime(), last,
+                        )
+                        applyRate(hold > 0L)
+                        if (hold > 0L) {
+                            delay(hold)
+                            applyRate(false)
+                        }
+                    }
+                }
 
                 val sharedBarRow = wideBar != null
                 val playerAwareWindowInsets = remember(
@@ -1375,7 +1383,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     LaunchedEffect(glassState, ambientGlassState, qoreCaptureEnabled) {
                                         snapshotFlow {
-                                            val blurDisabled = !qoreCaptureEnabled || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
+                                            val blurDisabled = !visualForeground || !qoreCaptureEnabled || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
                                             val rootHidden = blurDisabled || ((hideAppChrome.value || hideBottomChrome) && !popupSheetOpen)
                                             blurDisabled to rootHidden
                                         }.distinctUntilChanged().collect { (blurDisabled, rootHidden) ->
@@ -1391,7 +1399,7 @@ class MainActivity : ComponentActivity() {
                                             .glassRoot(
                                                 glassState,
                                                 isActive = {
-                                                    qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
+                                                    visualForeground && qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
                                                         ((!hideAppChrome.value && !hideBottomChrome) || popupSheetOpen) &&
                                                         playerBottomSheetState.progress <= 0.001f
                                                 },
@@ -1403,7 +1411,7 @@ class MainActivity : ComponentActivity() {
                                             .glassRoot(
                                                 ambientGlassState,
                                                 isActive = {
-                                                    qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
+                                                    visualForeground && qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
                                                         playerBottomSheetState.progress <= 0.001f
                                                 },
                                             ),
@@ -1621,21 +1629,6 @@ class MainActivity : ComponentActivity() {
 
                 }
             }
-        }
-    }
-
-    // fastest mode at the current screen size; android 15+ needs it too, left alone it kept lyrics and the turntable at 60hz on 120hz phones
-    @Suppress("DEPRECATION")
-    private fun highRefreshModeId(): Int {
-        return try {
-            val display = window.windowManager.defaultDisplay
-            val current = display.mode
-            display.supportedModes
-                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-                ?.modeId ?: 0
-        } catch (e: Exception) {
-            0
         }
     }
 

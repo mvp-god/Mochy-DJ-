@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.mochyy.mochymusic.ui.component.GlassState
@@ -39,7 +40,8 @@ fun YouTubeVideoBackground(
     onFailure: (() -> Unit)? = null,
     fit: () -> Float = { 0f },
 ) {
-    if (video == null) return
+    val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (video == null || !lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
     // a decoder for every song skipped past ran memory past a gigabyte and got the app killed, so the video waits for the song to stay
     val settledId = rememberSettled(video.videoId, VideoSettleMs) ?: return
     if (settledId != video.videoId) return
@@ -70,7 +72,8 @@ fun YouTubeVideoBackground(
         }
     }
     val playing by rememberUpdatedState(isPlaying)
-    DriveYouTubeVideo(session, video, isPlaying, autoCap = BackgroundAutoCap)
+    val cap = if (com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.economy) 480 else BackgroundAutoCap
+    DriveYouTubeVideo(session, video, isPlaying, autoCap = cap)
     Box(modifier = modifier) {
         YouTubeVideoSurface(
             session = session,

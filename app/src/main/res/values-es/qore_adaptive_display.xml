@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_display_profile_title">Tasa de refresco adaptativa</string>
+    <string name="qore_display_auto">Adaptativo inteligente (recomendado)</string>
+    <string name="qore_display_max">Máxima fluidez</string>
+    <string name="qore_display_system">Predeterminado del sistema</string>
+    <string name="qore_display_profile_desc">Solicita frecuencias según los gestos, el contenido y el calor. Android y la pantalla deciden la frecuencia real. La protección térmica tiene prioridad.</string>
+</resources>

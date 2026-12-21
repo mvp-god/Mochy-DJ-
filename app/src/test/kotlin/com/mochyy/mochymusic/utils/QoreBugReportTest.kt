@@ -127,6 +127,17 @@ class QoreBugReportTest {
         assertTrue(report.contains("Optional audio prefetch budget: false"))
     }
 
+    @Test fun displayReportDistinguishesRequestAndOsReportedFrequency() {
+        val report = QoreBugReport.render(base.copy(display =
+            com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot(
+                com.mochyy.mochymusic.ui.theme.QoreDisplayMode.AUTO, 60f, 90f, true
+            )
+        ))
+        assertTrue(report.contains("Window requested refresh (Hz): 60.00"))
+        assertTrue(report.contains("Display refresh reported by Android (Hz): 90.00"))
+        assertTrue(report.contains("ARR supported (Android 16+): true"))
+    }
+
     @Test fun neuralReportHasIndependentWorkerMetricsAndNoInventedPeak() {
         val report = QoreBugReport.render(base.copy(neural =
             com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(

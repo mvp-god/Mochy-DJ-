@@ -45,6 +45,7 @@ internal data class QoreReportSnapshot(
     val neural: com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot? = null,
     val nativeAnalysis: com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot? = null,
     val optionalAudioPrefetch: Boolean? = null,
+    val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -99,6 +100,12 @@ internal object QoreBugReport {
         appendLine("Battery current average (mA, hardware window): ${decimal(device?.hardwareAverageCurrentMa)}")
         appendLine("Screen interactive at capture end: ${value(device?.screenInteractive)}")
         appendLine("Optional audio prefetch budget: ${value(snapshot.optionalAudioPrefetch)}")
+        appendLine()
+        appendLine("[Adaptive display]")
+        appendLine("Selected display mode: ${snapshot.display?.mode?.name ?: "Unavailable"}")
+        appendLine("Window requested refresh (Hz): ${decimal(snapshot.display?.requestedHz?.toDouble())}")
+        appendLine("Display refresh reported by Android (Hz): ${decimal(snapshot.display?.effectiveHz?.toDouble())}")
+        appendLine("ARR supported (Android 16+): ${value(snapshot.display?.arr)}")
         appendLine()
         appendLine("[Native CrossMix analysis | since player process start]")
         val native = snapshot.nativeAnalysis
