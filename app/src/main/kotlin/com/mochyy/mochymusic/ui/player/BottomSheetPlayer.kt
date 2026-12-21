@@ -128,6 +128,7 @@ import com.mochyy.mochymusic.ui.player.studio.studioPiece
 import com.mochyy.mochymusic.ui.player.studio.holdAnywhere
 import com.mochyy.mochymusic.ui.player.menu.PlayerActionMenu
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -1777,6 +1778,8 @@ private fun PlayerSheet(
                                 shape = shape,
                                 fallback = Color.White.copy(alpha = 0.10f),
                                 respectGlobal = false,
+                                area = QoreGlassArea.Player,
+                                cornerRadiusDp = 40f,
                             )
                     } else Modifier
                     FlagshipTransportRow(

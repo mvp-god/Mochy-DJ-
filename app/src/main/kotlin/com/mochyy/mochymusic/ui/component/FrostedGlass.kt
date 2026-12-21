@@ -3,53 +3,59 @@
 package com.mochyy.mochymusic.ui.component
 
 import android.os.Build
-import androidx.compose.foundation.background
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.constants.ChromeGlassStyle
 import com.mochyy.mochymusic.constants.ChromeGlassStyleKey
 import com.mochyy.mochymusic.constants.DisableBlurKey
-import com.mochyy.mochymusic.ui.theme.LookShapes
-import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.modules.skin.ActiveGlass
+import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
 import com.mochyy.mochymusic.ui.theme.LocalQoreArtworkSeed
+import com.mochyy.mochymusic.ui.theme.LookShapes
+import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.QoreGlassPolicy
 import com.mochyy.mochymusic.ui.theme.QoreMotionPolicy
 import com.mochyy.mochymusic.ui.theme.colors
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreMotionActive
+import com.mochyy.mochymusic.ui.theme.rememberActiveModuleGlassForArea
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 
-// the floating chrome, the nav bar and the mini player, drawn to the figma with 131313 at 78% over the blurred app, a 2px white hairline at 5% just inside the edge and a faint shadow under it, both bars use what's here so they can't drift apart
-
-/** How much of the chrome colour covers the blurred app. */
+/** How much of the chrome colour covers the blurred app on classic frost. */
 private const val FrostTintAlpha = 0.78f
 
 /** The hairline is 2 real pixels on every screen, not 2dp: any thicker and it reads as a border. */
@@ -63,7 +69,6 @@ val ChromeShadow = Shadow(radius = 6.3.dp, color = Color.Black.copy(alpha = 0.12
 /** The lit tab's pill in the nav bar, and the round press behind the mini player's buttons. */
 val ChromeHighlightColor: Color get() = if (LookTheme.pureOutline || LookTheme.noGrey) Color.Transparent else Color.White.copy(alpha = 0.1f)
 
-// a faint grain over the glass, a dark blur only has a few shades to work with so without it the glass shows bands, this breaks them up and is too faint to see as grain
 private const val FrostGrainAlpha = 0.035f
 private const val FrostGrainTileSize = 64
 
@@ -80,32 +85,45 @@ private val FrostGrainBrush: ShaderBrush by lazy {
     ShaderBrush(ImageShader(tile.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
 }
 
-// the frosted glass behind the nav bar and the mini player, the blur reads a margin of the app around the glass becuase it used to repeat the edge row and smear anything bright touching an edge across the whole bar, the parent has to clip it to its shape
 @Composable
 fun FrostedChromeGlass(
     state: GlassState,
     pureBlack: Boolean,
     accentWash: (() -> Color)?,
     modifier: Modifier = Modifier,
-    // which bar this is, so a look's glass shader can draw each one its own way
     surface: ChromeSurface = ChromeSurface.NavBar,
-    // the lit tab's pill for a glass that draws it, given the bar's size; read while drawing
     pill: ((Size) -> ChromePill?)? = null,
-    // enables live gpu fallback blur on android 10-11 whenever blur is on
     fallbackBlur: Boolean = true,
-    // lets chrome bars outside LocalAppContentObscured pause fallback captures behind the open player
     obscured: (() -> Boolean)? = null,
 ) {
     if (LookTheme.noBlur) {
         Box(modifier = modifier.fillMaxSize().background(LookTheme.cardFill(Color.Black)))
         return
     }
-    val moduleGlass = rememberChromeModuleGlass()
-    // if the captured backdrop was discarded, keep mochy's own frosted chrome until a fresh capture lands
+    val appearance = LocalQoreAppearance.current
+    val custom = qoreAreaGlassEnabled(QoreGlassArea.Bars)
+    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
+    val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
+    val black = pureBlack || (custom && appearance.mode == "amoled")
+    val moduleGlass = rememberChromeModuleGlass(pureBlack = black)
     if (moduleGlass != null) {
-        if (moduleGlass.isNative && moduleGlass.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val nativeTint = if (moduleGlass.moduleId == NativeQoreGlassId && appearance.mode != "original") {
+            lerp(tones.surface, GlassChromeColor, 0.55f)
+        } else null
+        if (moduleGlass.isNative && (moduleGlass.shader != null || moduleGlass.shaderSource != null) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
             if (state.hasBackdropContent) {
-                ModuleChromeGlass(state, moduleGlass, pureBlack, accentWash, surface, modifier, pill)
+                ModuleChromeGlass(
+                    state = state,
+                    glass = moduleGlass,
+                    pureBlack = black,
+                    accentWash = accentWash,
+                    surface = surface,
+                    modifier = modifier,
+                    pill = pill,
+                    chromeColor = nativeTint,
+                )
                 return
             }
         } else {
@@ -115,12 +133,11 @@ fun FrostedChromeGlass(
                 var glFailed by remember(moduleGlass) { mutableStateOf(false) }
                 if (!glFailed) {
                     showStaticFallback = false
-                    // mount directly on api 29-30 so FallbackModuleChromeGlass registers its own fallback reader instead of thrashing through GlassPillBackground first
                     FallbackModuleChromeGlass(
                         state = state,
                         glass = moduleGlass,
                         transpiled = transpiled,
-                        pureBlack = pureBlack,
+                        pureBlack = black,
                         accentWash = accentWash,
                         surface = surface,
                         onFailed = { glFailed = true },
@@ -133,21 +150,16 @@ fun FrostedChromeGlass(
             }
             if (showStaticFallback) {
                 moduleGlass.fallback?.let { staticFallback ->
-                    StaticFallbackChromeGlass(staticFallback, pureBlack, accentWash, modifier)
+                    StaticFallbackChromeGlass(staticFallback, black, accentWash, modifier)
                     return
                 }
             }
         }
     }
-    val appearance = LocalQoreAppearance.current
-    val custom = qoreGlassEnabled()
-    val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
-    val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
-    val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) { QoreGlassPolicy.tokens(appearance) }
-    val black = pureBlack || (custom && appearance.mode == "amoled")
+    val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) {
+        QoreGlassPolicy.tokens(appearance)
+    }
     val color = if (black) Color.Black else GlassChromeColor
-    // A changing palette only invalidates the drawing of chrome during the finite colour transition.
-    // The existing blur engine and module shader contract are intentionally unchanged.
     val animate = custom && !black && qoreMotionActive()
     val colorDuration = QoreMotionPolicy.colorMillis(appearance)
     val specularTint by animateColorAsState(
@@ -160,16 +172,15 @@ fun FrostedChromeGlass(
         if (animate) tween(colorDuration, easing = FastOutSlowInEasing) else snap(),
         label = "qoreChromeAccent",
     )
-    val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH &&
-        (!custom || tokens.grain)
-    // The economy/AMOLED path draws no repeating blur/capture. An explicitly chosen
-    // compatible module retains its own rendering path above this branch.
+    val grain = LocalBlurQuality.current == BlurQuality.HIGH && (!custom || tokens.grain)
     val nativeGlass = !custom || tokens.nativeBlur
     val (legacyDisableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
-    val refraction = QoreGlassPolicy.refraction(appearance, custom && !black &&
-        !legacyDisableBlur && state.hasBackdropContent &&
-        LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH,
-        Build.VERSION.SDK_INT)
+    val refraction = QoreGlassPolicy.refraction(
+        appearance,
+        custom && !black && !legacyDisableBlur && state.hasBackdropContent &&
+            LocalBlurQuality.current == BlurQuality.HIGH,
+        Build.VERSION.SDK_INT,
+    )
     Box(
         modifier = modifier
             .then(if (!custom || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
@@ -218,12 +229,9 @@ fun FrostedChromeGlass(
             GlassPillBackground(
                 state = state,
                 blurRadius = { GlassChromeBlurRadius },
-                tint = color.copy(alpha = if (custom) {
-                    QoreGlassPolicy.chromeTint(appearance)
-                } else FrostTintAlpha),
+                tint = color.copy(alpha = if (custom) QoreGlassPolicy.chromeTint(appearance) else FrostTintAlpha),
                 foundationColor = color,
                 accentWash = accentWash,
-                // Only reaches the margin's outer edge now, too far out to show.
                 tileMode = android.graphics.Shader.TileMode.CLAMP,
                 bleed = true,
                 fallbackBlur = fallbackBlur,
@@ -234,32 +242,194 @@ fun FrostedChromeGlass(
     }
 }
 
-/** the look's glass while the bars draw it, so a bar can leave out the hairline, shadow or pill the glass draws itself; null while they keep mochy's frost */
+private const val NativeQoreGlassId = "hiqore-native-glass"
+
+/**
+ * Resolves the active glass definition for floating chrome:
+ * 1) An installed Look module's glass when BottomBar is set to MODULE, or
+ * 2) HiQore's native Liquid Glass 2.0 optical AGSL glass on Android 13+.
+ */
 @Composable
-internal fun rememberChromeModuleGlass(): com.mochyy.mochymusic.modules.skin.ActiveGlass? {
-    // android 13+ runs native agsl, 10-12 runs the gles 3.0 fallback, and 7-9 uses an optional static fallback; blur off keeps plain chrome
+internal fun rememberChromeModuleGlass(pureBlack: Boolean = false): ActiveGlass? {
     val (style) = rememberEnumPreference(ChromeGlassStyleKey, defaultValue = ChromeGlassStyle.FROSTED)
     val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
-    val glass = com.mochyy.mochymusic.modules.skin.ActiveSkin.glass ?: return null
-    if (style != ChromeGlassStyle.MODULE || blurOff || LookTheme.noBlur) return null
-    val liveSupported = when {
-        glass.isNative -> glass.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        else -> glass.shader is TranspiledAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    if (blurOff || LookTheme.noBlur) return null
+    val installed = ActiveSkin.glass
+    if (style == ChromeGlassStyle.MODULE && installed != null) {
+        val liveSupported = when {
+            installed.isNative -> installed.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            else -> installed.shader is TranspiledAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        }
+        if (liveSupported || installed.fallback != null) return installed
     }
-    return glass.takeIf { liveSupported || it.fallback != null }
+    val appearance = LocalQoreAppearance.current
+    val nativeActive = !pureBlack && qoreAreaGlassEnabled(QoreGlassArea.Bars) &&
+        QoreGlassPolicy.nativeOpticalActive(appearance, nativeGlass = true, api = Build.VERSION.SDK_INT)
+    if (!nativeActive) return null
+    val low = LocalBlurQuality.current == BlurQuality.LOW
+    return remember(appearance, low) {
+        val cfg = QoreGlassPolicy.opticalConfig(appearance, QoreGlassArea.Bars, low)
+        ActiveGlass(
+            moduleId = NativeQoreGlassId,
+            shader = null,
+            blurDp = cfg.blurDp,
+            marginDp = cfg.marginDp,
+            uniforms = cfg.toUniformMap(),
+            outline = false,
+            shadow = true,
+            drawsPill = true,
+            isNative = true,
+            fallback = null,
+            shaderSource = QoreBackdropGlassSource,
+            wholeApp = true,
+        )
+    }
 }
 
-/** the bars that share the chrome glass; [kind] is the number a look's glass shader gets for each */
-enum class ChromeSurface(val kind: Float) { NavBar(0f), MiniPlayer(1f), WideBar(2f) }
+/**
+ * Shared live backdrop optical glass background for non-bar surfaces across the app:
+ * bottom sheets (`PopupSheet`, `MenuSheetSurface`), expanded player transport & controls,
+ * Lyra panels & floating button, top bars, and the live settings preview.
+ * Renders strictly as a background layer so foreground text and icons are never distorted.
+ */
+@Composable
+internal fun QoreBackdropGlassBox(
+    state: GlassState?,
+    area: QoreGlassArea,
+    cornerRadiusDp: Float,
+    fallbackColor: Color,
+    modifier: Modifier = Modifier,
+    pureBlack: Boolean = false,
+    respectGlobal: Boolean = true,
+    accentWash: (() -> Color)? = null,
+    obscured: (() -> Boolean)? = null,
+) {
+    val shape = remember(cornerRadiusDp) { RoundedCornerShape(cornerRadiusDp.coerceAtLeast(0f).dp) }
+    if (LookTheme.noBlur || !qoreAreaGlassEnabled(area, respectGlobal)) {
+        Box(modifier = modifier.fillMaxSize().background(LookTheme.cardFill(fallbackColor)))
+        return
+    }
+    val appearance = LocalQoreAppearance.current
+    val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val black = pureBlack || appearance.mode == "amoled"
+    val low = LocalBlurQuality.current == BlurQuality.LOW
+    val installedModule = rememberActiveModuleGlassForArea(area)
+    if (!black && !blurOff && !appearance.economy && state != null) {
+        if (installedModule != null) {
+            val adapted = remember(installedModule, area, low) {
+                QoreGlassPolicy.adaptedModuleGlass(installedModule, area, low)
+            }
+            if (adapted.isNative && (adapted.shader != null || adapted.shaderSource != null) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && state.hasBackdropContent
+            ) {
+                ModuleChromeGlass(
+                    state = state,
+                    glass = adapted,
+                    pureBlack = false,
+                    accentWash = accentWash,
+                    surface = ChromeSurface.Panel,
+                    modifier = modifier,
+                    cornerRadiusDp = cornerRadiusDp,
+                )
+                return
+            }
+            val transpiled = adapted.shader as? TranspiledAgsl
+            if (!adapted.isNative && transpiled != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var glFailed by remember(adapted) { mutableStateOf(false) }
+                if (!glFailed && state.hasBackdropContent) {
+                    FallbackModuleChromeGlass(
+                        state = state,
+                        glass = adapted,
+                        transpiled = transpiled,
+                        pureBlack = false,
+                        accentWash = accentWash,
+                        surface = ChromeSurface.Panel,
+                        onFailed = { glFailed = true },
+                        modifier = modifier,
+                        obscuredOverride = obscured,
+                        cornerRadiusDp = cornerRadiusDp,
+                    )
+                    return
+                }
+            }
+        } else if (appearance.glassBlur) {
+            val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
+            val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
+            val foundation = remember(tones, appearance.shade) {
+                lerp(tones.surface, GlassChromeColor, 0.55f)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                state.hasBackdropContent &&
+                QoreGlassPolicy.nativeOpticalActive(appearance, nativeGlass = true, api = Build.VERSION.SDK_INT)
+            ) {
+                val nativeGlass = remember(appearance, area, low) {
+                    val cfg = QoreGlassPolicy.opticalConfig(appearance, area, low)
+                    ActiveGlass(
+                        moduleId = NativeQoreGlassId,
+                        shader = null,
+                        blurDp = cfg.blurDp,
+                        marginDp = cfg.marginDp,
+                        uniforms = cfg.toUniformMap(),
+                        outline = false,
+                        shadow = true,
+                        drawsPill = false,
+                        isNative = true,
+                        fallback = null,
+                        shaderSource = QoreBackdropGlassSource,
+                        wholeApp = true,
+                    )
+                }
+                ModuleChromeGlass(
+                    state = state,
+                    glass = nativeGlass,
+                    pureBlack = false,
+                    accentWash = accentWash,
+                    surface = ChromeSurface.Panel,
+                    modifier = modifier,
+                    cornerRadiusDp = cornerRadiusDp,
+                    chromeColor = foundation,
+                )
+                return
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && state.hasBackdropContent) {
+                val cfg = remember(appearance, area, low) { QoreGlassPolicy.opticalConfig(appearance, area, low) }
+                GlassPillBackground(
+                    state = state,
+                    blurRadius = { GlassChromeBlurRadius },
+                    tint = foundation.copy(alpha = cfg.tintAlpha),
+                    foundationColor = foundation,
+                    accentWash = accentWash,
+                    tileMode = android.graphics.Shader.TileMode.CLAMP,
+                    bleed = false,
+                    fallbackBlur = true,
+                    obscured = obscured,
+                    modifier = modifier.fillMaxSize(),
+                )
+                return
+            }
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .qoreGlassSurface(
+                shape = shape,
+                fallback = fallbackColor,
+                respectGlobal = respectGlobal,
+                area = area,
+                cornerRadiusDp = cornerRadiusDp,
+            ),
+    )
+}
 
-// the chrome's hairline round a rounded rect kept just inside it so the parent's clip can't shave half of it off, alpha fades it for the mini player as it opens
+/** the surfaces that share the optical glass engine; [kind] is the number the glass shader receives */
+enum class ChromeSurface(val kind: Float) { NavBar(0f), MiniPlayer(1f), WideBar(2f), Panel(3f) }
+
 fun DrawScope.drawChromeOutline(
     topLeft: Offset,
     size: Size,
     cornerRadius: Float,
     alpha: Float = 1f,
 ) {
-    // a theme that draws things as lines puts its own line round the bars, square when its corners are
     val line = LookTheme.line?.takeIf { LookTheme.outline > 0.dp }
     val width = if (line != null) LookTheme.outline.toPx() else ChromeOutlineWidthPx
     val half = width / 2f

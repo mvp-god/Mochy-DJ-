@@ -150,7 +150,7 @@ private fun GroupedItems(items: List<SettingsItem>) {
 
     Card(
         modifier = Modifier.fillMaxWidth()
-            .then(if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback) else Modifier),
+            .then(if (nativeGlass) Modifier.qoreGlassSurface(shape, fallback, cornerRadiusDp = 28f) else Modifier),
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = qoreGlassContainerColor(fallback)

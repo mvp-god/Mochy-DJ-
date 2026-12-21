@@ -225,8 +225,17 @@ fun AppNavigationBar(
     val selectedIndex = navigationItems.indexOfFirst { it.route == selectedTabRoute }
     val tabCount = navigationItems.size
     val pill = rememberNavPill(selectedIndex)
-    // a look's glass can draw its own edge and its own pill, and then mochy leaves its hairline, shadow or highlight out
-    val moduleGlass = rememberChromeModuleGlass()
+    val moduleGlass = rememberChromeModuleGlass(pureBlack = pureBlack)
+    val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val navCornerDp = (moduleGlass?.uniforms?.get("navCorner") ?: 0f).takeIf { it > 0f }
+        ?: if (qoreGlassEnabled() && appearance.glassNavRounded) 20f else null
+    val barShape = remember(navCornerDp, com.mochyy.mochymusic.ui.theme.LookShapes.square) {
+        when {
+            com.mochyy.mochymusic.ui.theme.LookShapes.square -> RoundedCornerShape(0.dp)
+            navCornerDp != null -> RoundedCornerShape(navCornerDp.dp)
+            else -> NavBarShape
+        }
+    }
     val density = LocalDensity.current
     val glassPill = remember(pill, tabCount, density) {
         { bar: Size -> pill.forGlass(bar, with(density) { NavRowPadding.toPx() }, tabCount, density) }
@@ -241,11 +250,12 @@ fun AppNavigationBar(
                 .align(Alignment.TopCenter)
                 .height(NavBarHeight)
                 .press3D(maxTilt = 4f, pressedScale = 0.985f)
-                .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
-                .clip(NavBarShape)
+                .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(barShape, ChromeShadow))
+                .clip(barShape)
                 .drawWithContent {
                     drawContent()
-                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                    val outlineR = navCornerDp?.dp?.toPx() ?: (size.height / 2f)
+                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = outlineR)
                 }
         ) {
             FrostedChromeGlass(

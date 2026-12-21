@@ -134,7 +134,7 @@ data class SkinGlassFallback(
     val sheen: Float = 0.08f,
 )
 
-/** a glass of the module's own for the nav bar and mini player: its agsl file, the blur it reads through, how far past the bar it may read, its own uniforms, and whether mochy still draws its hairline and shadow round the bars */
+/** a glass of the module's own for the app's floating chrome and (when [wholeApp] is true) all compatible glass surfaces */
 @Immutable
 data class SkinGlass(
     val shader: String,
@@ -144,6 +144,7 @@ data class SkinGlass(
     val outline: Boolean = true,
     val shadow: Boolean = true,
     val fallback: SkinGlassFallback? = null,
+    val wholeApp: Boolean = true,
 ) {
     fun with(change: GlassChange): SkinGlass =
         copy(blurDp = change.blurDp ?: blurDp, marginDp = change.marginDp ?: marginDp, uniforms = uniforms + change.uniforms)

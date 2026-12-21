@@ -43,6 +43,9 @@ import com.mochyy.mochymusic.playback.MusicService
 import com.mochyy.mochymusic.playback.dj.DjVoice
 import com.mochyy.mochymusic.playback.dj.LyraPresentationMode
 import com.mochyy.mochymusic.playback.dj.LyraSessionStage
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.delay
@@ -99,6 +102,8 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
     }
     key(frame.id) {
         Dialog(onDismissRequest = hide, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ApplyQoreDialogWindowBlur(QoreGlassArea.Overlays)
+            val glassActive = qoreAreaGlassEnabled(QoreGlassArea.Overlays)
             Box(
                 modifier = if (cinematic) Modifier.fillMaxSize().background(
                     Brush.radialGradient(listOf(LyraPalette.colors(visual).first.copy(alpha = .55f), LyraPalette.ink))
@@ -107,8 +112,19 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
             ) {
             Column(
                 modifier = Modifier.padding(16.dp).widthIn(max = 408.dp).fillMaxWidth()
-                    .clip(shape).background(LyraPalette.panel).background(sheen)
-                    .border(1.dp, LyraPalette.rim, shape)
+                    .then(
+                        if (glassActive) {
+                            Modifier.qoreGlassSurface(
+                                shape = shape,
+                                fallback = LyraPalette.panel,
+                                area = QoreGlassArea.Overlays,
+                                cornerRadiusDp = 28f,
+                            )
+                        } else {
+                            Modifier.clip(shape).background(LyraPalette.panel).background(sheen)
+                                .border(1.dp, LyraPalette.rim, shape)
+                        }
+                    )
                     .verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),

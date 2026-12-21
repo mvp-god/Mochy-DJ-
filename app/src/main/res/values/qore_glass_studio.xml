@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_glass_studio_title">Glass Studio 2.0</string>
+    <string name="qore_glass_studio_subtitle">Global optical glass engine across bars, player, sheets, dialogs, Lyra and cards</string>
+    <string name="qore_glass_preview_label">Live optical preview</string>
+    <string name="qore_glass_preview_caption">Refraction, rim lighting and legibility tint update in real time</string>
+    <string name="qore_glass_style">Glass material</string>
+    <string name="qore_glass_style_regular">Regular (Optical)</string>
+    <string name="qore_glass_style_clear">Clear (Sharp backdrop)</string>
+    <string name="qore_glass_style_frosted">Frosted (Soft diffuse)</string>
+    <string name="qore_glass_style_classic">Classic frost (Flat)</string>
+    <string name="qore_glass_color_lift">Color lift</string>
+    <string name="qore_glass_bend">Rim refraction bend</string>
+    <string name="qore_glass_bend_subtle">Subtle</string>
+    <string name="qore_glass_bend_smooth">Smooth</string>
+    <string name="qore_glass_bend_strong">Strong</string>
+    <string name="qore_glass_bend_off">Flat (No bend)</string>
+    <string name="qore_glass_rim_style">Rim lighting</string>
+    <string name="qore_glass_rim_normal">Normal (Balanced diagonal)</string>
+    <string name="qore_glass_rim_ios">Corner specular (iOS style)</string>
+    <string name="qore_glass_rim_coloros">Horizontal hairline (ColorOS style)</string>
+    <string name="qore_glass_rim_width">Rim light width</string>
+    <string name="qore_glass_dispersion">Chromatic fringe</string>
+    <string name="qore_glass_glow_mode">Inner edge glow</string>
+    <string name="qore_glass_glow_none">None</string>
+    <string name="qore_glass_glow_vertical">Top and bottom</string>
+    <string name="qore_glass_glow_all">All edges</string>
+    <string name="qore_glass_glow_strength">Inner glow strength</string>
+    <string name="qore_glass_blur_quality">Blur quality</string>
+    <string name="qore_glass_blur_high">High (Full optical)</string>
+    <string name="qore_glass_blur_low">Low (Battery friendly)</string>
+    <string name="qore_glass_nav_rounded">Rounded navigation bar corners</string>
+    <string name="qore_glass_mini_rounded">Rounded mini player corners</string>
+    <string name="qore_glass_pill_mode">Liquid glass active tab pill</string>
+    <string name="qore_glass_pill_off">Off</string>
+    <string name="qore_glass_pill_pressed">Only while pressed</string>
+    <string name="qore_glass_pill_always">Always active</string>
+    <string name="qore_glass_pill_plain">Tab pill ignores rim light and glow</string>
+    <string name="qore_glass_coverage_title">Surface coverage</string>
+    <string name="qore_glass_area_bars">Navigation, mini player and top bars</string>
+    <string name="qore_glass_area_player">Expanded player and Lyra controls</string>
+    <string name="qore_glass_area_overlays">Menus, bottom sheets and dialogs</string>
+    <string name="qore_glass_area_cards">Cards, panels and Home Lyra</string>
+    <string name="qore_glass_credit">Optical model inspired by Vitro (Apache-2.0, Hedi Missaoui). Foreground text and icons stay crisp without lens distortion.</string>
+</resources>

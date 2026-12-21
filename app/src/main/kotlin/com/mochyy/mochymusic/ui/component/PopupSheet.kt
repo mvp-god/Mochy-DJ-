@@ -636,6 +636,10 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
     val centred = metrics.isTablet && !effectiveFloating
     val customCorner = activeSheet?.sheet?.corner
     val shape = remember(centred, effectiveFloating, customCorner) { sheetSurfaceShape(centred, effectiveFloating, customCorner) }
+    val sheetCornerDp = (customCorner ?: if (effectiveFloating) FloatingCorner else if (centred) 28.dp else 24.dp).value
+    val sheetGlassActive = !frame.edgeToEdge && frame.surface == null && activeSheet == null &&
+        com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays)
+    val overlayGlassState = com.mochyy.mochymusic.LocalOverlayGlassState.current
     val minHeight = if (centred || frame.fixedPortraitAspect != null) 0.dp else with(LocalDensity.current) { frame.minHeightPx.toDp() }
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
 
@@ -688,7 +692,7 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
             }
             .drawBehind {
                 // steps up to the row gray as it recedes, so the strip peeking above the front sheet reads as its own layer
-                drawRect(surfaceColor())
+                if (!sheetGlassActive) drawRect(surfaceColor())
             }
             .then(if (sheetStroke != null) Modifier.border(sheetStroke, sheetStrokeColor, shape) else Modifier)
             // the whole sheet is a touch target, or a tap on an empty patch fell through to the backdrop or the sheet behind and closed something
@@ -704,13 +708,22 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
             }
             .focusGroup()
     ) {
+        if (sheetGlassActive) {
+            QoreBackdropGlassBox(
+                state = overlayGlassState,
+                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+                cornerRadiusDp = sheetCornerDp,
+                fallbackColor = defaultSurface,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         SheetBody(
             frame = frame,
             fillHeight = centred || frame.fixedPortraitAspect != null,
             minHeight = minHeight,
             dragHandle = dragHandle,
             bend = remember(bend) { { bend.value } },
-            surfaceColor = surfaceColor,
+            surfaceColor = if (sheetGlassActive) null else surfaceColor,
             contentModifier = Modifier.nestedScroll(nestedScrollConnection),
             bodyModifier = Modifier.onPlaced { frame.bodyCoords = it },
         )
@@ -824,7 +837,7 @@ private fun SheetBody(
     minHeight: Dp,
     dragHandle: Modifier,
     bend: () -> Float,
-    surfaceColor: () -> Color,
+    surfaceColor: (() -> Color)?,
     contentModifier: Modifier,
     bodyModifier: Modifier = Modifier,
 ) {

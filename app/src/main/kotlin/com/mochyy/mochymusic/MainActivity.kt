@@ -174,6 +174,9 @@ import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.constants.PauseListenHistoryKey
 import com.mochyy.mochymusic.constants.PauseSearchHistoryKey
 import com.mochyy.mochymusic.constants.PureBlackKey
@@ -311,6 +314,7 @@ class MainActivity : ComponentActivity() {
     private var systemScaleObserver: android.database.ContentObserver? = null
     private var introPlays = false
     private var rootGlassState: GlassState? = null
+    private var ambientRootGlassState: GlassState? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -381,6 +385,7 @@ class MainActivity : ComponentActivity() {
         }
         // drop the recorded backdrop display list and idle video players while the window is hidden
         rootGlassState?.discard()
+        ambientRootGlassState?.discard()
         com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.releaseIdle()
         if (!isChangingConfigurations) (application as? App)?.let { com.mochyy.mochymusic.utils.AppMemory.onWindowHidden(it, it.applicationScope) }
         unbindService(serviceConnection)
@@ -401,6 +406,8 @@ class MainActivity : ComponentActivity() {
         }
         rootGlassState?.discard()
         rootGlassState = null
+        ambientRootGlassState?.discard()
+        ambientRootGlassState = null
         // the service outlives us, so take our listener off its player or a recreate leaves the old one firing
         com.mochyy.mochymusic.link.LinkPlayer.release(playerConnection)
         playerConnection?.dispose()
@@ -641,12 +648,21 @@ class MainActivity : ComponentActivity() {
         var visualThermal by remember {
             mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0)
         }
-        // Foreground-only environmental sampling; no service, audio or recommendation work.
+        var visualThermalHeldAt by remember { mutableStateOf(-com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.ThermalCooldownMs) }
+        // Foreground-only environmental sampling with hysteresis; no service, audio or recommendation work.
         LaunchedEffect(visualPower) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
                     visualSaver = visualPower?.isPowerSaveMode == true
-                    visualThermal = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
+                    val raw = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val next = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.stableThermal(
+                        visualThermal, raw, now, visualThermalHeldAt,
+                    )
+                    if (next != visualThermal) {
+                        visualThermal = next
+                        visualThermalHeldAt = now
+                    }
                     delay(5_000L)
                 }
             }
@@ -674,6 +690,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 val rootMaxWidth = maxWidth
                 val glassState = remember { GlassState().also { rootGlassState = it } }
+                val ambientGlassState = remember { GlassState().also { ambientRootGlassState = it } }
                 val qoreCaptureEnabled = com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled()
                 val hideAppChrome = remember { mutableStateOf(false) }
                 val detailAccentState = remember { com.mochyy.mochymusic.ui.theme.DetailAccentState() }
@@ -1007,6 +1024,8 @@ class MainActivity : ComponentActivity() {
 
                     LocalPlayerConnection provides playerConnection,
                     LocalGlassState provides glassState,
+                    LocalAmbientGlassState provides ambientGlassState,
+                    LocalOverlayGlassState provides glassState,
                     LocalHideAppChrome provides hideAppChrome,
                     com.mochyy.mochymusic.ui.theme.LocalDetailAccentState provides detailAccentState,
                     LocalArtworkColor provides themeColor,
@@ -1090,8 +1109,24 @@ class MainActivity : ComponentActivity() {
                                     enter = fadeIn(animationSpec = tween(durationMillis = 300)),
                                     exit = fadeOut(animationSpec = tween(durationMillis = 200))
                                 ) {
-                                    Row {
+                                    val topBarGlass = !pureBlack &&
+                                        com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars)
+                                    Box {
+                                        if (topBarGlass) {
+                                            com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox(
+                                                state = glassState,
+                                                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars,
+                                                cornerRadiusDp = 0f,
+                                                fallbackColor = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier.matchParentSize(),
+                                            )
+                                        }
                                         val profilePicStr by rememberPreference(com.mochyy.mochymusic.constants.ProfilePicUriKey, "")
+                                        val barContainer = when {
+                                            pureBlack -> Color.Black
+                                            topBarGlass -> Color.Transparent
+                                            else -> MaterialTheme.colorScheme.surfaceContainer
+                                        }
                                         TopAppBar(
                                             navigationIcon = {},
                                             title = {
@@ -1126,8 +1161,8 @@ class MainActivity : ComponentActivity() {
                                             },
                                             scrollBehavior = topAppBarScrollBehavior,
                                             colors = TopAppBarDefaults.topAppBarColors(
-                                                containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer,
-                                                scrolledContainerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer,
+                                                containerColor = barContainer,
+                                                scrolledContainerColor = barContainer,
                                                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                                                 actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1325,34 +1360,53 @@ class MainActivity : ComponentActivity() {
                                     // the settings list stays at the left of a wide screen while its pages open beside it
                                     val settingsPane = isWideLayout() && rootMaxWidth >= 600.dp &&
                                         com.mochyy.mochymusic.ui.screens.settings.showsSettingsPane(backStack, currentRoute)
-                                    // one glass capture for both panes so the bar frosts what's under it (including any app-wide module background)
-                                    LaunchedEffect(glassState, qoreCaptureEnabled) {
+                                    // one glass capture for both panes so chrome and popup sheets frost what's under them
+                                    val popupSheetOpen by remember(menuStateLocal, bottomSheetPageStateLocal, zoomOutOverlayStateLocal) {
+                                        derivedStateOf {
+                                            menuStateLocal.isVisible || bottomSheetPageStateLocal.isVisible || zoomOutOverlayStateLocal.isVisible
+                                        }
+                                    }
+                                    LaunchedEffect(glassState, ambientGlassState, qoreCaptureEnabled) {
                                         snapshotFlow {
-                                            !qoreCaptureEnabled || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur || hideAppChrome.value || hideBottomChrome
-                                        }.distinctUntilChanged().collect { hidden ->
-                                            if (hidden) glassState.discard()
+                                            val blurDisabled = !qoreCaptureEnabled || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
+                                            val rootHidden = blurDisabled || ((hideAppChrome.value || hideBottomChrome) && !popupSheetOpen)
+                                            blurDisabled to rootHidden
+                                        }.distinctUntilChanged().collect { (blurDisabled, rootHidden) ->
+                                            if (rootHidden) glassState.discard()
+                                            if (blurDisabled) ambientGlassState.discard()
                                         }
                                     }
                                     Box(
                                         Modifier
                                             .fillMaxSize()
                                             .windowInsetsPadding(WindowInsets.stableSystemBars.only(WindowInsetsSides.Horizontal))
-                                            // freeze the captured glass RenderNode as soon as the player starts moving, and skip recording when blur or chrome is hidden
+                                            // freeze the captured glass RenderNode as soon as the player starts moving, and skip recording when blur or chrome/sheets are hidden
                                             .glassRoot(
                                                 glassState,
                                                 isActive = {
                                                     qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
-                                                        !hideAppChrome.value &&
-                                                        !hideBottomChrome &&
+                                                        ((!hideAppChrome.value && !hideBottomChrome) || popupSheetOpen) &&
                                                         playerBottomSheetState.progress <= 0.001f
                                                 },
                                             )
                                     ) {
-                                    com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop(Modifier.fillMaxSize())
-                                    com.mochyy.mochymusic.ui.screens.settings.modules.ModuleAppBackground(
-                                        currentRoute = currentRoute,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .glassRoot(
+                                                ambientGlassState,
+                                                isActive = {
+                                                    qoreCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur &&
+                                                        playerBottomSheetState.progress <= 0.001f
+                                                },
+                                            ),
+                                    ) {
+                                        com.mochyy.mochymusic.ui.theme.QoreAmbientBackdrop(Modifier.fillMaxSize())
+                                        com.mochyy.mochymusic.ui.screens.settings.modules.ModuleAppBackground(
+                                            currentRoute = currentRoute,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                     Row(Modifier.fillMaxSize()) {
                                     if (settingsPane) {
                                         com.mochyy.mochymusic.ui.screens.settings.SettingsListPane(
@@ -1506,11 +1560,22 @@ class MainActivity : ComponentActivity() {
                                 onDismissRequest = { sharedSong = null },
                                 properties = DialogProperties(usePlatformDefaultWidth = false),
                             ) {
+                                val dialogShape = RoundedCornerShape(20.dp)
                                 Surface(
-                                    modifier = Modifier.padding(24.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = AlertDialogDefaults.containerColor,
-                                    tonalElevation = AlertDialogDefaults.TonalElevation,
+                                    modifier = Modifier
+                                        .padding(24.dp)
+                                        .qoreGlassSurface(
+                                            shape = dialogShape,
+                                            fallback = AlertDialogDefaults.containerColor,
+                                            area = QoreGlassArea.Overlays,
+                                            cornerRadiusDp = 20f,
+                                        ),
+                                    shape = dialogShape,
+                                    color = qoreGlassContainerColor(
+                                        AlertDialogDefaults.containerColor,
+                                        area = QoreGlassArea.Overlays,
+                                    ),
+                                    tonalElevation = if (com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(QoreGlassArea.Overlays)) 0.dp else AlertDialogDefaults.TonalElevation,
                                 ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1823,6 +1888,8 @@ class MainActivity : ComponentActivity() {
 val LocalDatabase = staticCompositionLocalOf<MusicDatabase> { error("No database provided") }
 val LocalPlayerConnection = staticCompositionLocalOf<PlayerConnection?> { error("No PlayerConnection provided") }
 val LocalGlassState = staticCompositionLocalOf<GlassState?> { null }
+val LocalAmbientGlassState = staticCompositionLocalOf<GlassState?> { null }
+val LocalOverlayGlassState = staticCompositionLocalOf<GlassState?> { null }
 
 // true while the app's screens are entirely covered by the fully open player, endless animations wait it out instead of drawing frames nobody can see, only provided around the app's screens
 val LocalAppContentObscured = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { AppContentNeverObscured }

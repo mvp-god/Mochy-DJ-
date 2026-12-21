@@ -20,6 +20,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.positionChange
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.ui.theme.LocalQoreAppearance
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -370,9 +373,32 @@ internal fun LyraHoldButton(state: LyraVisualState, enabled: Boolean, open: () -
             confirming = false
         }
     }
-    Box(modifier.clip(CircleShape).background(Brush.linearGradient(if (enabled) listOf(Color(0xFF16382B).copy(alpha = opacity), Color(0xFF314429).copy(alpha = opacity)) else listOf(Color(0xFF29332F).copy(alpha = opacity), LyraPalette.ink.copy(alpha = opacity))))
-        .border(1.dp, LyraPalette.rim, CircleShape)
-        .pointerInput(Unit) {
+    val holdGlass = qoreAreaGlassEnabled(QoreGlassArea.Player, respectGlobal = false)
+    val baseFill = if (enabled) Color(0xFF16382B).copy(alpha = opacity) else LyraPalette.ink.copy(alpha = opacity)
+    Box(
+        modifier
+            .then(
+                if (holdGlass) {
+                    Modifier.qoreGlassSurface(
+                        shape = CircleShape,
+                        fallback = baseFill,
+                        respectGlobal = false,
+                        area = QoreGlassArea.Player,
+                        cornerRadiusDp = -1f,
+                    )
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                if (enabled) listOf(Color(0xFF16382B).copy(alpha = opacity), Color(0xFF314429).copy(alpha = opacity))
+                                else listOf(Color(0xFF29332F).copy(alpha = opacity), LyraPalette.ink.copy(alpha = opacity))
+                            )
+                        )
+                        .border(1.dp, LyraPalette.rim, CircleShape)
+                }
+            )
+            .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()

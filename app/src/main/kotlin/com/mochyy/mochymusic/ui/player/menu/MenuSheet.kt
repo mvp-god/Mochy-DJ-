@@ -479,9 +479,13 @@ fun MenuSheetSurface(
         }
 
         val customCorner = activeSheet?.sheet?.corner
+        val sheetCornerDp = (customCorner ?: if (floating) FloatingCorner else 30.dp).value
         val sheetShape = if (floating) RoundedCornerShape(customCorner ?: FloatingCorner) else RoundedCornerShape(topStart = customCorner ?: 30.dp, topEnd = customCorner ?: 30.dp)
+        val sheetGlassActive = activeSheet == null &&
+            com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays)
+        val overlayGlassState = com.mochyy.mochymusic.LocalOverlayGlassState.current
 
-        Column(
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .then(
@@ -545,50 +549,60 @@ fun MenuSheetSurface(
                 }
                 .drawBehind {
                     // steps up to the row gray as it recedes so the strip peeking above the sheet in front reads as its own layer instead of melting into it
-                    drawRect(surfaceColor())
+                    if (!sheetGlassActive) drawRect(surfaceColor())
                 }
                 .then(if (sheetStroke != null) Modifier.border(sheetStroke, sheetStrokeColor, sheetShape) else Modifier)
         ) {
-            val dragHandle = Modifier.draggable(
-                state = rememberDraggableState { delta ->
-                    if (dismissEnabled) {
-                        setOffset((offsetPx.floatValue + delta).coerceIn(0f, closedOffsetPx))
-                    } else {
+            if (sheetGlassActive) {
+                com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox(
+                    state = overlayGlassState,
+                    area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+                    cornerRadiusDp = sheetCornerDp,
+                    fallbackColor = sheetBaseColor,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            Column(Modifier.fillMaxWidth()) {
+                val dragHandle = Modifier.draggable(
+                    state = rememberDraggableState { delta ->
+                        if (dismissEnabled) {
+                            setOffset((offsetPx.floatValue + delta).coerceIn(0f, closedOffsetPx))
+                        } else {
+                            val resisted = (offsetPx.floatValue + delta * LockedDragResistance)
+                                .coerceIn(0f, LockedDragMaxPx)
+                            setOffset(resisted)
+                        }
+                    },
+                    orientation = Orientation.Vertical,
+                    onDragStarted = { startPull() },
+                    onDragStopped = { velocity -> settle(velocity) },
+                )
 
-                        val resisted = (offsetPx.floatValue + delta * LockedDragResistance)
-                            .coerceIn(0f, LockedDragMaxPx)
-                        setOffset(resisted)
-                    }
-                },
-                orientation = Orientation.Vertical,
-                onDragStarted = { startPull() },
-                onDragStopped = { velocity -> settle(velocity) },
-            )
+                SheetHandleRow(
+                    bend = remember(bend) { { bend.value } },
+                    fade = if (sheetGlassActive) null else surfaceColor,
+                    // the bar sits low in its row, so the strip a covered sheet peeks above the one in front still shows it
+                    barOffset = 6.dp,
+                    modifier = Modifier
+                        // drawn after the content, so rows scrolled up under this row stay beneath the bar
+                        .zIndex(1f)
+                        .height(HandleRowHeight)
+                        .then(dragHandle),
+                )
 
-            SheetHandleRow(
-                bend = remember(bend) { { bend.value } },
-                fade = surfaceColor,
-                // the bar sits low in its row, so the strip a covered sheet peeks above the one in front still shows it
-                barOffset = 6.dp,
-                modifier = Modifier
-                    // drawn after the content, so rows scrolled up under this row stay beneath the bar
-                    .zIndex(1f)
-                    .height(HandleRowHeight)
-                    .then(dragHandle),
-            )
-
-            val room = remember { SheetHandleRoom(HandleRowHeight) }
-            CompositionLocalProvider(
-                LocalMenuSheetClose provides closeSheet,
-                LocalSheetHandleRoom provides room,
-            ) {
-                Column(
-                    Modifier
-                        .underSheetHandle(room)
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
+                val room = remember { SheetHandleRoom(HandleRowHeight) }
+                CompositionLocalProvider(
+                    LocalMenuSheetClose provides closeSheet,
+                    LocalSheetHandleRoom provides room,
                 ) {
-                    content(dragHandle)
+                    Column(
+                        Modifier
+                            .underSheetHandle(room)
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                    ) {
+                        content(dragHandle)
+                    }
                 }
             }
         }

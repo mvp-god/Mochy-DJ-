@@ -1,23 +1,43 @@
 package com.mochyy.mochymusic.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.constants.BlurQuality
+import com.mochyy.mochymusic.constants.ChromeGlassStyle
+import com.mochyy.mochymusic.constants.ChromeGlassStyleKey
+import com.mochyy.mochymusic.constants.DisableBlurKey
+import com.mochyy.mochymusic.modules.skin.ActiveGlass
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
+import com.mochyy.mochymusic.ui.component.LocalBlurQuality
+import com.mochyy.mochymusic.ui.component.qoreNativeOpticalSurface
+import com.mochyy.mochymusic.utils.rememberEnumPreference
+import com.mochyy.mochymusic.utils.rememberPreference
 
 /**
- * Native, light-weight glass material shared by cards, menus and controls.
- * No bitmap capture, blur, shader, or repeating animation is allocated by this material.
- * Floating chrome may use the already-existing blur engine for actual background blur.
+ * Target UI area for global Liquid Glass 2.0 and Look modules.
+ */
+enum class QoreGlassArea {
+    Bars,
+    Player,
+    Overlays,
+    Cards,
+}
+
+/**
+ * Native, light-weight glass material tokens shared by cards, menus and controls.
  */
 internal data class QoreGlassTokens(
     val fillAlpha: Float,
@@ -27,6 +47,69 @@ internal data class QoreGlassTokens(
     val nativeBlur: Boolean,
     val grain: Boolean,
 )
+
+/**
+ * Calibrated optical parameters shared between HiQore Liquid Glass 2.0 and compatible
+ * AGSL Look modules (such as VitroGlass).
+ */
+@Immutable
+data class QoreOpticalConfig(
+    val blurDp: Float = 3.5f,
+    val marginDp: Float = 4f,
+    val bevelDp: Float = 14f,
+    val depthDp: Float = 20f,
+    val falloff: Float = 2f,
+    val dispersion: Float = 0f,
+    val saturation: Float = 1.05f,
+    val veil: Float = 0.35f,
+    val highlight: Float = 0.8f,
+    val rimFloor: Float = 0.11f,
+    val rimWidthDp: Float = 1.1f,
+    val rimVivid: Float = 0.58f,
+    val rimCorners: Float = 0f,
+    val rimReach: Float = 0f,
+    val rimThick: Float = 0.6f,
+    val glow: Float = 0.03f,
+    val glowWidthDp: Float = 14f,
+    val glowShape: Float = 0f,
+    val lightMode: Float = 0f,
+    val tintAlpha: Float = 0.30f,
+    val dimming: Float = 0f,
+    val frosted: Float = 0f,
+    val navCornerDp: Float = 0f,
+    val miniCornerDp: Float = 20f,
+    val pillGlass: Float = 0f,
+    val pillOwn: Float = 0f,
+    val outline: Boolean = false,
+    val shadow: Boolean = true,
+) {
+    fun toUniformMap(): Map<String, Float> = mapOf(
+        "bevel" to bevelDp,
+        "depth" to depthDp,
+        "falloff" to falloff,
+        "dispersion" to dispersion,
+        "saturation" to saturation,
+        "veil" to veil,
+        "highlight" to highlight,
+        "rimFloor" to rimFloor,
+        "rimWidth" to rimWidthDp,
+        "rimVivid" to rimVivid,
+        "rimCorners" to rimCorners,
+        "rimReach" to rimReach,
+        "rimThick" to rimThick,
+        "glow" to glow,
+        "glowWidth" to glowWidthDp,
+        "glowShape" to glowShape,
+        "lightMode" to lightMode,
+        "tintAlpha" to tintAlpha,
+        "dimming" to dimming,
+        "frosted" to frosted,
+        "navCorner" to navCornerDp,
+        "miniCorner" to miniCornerDp,
+        "pillGlass" to pillGlass,
+        "pillOwn" to pillOwn,
+    )
+}
 
 internal object QoreGlassPolicy {
     fun edgeMultiplier(appearance: QoreAppearance): Float = qoreUnit(appearance.glassEdge) * 2f
@@ -51,33 +134,307 @@ internal object QoreGlassPolicy {
     }
 
     // Chrome already samples the app's existing blurred backdrop. Never use a lower
-    // tint than .68, even on brightly coloured pages behind the controls.
+    // tint than .68 on legacy flat frost, even on brightly coloured pages behind the controls.
     fun chromeTint(appearance: QoreAppearance): Float {
         val base = if (appearance.immersive) .72f else .81f
         return (base + (qoreUnit(appearance.glassOpacity) - .5f) * .24f).coerceIn(.68f, 1f)
     }
 
     /**
-     * A native chrome-only lens: one bounded extra GPU pass on Android 13+,
-     * never on OLED black, economy, blur-disabled or legacy glass.
+     * Kept for backward compatibility with 3.4 optical lens tests and callers.
      */
     fun refraction(appearance: QoreAppearance, nativeGlass: Boolean, api: Int): Float =
         if (api >= 33 && nativeGlass && appearance.glassEnabled && appearance.immersive &&
             tokens(appearance).nativeBlur) qoreUnit(appearance.glassEdge) else 0f
 
+    /**
+     * Whether full AGSL Liquid Glass 2.0 optical rendering is active on Android 13+.
+     * Active in both Immersive (Ultra) and Balanced profiles unless Classic frost, Economy,
+     * AMOLED, or blur-off is selected.
+     */
+    fun nativeOpticalActive(appearance: QoreAppearance, nativeGlass: Boolean, api: Int): Boolean =
+        api >= 33 && nativeGlass && appearance.glassEnabled && !appearance.economy &&
+            appearance.mode != "amoled" && tokens(appearance).nativeBlur &&
+            appearance.glassStyle != "classic"
+
     fun enabled(appearance: QoreAppearance, respectGlobal: Boolean, lookOverride: Boolean): Boolean =
         appearance.glassEnabled && (!respectGlobal || appearance.global) && !lookOverride
+
+    fun areaFlag(appearance: QoreAppearance, area: QoreGlassArea): Boolean = when (area) {
+        QoreGlassArea.Bars -> appearance.glassBars
+        QoreGlassArea.Player -> appearance.glassPlayer
+        QoreGlassArea.Overlays -> appearance.glassOverlays
+        QoreGlassArea.Cards -> appearance.glassCards
+    }
+
+    fun moduleGlobalAllowed(glass: ActiveGlass?, area: QoreGlassArea): Boolean {
+        if (glass == null) return false
+        if (area == QoreGlassArea.Bars) return true
+        if (!glass.wholeApp) return false
+        if ((glass.uniforms["globalGlass"] ?: 1f) < 0.5f) return false
+        val areaKey = when (area) {
+            QoreGlassArea.Bars -> "areaBars"
+            QoreGlassArea.Player -> "areaPlayer"
+            QoreGlassArea.Overlays -> "areaOverlays"
+            QoreGlassArea.Cards -> "areaCards"
+        }
+        return (glass.uniforms[areaKey] ?: 1f) >= 0.5f
+    }
+
+    fun areaEnabled(
+        appearance: QoreAppearance,
+        area: QoreGlassArea,
+        respectGlobal: Boolean,
+        lookOverride: Boolean,
+        moduleGlobal: Boolean = false,
+    ): Boolean {
+        if (moduleGlobal && !appearance.economy && appearance.mode != "amoled") return true
+        return enabled(appearance, respectGlobal, lookOverride) && areaFlag(appearance, area)
+    }
 
     // A disabled Qore material restores legacy chrome; modules must retain their own capture.
     fun backdropCapture(appearance: QoreAppearance, nativeGlass: Boolean, moduleGlass: Boolean): Boolean =
         moduleGlass || !nativeGlass || tokens(appearance).nativeBlur
+
+    /**
+     * Ensures multi-line text surfaces (sheets, menus, dialogs, cards) remain legible over bright
+     * artwork while allowing floating bars and pills to stay crystal-transparent.
+     */
+    fun legibleTintAlpha(rawTint: Float, area: QoreGlassArea): Float {
+        val clean = if (rawTint.isFinite()) rawTint.coerceIn(0f, 0.96f) else 0.30f
+        return when (area) {
+            QoreGlassArea.Bars -> clean.coerceIn(0.08f, 0.85f)
+            QoreGlassArea.Player -> clean.coerceIn(0.24f, 0.88f)
+            QoreGlassArea.Cards -> maxOf(clean, 0.56f).coerceIn(0.56f, 0.94f)
+            QoreGlassArea.Overlays -> maxOf(clean, 0.68f).coerceIn(0.68f, 0.96f)
+        }
+    }
+
+    /**
+     * Resolves full optical glass uniforms from HiQore's native appearance settings.
+     */
+    fun opticalConfig(
+        appearance: QoreAppearance,
+        area: QoreGlassArea = QoreGlassArea.Bars,
+        lowQuality: Boolean = false,
+    ): QoreOpticalConfig {
+        val (baseBlur, frosted, saturation) = when (appearance.glassStyle) {
+            "clear" -> Triple(1.8f, 0f, 1.0f)
+            "frosted" -> Triple(14f, 1f, 1.1f)
+            "classic" -> Triple(16f, 1f, 1.0f)
+            else -> Triple(3.5f, 0f, 1.05f)
+        }
+        val edgeScale = edgeMultiplier(appearance).coerceIn(0f, 1.5f)
+        val (bevel, baseDepth, falloff) = when (appearance.glassBend) {
+            "subtle" -> Triple(12f, 10f, 2f)
+            "strong" -> Triple(12f, 26f, 3f)
+            "off" -> Triple(12f, 0f, 2f)
+            else -> Triple(14f, 20f, 2f)
+        }
+        val depth = if (frosted >= 0.5f || appearance.economy) 0f else baseDepth * edgeScale.coerceAtMost(1.35f)
+
+        val highlight: Float
+        val rimFloor: Float
+        val rimWidth: Float
+        val rimVivid: Float
+        val rimCorners: Float
+        val rimReach: Float
+        val lightMode: Float
+        when (appearance.glassRimStyle) {
+            "ios" -> {
+                highlight = 1.0f; rimFloor = 0f; rimWidth = 1.3f; rimVivid = 0.9f
+                rimCorners = 0f; rimReach = 0.75f; lightMode = 0f
+            }
+            "coloros" -> {
+                highlight = 1.0f; rimFloor = 0f; rimWidth = 0.9f; rimVivid = 0.3f
+                rimCorners = 0.5f; rimReach = 0f; lightMode = 1f
+            }
+            else -> {
+                highlight = 0.8f; rimFloor = 0.11f; rimWidth = 1.1f; rimVivid = 0.58f
+                rimCorners = 0f; rimReach = 0f; lightMode = 0f
+            }
+        }
+        val rimThick = qoreRange(appearance.glassRimWidth, 0f, 2.5f, 0.6f) * edgeScale
+        val dispersion = if (lowQuality || appearance.economy || frosted >= 0.5f) {
+            0f
+        } else {
+            qoreRange(appearance.glassDispersion, 0f, 0.10f, 0f)
+        }
+        val veil = qoreRange(appearance.glassColorLift, 0f, 0.8f, 0.35f)
+        val glowShape = when (appearance.glassGlowMode) {
+            "vertical" -> 1f
+            "all" -> 2f
+            else -> 0f
+        }
+        val glow = qoreRange(appearance.glassGlowStrength, 0f, 0.12f, 0.03f)
+        val opacityUnit = qoreUnit(appearance.glassOpacity)
+        val rawTint = when (area) {
+            QoreGlassArea.Bars -> opacityUnit * 0.60f
+            QoreGlassArea.Player -> 0.20f + opacityUnit * 0.52f
+            QoreGlassArea.Cards -> 0.54f + opacityUnit * 0.36f
+            QoreGlassArea.Overlays -> 0.66f + opacityUnit * 0.28f
+        }
+        val tintAlpha = legibleTintAlpha(rawTint, area)
+        val areaBlur = when (area) {
+            QoreGlassArea.Overlays -> maxOf(baseBlur, 12f)
+            QoreGlassArea.Player -> maxOf(baseBlur, 6f)
+            else -> baseBlur
+        }
+        val pillGlass = when (appearance.glassPillMode) {
+            "pressed" -> 1f
+            "always" -> 2f
+            else -> 0f
+        }
+        return QoreOpticalConfig(
+            blurDp = areaBlur,
+            marginDp = 4f,
+            bevelDp = bevel,
+            depthDp = depth,
+            falloff = falloff,
+            dispersion = dispersion,
+            saturation = saturation,
+            veil = veil,
+            highlight = highlight,
+            rimFloor = rimFloor,
+            rimWidthDp = rimWidth,
+            rimVivid = rimVivid,
+            rimCorners = rimCorners,
+            rimReach = rimReach,
+            rimThick = rimThick,
+            glow = glow,
+            glowWidthDp = 14f,
+            glowShape = glowShape,
+            lightMode = lightMode,
+            tintAlpha = tintAlpha,
+            dimming = 0f,
+            frosted = frosted,
+            navCornerDp = if (appearance.glassNavRounded) 20f else 0f,
+            miniCornerDp = if (appearance.glassMiniRounded) 20f else 0f,
+            pillGlass = pillGlass,
+            pillOwn = if (appearance.glassPillPlain) 1f else 0f,
+            outline = false,
+            shadow = true,
+        )
+    }
+
+    /**
+     * Adapts an installed Look module's [ActiveGlass] uniforms for any app [area], preserving
+     * all module optical settings while guaranteeing readable contrast on sheets and cards.
+     */
+    fun fromModule(
+        glass: ActiveGlass,
+        area: QoreGlassArea,
+        lowQuality: Boolean = false,
+    ): QoreOpticalConfig {
+        val u = glass.uniforms
+        fun num(key: String, default: Float): Float = u[key]?.takeIf { it.isFinite() } ?: default
+        val frosted = num("frosted", 0f)
+        val rawTint = num("tintAlpha", 0.30f)
+        val baseBlur = glass.blurDp.coerceIn(0f, 40f)
+        val areaBlur = when (area) {
+            QoreGlassArea.Overlays -> maxOf(baseBlur, 10f)
+            QoreGlassArea.Player -> maxOf(baseBlur, 5f)
+            else -> baseBlur
+        }
+        return QoreOpticalConfig(
+            blurDp = areaBlur,
+            marginDp = glass.marginDp.coerceIn(0f, 32f),
+            bevelDp = num("bevel", 14f),
+            depthDp = if (area == QoreGlassArea.Cards) num("depth", 20f) * 0.65f else num("depth", 20f),
+            falloff = num("falloff", 2f),
+            dispersion = if (lowQuality || frosted >= 0.5f) 0f else num("dispersion", 0f),
+            saturation = num("saturation", 1.05f),
+            veil = num("veil", 0.35f),
+            highlight = num("highlight", 0.8f),
+            rimFloor = num("rimFloor", 0.11f),
+            rimWidthDp = num("rimWidth", 1.1f),
+            rimVivid = num("rimVivid", 0.58f),
+            rimCorners = num("rimCorners", 0f),
+            rimReach = num("rimReach", 0f),
+            rimThick = num("rimThick", 0.6f),
+            glow = num("glow", 0.03f),
+            glowWidthDp = num("glowWidth", 14f),
+            glowShape = num("glowShape", 0f),
+            lightMode = num("lightMode", 0f),
+            tintAlpha = legibleTintAlpha(rawTint, area),
+            dimming = num("dimming", 0f),
+            frosted = frosted,
+            navCornerDp = num("navCorner", 0f),
+            miniCornerDp = num("miniCorner", 20f),
+            pillGlass = num("pillGlass", 0f),
+            pillOwn = num("pillOwn", 0f),
+            outline = glass.outline,
+            shadow = glass.shadow,
+        )
+    }
+
+    /**
+     * Wraps an installed [ActiveGlass] with area-adjusted legibility tint & blur for non-bar surfaces.
+     */
+    fun adaptedModuleGlass(
+        glass: ActiveGlass,
+        area: QoreGlassArea,
+        lowQuality: Boolean = false,
+    ): ActiveGlass {
+        if (area == QoreGlassArea.Bars) return glass
+        val adapted = fromModule(glass, area, lowQuality)
+        return ActiveGlass(
+            moduleId = glass.moduleId,
+            shader = glass.shader,
+            blurDp = adapted.blurDp,
+            marginDp = adapted.marginDp,
+            uniforms = glass.uniforms + mapOf(
+                "tintAlpha" to adapted.tintAlpha,
+                "depth" to adapted.depthDp,
+                "dispersion" to adapted.dispersion,
+            ),
+            outline = glass.outline,
+            shadow = glass.shadow,
+            drawsPill = false,
+            isNative = glass.isNative,
+            fallback = glass.fallback,
+            shaderSource = glass.shaderSource,
+            wholeApp = glass.wholeApp,
+        )
+    }
+}
+
+@Composable
+internal fun rememberActiveModuleGlassForArea(area: QoreGlassArea): ActiveGlass? {
+    val (style) = rememberEnumPreference(ChromeGlassStyleKey, defaultValue = ChromeGlassStyle.FROSTED)
+    val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val glass = ActiveSkin.glass ?: return null
+    if (style != ChromeGlassStyle.MODULE || blurOff || LookTheme.noBlur) return null
+    if (!QoreGlassPolicy.moduleGlobalAllowed(glass, area)) return null
+    return glass
 }
 
 @Composable
 internal fun qoreGlassEnabled(respectGlobal: Boolean = true): Boolean {
     val appearance = LocalQoreAppearance.current
-    return QoreGlassPolicy.enabled(appearance, respectGlobal,
-        lookOverride = ActiveSkin.theme != null || ActiveSkin.appBackground != null)
+    val moduleGlobal = rememberActiveModuleGlassForArea(QoreGlassArea.Cards) != null
+    if (moduleGlobal && !appearance.economy && appearance.mode != "amoled") return true
+    return QoreGlassPolicy.enabled(
+        appearance,
+        respectGlobal,
+        lookOverride = ActiveSkin.theme != null || ActiveSkin.appBackground != null,
+    )
+}
+
+@Composable
+internal fun qoreAreaGlassEnabled(
+    area: QoreGlassArea,
+    respectGlobal: Boolean = true,
+): Boolean {
+    val appearance = LocalQoreAppearance.current
+    val moduleGlobal = rememberActiveModuleGlassForArea(area) != null
+    return QoreGlassPolicy.areaEnabled(
+        appearance = appearance,
+        area = area,
+        respectGlobal = respectGlobal,
+        lookOverride = ActiveSkin.theme != null || ActiveSkin.appBackground != null,
+        moduleGlobal = moduleGlobal,
+    )
 }
 
 /** Used by the existing capture engine as well as the native blur readers. */
@@ -89,53 +446,98 @@ internal fun qoreBackdropCaptureEnabled(): Boolean = QoreGlassPolicy.backdropCap
 )
 
 @Composable
-fun qoreGlassContainerColor(fallback: Color, respectGlobal: Boolean = true): Color =
-    if (qoreGlassEnabled(respectGlobal)) Color.Transparent else LookTheme.cardFill(fallback)
+fun qoreGlassContainerColor(
+    fallback: Color,
+    respectGlobal: Boolean = true,
+    area: QoreGlassArea = QoreGlassArea.Cards,
+): Color = if (qoreAreaGlassEnabled(area, respectGlobal)) Color.Transparent else LookTheme.cardFill(fallback)
 
 /**
- * Draws a dark, legible tinted foundation and a directional highlight on the edge;
- * existing Look skins retain their original fill/outline and square-corner policy.
+ * Draws HiQore Liquid Glass 2.0 (or an installed global glass module's optical material)
+ * strictly behind the component's content so foreground text and icons remain crisp.
+ * Uses native AGSL optical material on Android 13+ and cached directional Compose brushes
+ * on Android 8-12 or Economy/AMOLED modes.
  */
 @Composable
 fun Modifier.qoreGlassSurface(
     shape: Shape,
     fallback: Color,
     respectGlobal: Boolean = true,
+    area: QoreGlassArea = QoreGlassArea.Cards,
+    cornerRadiusDp: Float = 20f,
 ): Modifier {
-    if (!qoreGlassEnabled(respectGlobal)) {
+    if (!qoreAreaGlassEnabled(area, respectGlobal)) {
         val border = LookTheme.border
         return clip(shape).background(LookTheme.cardFill(fallback))
             .then(if (border == null) Modifier else Modifier.border(border, shape))
     }
     val appearance = LocalQoreAppearance.current
+    val lowQuality = LocalBlurQuality.current == BlurQuality.LOW
+    val moduleGlass = rememberActiveModuleGlassForArea(area)
     val seed = if (appearance.mode == "dynamic") LocalQoreArtworkSeed.current else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
-    val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) { QoreGlassPolicy.tokens(appearance) }
-    val foundation = remember(tones, tokens, appearance.shade) {
-        lerp(tones.surface, Color.Black, appearance.shade * .26f)
+    val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) {
+        QoreGlassPolicy.tokens(appearance)
     }
-    val top = remember(tones, tokens, foundation, appearance.intensity) {
-        lerp(foundation, tones.glow, tokens.glowMix * appearance.intensity)
+    val config = remember(appearance, moduleGlass, area, lowQuality) {
+        if (moduleGlass != null) {
+            QoreGlassPolicy.fromModule(moduleGlass, area, lowQuality)
+        } else {
+            QoreGlassPolicy.opticalConfig(appearance, area, lowQuality)
+        }
     }
-    // Clamp translucency to preserve legibility when rendered over bright media.
-    val fill = remember(top, foundation, tokens) {
+    val foundation = remember(tones, appearance.shade, moduleGlass) {
+        if (moduleGlass != null) Color(0xFF131313) else lerp(tones.surface, Color.Black, appearance.shade * .26f)
+    }
+    if (Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
+        (moduleGlass != null || (appearance.glassBlur && appearance.glassStyle != "classic"))
+    ) {
+        return clip(shape).qoreNativeOpticalSurface(
+            config = config,
+            cornerRadiusDp = cornerRadiusDp,
+            foundation = foundation,
+            glowTone = tones.glow,
+            accentTone = tones.accent,
+        )
+    }
+    val top = remember(tones, tokens, foundation, appearance.intensity, config.veil) {
+        lerp(foundation, tones.glow, (tokens.glowMix * appearance.intensity + config.veil * 0.25f).coerceIn(0f, 0.65f))
+    }
+    val fillAlpha = if (appearance.economy || appearance.mode == "amoled") 1f else config.tintAlpha.coerceIn(0.72f, 1f)
+    val fill = remember(top, foundation, fillAlpha, config.glow, config.glowShape) {
+        val innerBoost = if (config.glowShape > 0.5f) config.glow * 1.4f else 0f
         Brush.verticalGradient(
             listOf(
-                top.copy(alpha = tokens.fillAlpha),
-                foundation.copy(alpha = tokens.fillAlpha),
+                lerp(top, Color.White, innerBoost.coerceIn(0f, 0.16f)).copy(alpha = fillAlpha),
+                foundation.copy(alpha = fillAlpha),
             ),
         )
     }
-    val edge = remember(tones, tokens) {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = tokens.edgeAlpha),
-                tones.accent.copy(alpha = tokens.accentEdge),
-                Color.White.copy(alpha = tokens.edgeAlpha * .24f),
-                tones.gold.copy(alpha = tokens.accentEdge * .45f),
-            ),
-        )
+    val rimStrength = (config.highlight * config.rimThick).coerceIn(0f, 1.5f)
+    val edgeAlpha = if (appearance.economy) tokens.edgeAlpha else (0.18f * rimStrength).coerceIn(0f, 0.56f)
+    val accentAlpha = if (appearance.economy) tokens.accentEdge else (0.14f * rimStrength * (0.5f + config.rimVivid)).coerceIn(0f, 0.48f)
+    val edge = remember(tones, edgeAlpha, accentAlpha, config.lightMode, config.rimReach) {
+        if (config.lightMode > 0.5f) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = edgeAlpha),
+                    tones.accent.copy(alpha = accentAlpha * 0.35f),
+                    Color.White.copy(alpha = edgeAlpha * 0.75f),
+                ),
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = edgeAlpha),
+                    tones.accent.copy(alpha = if (config.rimReach > 0f) accentAlpha * 0.30f else accentAlpha),
+                    Color.White.copy(alpha = if (config.rimReach > 0f) edgeAlpha * 0.10f else edgeAlpha * .24f),
+                    tones.gold.copy(alpha = if (config.rimReach > 0f) edgeAlpha * 0.85f else accentAlpha * .45f),
+                ),
+                start = Offset.Zero,
+                end = Offset(400f, 400f),
+            )
+        }
     }
     return clip(shape).background(fill, shape)
-        .then(if (tokens.edgeAlpha > 0f || tokens.accentEdge > 0f) Modifier.border(BorderStroke(1.dp, edge), shape) else Modifier)
+        .then(if (edgeAlpha > 0f || accentAlpha > 0f) Modifier.border(BorderStroke(1.dp, edge), shape) else Modifier)
 }

@@ -33,7 +33,7 @@ internal interface SkinSource {
     val glass: SkinGlass? get() = skin?.glass
 }
 
-/** a look's glass, compiled and ready for the bars: native RuntimeShader on 13+, transpiled glsl on 10-12, or static fallback */
+/** a look's glass, compiled and ready for bars and compatible app surfaces: native RuntimeShader on 13+, transpiled glsl on 10-12, or static fallback */
 @Immutable
 class ActiveGlass(
     val moduleId: String,
@@ -47,6 +47,7 @@ class ActiveGlass(
     val isNative: Boolean = true,
     val fallback: SkinGlassFallback? = null,
     val shaderSource: String? = null,
+    val wholeApp: Boolean = true,
 )
 
 /** one of the player's shaders, compiled as RuntimeShader on 13+ or transpiled glsl on 7-12, with its declared uniforms */
@@ -344,6 +345,7 @@ object ActiveSkin {
                         isNative = loaded.compiled.isNative,
                         fallback = parts.glass.fallback,
                         shaderSource = loaded.compiled.source,
+                        wholeApp = parts.glass.wholeApp,
                     )
                 } else null
                 glassProblem = loaded.compiled.problem?.let { glassSkin?.moduleId.orEmpty() to it }

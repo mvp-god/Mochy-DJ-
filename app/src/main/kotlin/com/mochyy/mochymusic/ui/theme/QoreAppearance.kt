@@ -35,9 +35,28 @@ internal val QoreGlassOpacityKey = floatPreferencesKey("hiqore_glass_opacity")
 internal val QoreGlassEdgeKey = floatPreferencesKey("hiqore_glass_edge")
 internal val QoreGlassBlurKey = booleanPreferencesKey("hiqore_glass_blur")
 internal val QoreMotionSpeedKey = floatPreferencesKey("hiqore_motion_speed")
+internal val QoreGlassStyleKey = stringPreferencesKey("hiqore_glass_style")
+internal val QoreGlassColorLiftKey = floatPreferencesKey("hiqore_glass_color_lift")
+internal val QoreGlassBendKey = stringPreferencesKey("hiqore_glass_bend")
+internal val QoreGlassRimStyleKey = stringPreferencesKey("hiqore_glass_rim_style")
+internal val QoreGlassRimWidthKey = floatPreferencesKey("hiqore_glass_rim_width")
+internal val QoreGlassDispersionKey = floatPreferencesKey("hiqore_glass_dispersion")
+internal val QoreGlassGlowModeKey = stringPreferencesKey("hiqore_glass_glow_mode")
+internal val QoreGlassGlowStrengthKey = floatPreferencesKey("hiqore_glass_glow_strength")
+internal val QoreGlassNavRoundedKey = booleanPreferencesKey("hiqore_glass_nav_rounded")
+internal val QoreGlassMiniRoundedKey = booleanPreferencesKey("hiqore_glass_mini_rounded")
+internal val QoreGlassPillModeKey = stringPreferencesKey("hiqore_glass_pill_mode")
+internal val QoreGlassPillPlainKey = booleanPreferencesKey("hiqore_glass_pill_plain")
+internal val QoreGlassBarsKey = booleanPreferencesKey("hiqore_glass_area_bars")
+internal val QoreGlassPlayerKey = booleanPreferencesKey("hiqore_glass_area_player")
+internal val QoreGlassOverlaysKey = booleanPreferencesKey("hiqore_glass_area_overlays")
+internal val QoreGlassCardsKey = booleanPreferencesKey("hiqore_glass_area_cards")
 
 internal fun qoreUnit(value: Float, fallback: Float = .5f): Float =
     if (value.isFinite()) value.coerceIn(0f, 1f) else fallback
+
+internal fun qoreRange(value: Float, min: Float, max: Float, fallback: Float): Float =
+    if (value.isFinite()) value.coerceIn(min, max) else fallback
 
 @Immutable
 data class QoreAppearance(
@@ -52,6 +71,22 @@ data class QoreAppearance(
     val glassEdge: Float = .5f,
     val glassBlur: Boolean = true,
     val motionSpeed: Float = .5f,
+    val glassStyle: String = "regular",
+    val glassColorLift: Float = 0.35f,
+    val glassBend: String = "smooth",
+    val glassRimStyle: String = "normal",
+    val glassRimWidth: Float = 0.6f,
+    val glassDispersion: Float = 0f,
+    val glassGlowMode: String = "none",
+    val glassGlowStrength: Float = 0.03f,
+    val glassNavRounded: Boolean = false,
+    val glassMiniRounded: Boolean = true,
+    val glassPillMode: String = "off",
+    val glassPillPlain: Boolean = false,
+    val glassBars: Boolean = true,
+    val glassPlayer: Boolean = true,
+    val glassOverlays: Boolean = true,
+    val glassCards: Boolean = true,
 ) {
     val economy: Boolean get() = profile == "economy"
     val immersive: Boolean get() = profile == "immersive"
@@ -90,9 +125,51 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (glassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
     val (glassBlur) = rememberPreference(QoreGlassBlurKey, true)
     val (speed) = rememberPreference(QoreMotionSpeedKey, .5f)
-    return QoreAppearance(mode, profile, global, qoreUnit(intensity, .68f),
-        qoreUnit(shade, .32f), motion, glassEnabled, qoreUnit(glassOpacity),
-        qoreUnit(glassEdge), glassBlur, qoreUnit(speed))
+    val (glassStyle) = rememberPreference(QoreGlassStyleKey, "regular")
+    val (glassColorLift) = rememberPreference(QoreGlassColorLiftKey, 0.35f)
+    val (glassBend) = rememberPreference(QoreGlassBendKey, "smooth")
+    val (glassRimStyle) = rememberPreference(QoreGlassRimStyleKey, "normal")
+    val (glassRimWidth) = rememberPreference(QoreGlassRimWidthKey, 0.6f)
+    val (glassDispersion) = rememberPreference(QoreGlassDispersionKey, 0f)
+    val (glassGlowMode) = rememberPreference(QoreGlassGlowModeKey, "none")
+    val (glassGlowStrength) = rememberPreference(QoreGlassGlowStrengthKey, 0.03f)
+    val (glassNavRounded) = rememberPreference(QoreGlassNavRoundedKey, false)
+    val (glassMiniRounded) = rememberPreference(QoreGlassMiniRoundedKey, true)
+    val (glassPillMode) = rememberPreference(QoreGlassPillModeKey, "off")
+    val (glassPillPlain) = rememberPreference(QoreGlassPillPlainKey, false)
+    val (glassBars) = rememberPreference(QoreGlassBarsKey, true)
+    val (glassPlayer) = rememberPreference(QoreGlassPlayerKey, true)
+    val (glassOverlays) = rememberPreference(QoreGlassOverlaysKey, true)
+    val (glassCards) = rememberPreference(QoreGlassCardsKey, true)
+    return QoreAppearance(
+        mode = mode,
+        profile = profile,
+        global = global,
+        intensity = qoreUnit(intensity, .68f),
+        shade = qoreUnit(shade, .32f),
+        motion = motion,
+        glassEnabled = glassEnabled,
+        glassOpacity = qoreUnit(glassOpacity),
+        glassEdge = qoreUnit(glassEdge),
+        glassBlur = glassBlur,
+        motionSpeed = qoreUnit(speed),
+        glassStyle = glassStyle,
+        glassColorLift = qoreRange(glassColorLift, 0f, 0.8f, 0.35f),
+        glassBend = glassBend,
+        glassRimStyle = glassRimStyle,
+        glassRimWidth = qoreRange(glassRimWidth, 0f, 2.5f, 0.6f),
+        glassDispersion = qoreRange(glassDispersion, 0f, 0.10f, 0f),
+        glassGlowMode = glassGlowMode,
+        glassGlowStrength = qoreRange(glassGlowStrength, 0f, 0.12f, 0.03f),
+        glassNavRounded = glassNavRounded,
+        glassMiniRounded = glassMiniRounded,
+        glassPillMode = glassPillMode,
+        glassPillPlain = glassPillPlain,
+        glassBars = glassBars,
+        glassPlayer = glassPlayer,
+        glassOverlays = glassOverlays,
+        glassCards = glassCards,
+    )
 }
 
 internal data class QoreColors(val surface: Color, val glow: Color, val accent: Color, val gold: Color)

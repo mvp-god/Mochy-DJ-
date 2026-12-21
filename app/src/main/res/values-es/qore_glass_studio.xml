@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_glass_studio_title">Glass Studio 2.0</string>
+    <string name="qore_glass_studio_subtitle">Motor óptico global para barras, reproductor, hojas, diálogos, Lyra y tarjetas</string>
+    <string name="qore_glass_preview_label">Vista previa óptica en vivo</string>
+    <string name="qore_glass_preview_caption">La refracción, el brillo del borde y el tinte legible se actualizan al instante</string>
+    <string name="qore_glass_style">Material del cristal</string>
+    <string name="qore_glass_style_regular">Regular (Óptico)</string>
+    <string name="qore_glass_style_clear">Claro (Fondo nítido)</string>
+    <string name="qore_glass_style_frosted">Esmerilado (Difuso suave)</string>
+    <string name="qore_glass_style_classic">Escarchado clásico (Plano)</string>
+    <string name="qore_glass_color_lift">Realce de color</string>
+    <string name="qore_glass_bend">Curvatura y refracción del borde</string>
+    <string name="qore_glass_bend_subtle">Sutil</string>
+    <string name="qore_glass_bend_smooth">Suave</string>
+    <string name="qore_glass_bend_strong">Intensa</string>
+    <string name="qore_glass_bend_off">Plana (Sin curvatura)</string>
+    <string name="qore_glass_rim_style">Iluminación del borde</string>
+    <string name="qore_glass_rim_normal">Normal (Diagonal equilibrada)</string>
+    <string name="qore_glass_rim_ios">Especular en esquinas (Estilo iOS)</string>
+    <string name="qore_glass_rim_coloros">Línea horizontal fina (Estilo ColorOS)</string>
+    <string name="qore_glass_rim_width">Grosor de luz de borde</string>
+    <string name="qore_glass_dispersion">Dispersión cromática</string>
+    <string name="qore_glass_glow_mode">Resplandor interior</string>
+    <string name="qore_glass_glow_none">Ninguno</string>
+    <string name="qore_glass_glow_vertical">Superior e inferior</string>
+    <string name="qore_glass_glow_all">Todos los bordes</string>
+    <string name="qore_glass_glow_strength">Intensidad del resplandor</string>
+    <string name="qore_glass_blur_quality">Calidad de desenfoque</string>
+    <string name="qore_glass_blur_high">Alta (Óptica completa)</string>
+    <string name="qore_glass_blur_low">Baja (Ahorro de batería)</string>
+    <string name="qore_glass_nav_rounded">Esquinas redondeadas en barra inferior</string>
+    <string name="qore_glass_mini_rounded">Esquinas redondeadas en minirreproductor</string>
+    <string name="qore_glass_pill_mode">Píldora óptica en pestaña activa</string>
+    <string name="qore_glass_pill_off">Desactivada</string>
+    <string name="qore_glass_pill_pressed">Solo al mantener pulsado</string>
+    <string name="qore_glass_pill_always">Siempre activa</string>
+    <string name="qore_glass_pill_plain">Píldora sin brillo de borde ni resplandor</string>
+    <string name="qore_glass_coverage_title">Superficies con cristal</string>
+    <string name="qore_glass_area_bars">Navegación, minirreproductor y barras superiores</string>
+    <string name="qore_glass_area_player">Reproductor expandido y controles de Lyra</string>
+    <string name="qore_glass_area_overlays">Menús, hojas inferiores y diálogos</string>
+    <string name="qore_glass_area_cards">Tarjetas, paneles y Lyra en Inicio</string>
+    <string name="qore_glass_credit">Modelo óptico inspirado en Vitro (Apache-2.0, Hedi Missaoui). El texto y los iconos permanecen nítidos sin deformación.</string>
+</resources>

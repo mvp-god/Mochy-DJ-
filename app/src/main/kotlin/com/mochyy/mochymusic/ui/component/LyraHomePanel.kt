@@ -43,6 +43,9 @@ import com.mochyy.mochymusic.models.QueueData
 import com.mochyy.mochymusic.playback.voice.LyraRefinementPolicy
 import com.mochyy.mochymusic.playback.dj.DjVoice
 import com.mochyy.mochymusic.playback.dj.LyraSessionStage
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
@@ -419,66 +422,100 @@ internal fun LyraHomePanel(
         }
         val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         val sheen = remember { Brush.verticalGradient(listOf(Color.White.copy(alpha = .11f), Color.Transparent, Color.Black.copy(alpha = .09f))) }
+        val cardGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+        val ambientGlassState = com.mochyy.mochymusic.LocalAmbientGlassState.current
         Card(modifier = modifier.fillMaxWidth(), shape = shape, colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-            Column(Modifier.fillMaxWidth().clip(shape).background(LyraPalette.panel).background(sheen)
-                .border(1.dp, LyraPalette.rim, shape).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                // The same glass surface fits both pages, including the taller text at large font scales.
-                HorizontalPager(state = pages, beyondViewportPageCount = 1, pageSpacing = 16.dp,
-                    modifier = Modifier.fillMaxWidth()) { page ->
-                    val guide = page == 1
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(Modifier.weight(1f)) {
-                                Text(if (guide) localized("Comandos", "Commands") else "Lyra", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
-                                Text(if (guide) "«${examples[sample]}»" else status, color = LyraPalette.pale,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .then(
+                        if (cardGlass) Modifier
+                        else Modifier.background(LyraPalette.panel).background(sheen).border(1.dp, LyraPalette.rim, shape)
+                    )
+            ) {
+                if (cardGlass) {
+                    QoreBackdropGlassBox(
+                        state = ambientGlassState,
+                        area = QoreGlassArea.Cards,
+                        cornerRadiusDp = 22f,
+                        fallbackColor = LyraPalette.panel,
+                        obscured = { obscured },
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    // The same glass surface fits both pages, including the taller text at large font scales.
+                    HorizontalPager(state = pages, beyondViewportPageCount = 1, pageSpacing = 16.dp,
+                        modifier = Modifier.fillMaxWidth()) { page ->
+                        val guide = page == 1
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (guide) localized("Comandos", "Commands") else "Lyra", color = Color.White,
+                                        style = MaterialTheme.typography.titleLarge)
+                                    Text(if (guide) "«${examples[sample]}»" else status, color = LyraPalette.pale,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                }
+                                LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel,
+                                    preparing = preparing, visible = !open && !obscured && pages.currentPage == page && !guide)
                             }
-                            LyraEmblem(if (guide) LyraVisualState.Idle else state, Modifier.size(66.dp), micLevel,
-                                preparing = preparing, visible = !open && !obscured && pages.currentPage == page && !guide)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
-                                colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
-                                onClick = {
-                                    if (guide) { message = ""; guideOpen = true; open = true }
-                                    else submit("sorpréndeme")
-                                }) {
-                                Text(if (guide) localized("Ver comandos", "Show commands") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
-                            }
-                            Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
-                                colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink.copy(alpha = .82f), contentColor = LyraPalette.pale),
-                                onClick = {
-                                    if (guide) sample = (sample + 1) % examples.size
-                                    else { query = ""; message = ""; guideOpen = false; open = true }
-                                }) {
-                                Text(if (guide) localized("Otro ejemplo", "Next example") else localized("Pedir música", "Request music"), maxLines = 1)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
+                                    onClick = {
+                                        if (guide) { message = ""; guideOpen = true; open = true }
+                                        else submit("sorpréndeme")
+                                    }) {
+                                    Text(if (guide) localized("Ver comandos", "Show commands") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
+                                }
+                                Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink.copy(alpha = .82f), contentColor = LyraPalette.pale),
+                                    onClick = {
+                                        if (guide) sample = (sample + 1) % examples.size
+                                        else { query = ""; message = ""; guideOpen = false; open = true }
+                                    }) {
+                                    Text(if (guide) localized("Otro ejemplo", "Next example") else localized("Pedir música", "Request music"), maxLines = 1)
+                                }
                             }
                         }
                     }
-                }
-                Row(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
-                    .clickable(onClickLabel = if (pages.currentPage == 0) localized("Ver comandos", "Show commands") else localized("Volver a Lyra", "Back to Lyra")) {
-                        scope.launch { pages.animateScrollToPage(1 - pages.currentPage) }
-                    }.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    repeat(2) { index ->
-                        val selected = index == pages.currentPage
-                        Box(Modifier.size(if (selected) 17.dp else 5.dp, 5.dp).clip(CircleShape)
-                            .background(if (selected) LyraPalette.lime else Color.White.copy(alpha = .45f)))
+                    Row(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
+                        .clickable(onClickLabel = if (pages.currentPage == 0) localized("Ver comandos", "Show commands") else localized("Volver a Lyra", "Back to Lyra")) {
+                            scope.launch { pages.animateScrollToPage(1 - pages.currentPage) }
+                        }.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        repeat(2) { index ->
+                            val selected = index == pages.currentPage
+                            Box(Modifier.size(if (selected) 17.dp else 5.dp, 5.dp).clip(CircleShape)
+                                .background(if (selected) LyraPalette.lime else Color.White.copy(alpha = .45f)))
+                        }
                     }
                 }
             }
         }
     }
-    if (open) AlertDialog(
+    if (open) {
+        val dialogGlass = qoreAreaGlassEnabled(QoreGlassArea.Overlays)
+        val dialogShape = RoundedCornerShape(26.dp)
+        AlertDialog(
         onDismissRequest = { if (!busy) { stopVoice(); open = false } },
-        modifier = Modifier.border(1.dp, LyraPalette.rim, RoundedCornerShape(26.dp)),
-        containerColor = LyraPalette.ink.copy(alpha = .94f),
+        modifier = if (dialogGlass) {
+            Modifier.qoreGlassSurface(
+                shape = dialogShape,
+                fallback = LyraPalette.ink.copy(alpha = .94f),
+                area = QoreGlassArea.Overlays,
+                cornerRadiusDp = 26f,
+            )
+        } else {
+            Modifier.border(1.dp, LyraPalette.rim, dialogShape)
+        },
+        containerColor = if (dialogGlass) Color.Transparent else LyraPalette.ink.copy(alpha = .94f),
         titleContentColor = Color.White,
         textContentColor = LyraPalette.pale,
-        shape = RoundedCornerShape(26.dp),
+        shape = dialogShape,
         title = {
+            ApplyQoreDialogWindowBlur(QoreGlassArea.Overlays)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 LyraEmblem(if (guideOpen) LyraVisualState.Idle else state, Modifier.size(84.dp), micLevel, preparing = preparing)
                 Text(if (guideOpen) localized("Comandos de Lyra", "Lyra commands") else "Lyra", style = MaterialTheme.typography.headlineSmall)
@@ -533,6 +570,7 @@ internal fun LyraHomePanel(
             Text(if (guideOpen) localized("Volver", "Back") else localized("Enviar", "Send"), color = LyraPalette.lime)
         } },
         dismissButton = { TextButton(enabled = !busy, onClick = { stopVoice(); open = false }) { Text(localized("Cerrar", "Close"), color = LyraPalette.pale) } },
-    )
+        )
+    }
 }
 

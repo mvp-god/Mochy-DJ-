@@ -47,8 +47,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 
 import kotlinx.coroutines.delay
+
+@Composable
+internal fun ApplyQoreDialogWindowBlur(area: com.mochyy.mochymusic.ui.theme.QoreGlassArea = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays) {
+    val enabled = com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(area)
+    val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        val blurPx = if (enabled && !appearance.economy && appearance.mode != "amoled" && appearance.glassBlur) 42 else 0
+        androidx.compose.runtime.SideEffect {
+            applyDialogWindowBlurApi31(view, blurPx)
+        }
+    }
+}
+
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
+private fun applyDialogWindowBlurApi31(view: android.view.View, radiusPx: Int) {
+    runCatching {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return
+        window.setBackgroundBlurRadius(radiusPx)
+    }
+}
 
 @Composable
 fun DefaultDialog(
@@ -64,17 +86,34 @@ fun DefaultDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ApplyQoreDialogWindowBlur()
+        val glassActive = com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays)
+        val fallback = AlertDialogDefaults.containerColor
+        val dialogShape = AlertDialogDefaults.shape
         Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = AlertDialogDefaults.shape,
-            color = com.mochyy.mochymusic.ui.theme.LookTheme.cardFill(AlertDialogDefaults.containerColor),
-            tonalElevation = if (com.mochyy.mochymusic.ui.theme.LookTheme.noGrey) 0.dp else AlertDialogDefaults.TonalElevation,
-            border = com.mochyy.mochymusic.ui.theme.LookTheme.border,
+            modifier = Modifier
+                .padding(24.dp)
+                .then(
+                    if (glassActive) {
+                        Modifier.qoreGlassSurface(
+                            shape = dialogShape,
+                            fallback = fallback,
+                            area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+                            cornerRadiusDp = 28f,
+                        )
+                    } else Modifier
+                ),
+            shape = dialogShape,
+            color = com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor(
+                fallback,
+                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+            ),
+            tonalElevation = if (glassActive || com.mochyy.mochymusic.ui.theme.LookTheme.noGrey) 0.dp else AlertDialogDefaults.TonalElevation,
+            border = if (glassActive) null else com.mochyy.mochymusic.ui.theme.LookTheme.border,
         ) {
             Column(
                 horizontalAlignment = horizontalAlignment,
-                modifier = modifier
-                    .padding(24.dp)
+                modifier = modifier.padding(24.dp),
             ) {
                 if (icon != null) {
                     CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.iconContentColor) {
@@ -189,11 +228,29 @@ fun ListDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyQoreDialogWindowBlur()
+        val glassActive = com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays)
+        val fallback = AlertDialogDefaults.containerColor
+        val dialogShape = AlertDialogDefaults.shape
         Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = AlertDialogDefaults.shape,
-            color = AlertDialogDefaults.containerColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation,
+            modifier = Modifier
+                .padding(24.dp)
+                .then(
+                    if (glassActive) {
+                        Modifier.qoreGlassSurface(
+                            shape = dialogShape,
+                            fallback = fallback,
+                            area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+                            cornerRadiusDp = 28f,
+                        )
+                    } else Modifier
+                ),
+            shape = dialogShape,
+            color = com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor(
+                fallback,
+                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+            ),
+            tonalElevation = if (glassActive) 0.dp else AlertDialogDefaults.TonalElevation,
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

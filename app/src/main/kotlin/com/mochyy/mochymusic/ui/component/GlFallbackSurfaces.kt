@@ -155,6 +155,7 @@ internal fun FallbackModuleChromeGlass(
     modifier: Modifier = Modifier,
     pill: ((Size) -> ChromePill?)? = null,
     obscuredOverride: (() -> Boolean)? = null,
+    cornerRadiusDp: Float? = null,
 ) {
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary.toArgb()
@@ -365,7 +366,11 @@ internal fun FallbackModuleChromeGlass(
                 u.sizeW = capW.toFloat()
                 u.sizeH = capH.toFloat()
                 u.margin = scaledMargin.toFloat()
-                u.radius = (outH / 2f).coerceAtLeast(1f)
+                u.radius = if (cornerRadiusDp != null && cornerRadiusDp >= 0f) {
+                    (cornerRadiusDp * density.density * actualScale).coerceIn(0f, minOf(outW, outH) / 2f)
+                } else {
+                    (outH / 2f).coerceAtLeast(1f)
+                }
                 u.density = density.density * actualScale
                 u.quality = if (low) 0f else 1f
                 u.kind = surface.kind

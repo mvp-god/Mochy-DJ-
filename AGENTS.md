@@ -108,4 +108,5 @@ All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkr
 - Report requirement status as implemented / partial / externally blocked / not implemented, with evidence. A green build is not proof of thermal, audio-path or visual behaviour; those need device measurements.
 - Do not claim TIDAL support without an authorised, documented playback path. Do not import third-party glass shaders (VitroGlass / Vitro) without a verified licence.
 - Thermal/energy policy lives in `PlaybackWorkBudget` (hysteresis); extend it instead of adding a second controller.
+- Global Glass Engine 2.0 (`QoreOpticalLens.kt`, `QoreGlass.kt`, `FrostedGlass.kt`) uses clean-room AGSL shaders compatible with Look modules (`docs/modules/vitroglass-global.zip`) and credits Vitro (Apache-2.0, Hedi Missaoui) for the optical model; keep foreground text/icons outside refractive RenderEffects.
 - Branch `hiqore-music-3.4.1-hifi-core`, versionCode 30401; the local VM cannot reach the Gradle host, so compile/tests are verified by GitHub Actions only.

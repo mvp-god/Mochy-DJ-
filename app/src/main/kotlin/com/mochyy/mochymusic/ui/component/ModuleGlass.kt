@@ -46,6 +46,7 @@ private class GlassEffectCache {
     var kind = -1f
     var density = -1f
     var blur = -1f
+    var cornerDp = Float.NaN
     var effect: RenderEffect? = null
 }
 
@@ -59,6 +60,8 @@ internal fun ModuleChromeGlass(
     surface: ChromeSurface,
     modifier: Modifier = Modifier,
     pill: ((Size) -> ChromePill?)? = null,
+    cornerRadiusDp: Float? = null,
+    chromeColor: Color? = null,
 ) {
     val density = LocalDensity.current
     val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary.toArgb()
@@ -67,11 +70,14 @@ internal fun ModuleChromeGlass(
     val blurPx = with(density) { glass.blurDp.dp.toPx() } * (if (low) 0.7f else 1f)
     // the shader may read this far past the bar, and the blur needs room past that so the edge isn't made up
     val margin = ceil(with(density) { glass.marginDp.dp.toPx() } + blurPx * 2f + 2f).toInt()
-    val chrome = (if (pureBlack) Color.Black else GlassChromeColor).toArgb()
+    val chrome = (if (pureBlack) Color.Black else (chromeColor ?: GlassChromeColor)).toArgb()
     var position by remember { mutableStateOf(Offset.Zero) }
     val cache = remember { GlassEffectCache() }
-    // each surface owns its RuntimeShader: uniforms are mutable, so sharing one lets nav/mini overwrite each other
-    val shader = remember(glass) { glass.shaderSource?.let(::createAgslShader) ?: glass.shader }
+    // each surface owns its RuntimeShader; keyed by source so slider moves update uniforms without recompiling SkSL
+    val shader = remember(glass.shaderSource) {
+        glass.shaderSource?.let { runCatching { createAgslShader(it) }.getOrNull() } ?: glass.shader
+    }
+    val cornerKey = cornerRadiusDp ?: -1f
 
     Box(
         modifier = modifier
@@ -87,9 +93,13 @@ internal fun ModuleChromeGlass(
                     val lit = if (glass.drawsPill) pill?.invoke(Size(size.width - margin * 2f, size.height - margin * 2f)) else null
                     if (cache.effect == null || cache.glass !== glass || cache.width != size.width || cache.height != size.height ||
                         cache.margin != margin || cache.low != low || cache.chrome != chrome || cache.accent != accent ||
-                        cache.pillRect != lit?.rect || cache.pillShown != (lit?.shown ?: 0f) || cache.pillLift != (lit?.lift ?: 0f) || cache.kind != surface.kind || cache.density != density.density || cache.blur != blurPx
+                        cache.pillRect != lit?.rect || cache.pillShown != (lit?.shown ?: 0f) || cache.pillLift != (lit?.lift ?: 0f) ||
+                        cache.kind != surface.kind || cache.density != density.density || cache.blur != blurPx || cache.cornerDp != cornerKey
                     ) {
-                        cache.effect = glassEffect(glass, shader, size, margin.toFloat(), density.density, low, chrome, accent, surface.kind, blurPx, lit)
+                        cache.effect = glassEffect(
+                            glass, shader, size, margin.toFloat(), density.density, low,
+                            chrome, accent, surface.kind, blurPx, lit, cornerRadiusDp,
+                        )
                         cache.pillRect = lit?.rect
                         cache.pillShown = lit?.shown ?: 0f
                         cache.pillLift = lit?.lift ?: 0f
@@ -103,6 +113,7 @@ internal fun ModuleChromeGlass(
                         cache.kind = surface.kind
                         cache.density = density.density
                         cache.blur = blurPx
+                        cache.cornerDp = cornerKey
                     }
                     renderEffect = cache.effect
                 },
@@ -138,12 +149,19 @@ private fun glassEffect(
     kind: Float,
     blur: Float,
     pill: ChromePill?,
+    cornerRadiusDp: Float?,
 ): RenderEffect {
     val shader = surfaceShader ?: return android.graphics.RenderEffect.createOffsetEffect(0f, 0f).asComposeRenderEffect()
     fun set(block: () -> Unit) = runCatching(block)
+    val maxCorner = (minOf(size.width, size.height) / 2f - margin).coerceAtLeast(1f)
+    val radiusPx = if (cornerRadiusDp != null && cornerRadiusDp >= 0f) {
+        (cornerRadiusDp * density).coerceIn(0f, maxCorner)
+    } else {
+        (size.height / 2f - margin).coerceAtLeast(1f)
+    }
     set { shader.setAgslUniform("size", size.width, size.height) }
     set { shader.setAgslUniform("margin", margin) }
-    set { shader.setAgslUniform("radius", (size.height / 2f - margin).coerceAtLeast(1f)) }
+    set { shader.setAgslUniform("radius", radiusPx) }
     set { shader.setAgslUniform("density", density) }
     set { shader.setAgslUniform("quality", if (low) 0f else 1f) }
     set { shader.setAgslColorUniform("chrome", chrome) }

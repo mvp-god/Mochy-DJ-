@@ -98,6 +98,8 @@ internal object SkinParser {
     private fun glass(o: JsonObject): SkinGlass? {
         val shader = o.string("shader")?.takeIf { name -> ShaderKinds.any { name.endsWith(it, ignoreCase = true) } } ?: return null
         val change = glassChange(o)
+        val scope = o.string("scope")?.trim()?.lowercase()
+        val wholeApp = scope != "bars" && scope != "bar" && scope != "chrome" && scope != "nav"
         // a glass that draws its own edge can turn off mochy's hairline and shadow, or the bars get two edges
         return SkinGlass(
             shader = shader,
@@ -107,6 +109,7 @@ internal object SkinParser {
             outline = o.bool("outline") ?: true,
             shadow = o.bool("shadow") ?: true,
             fallback = glassFallback(o["fallback"]),
+            wholeApp = wholeApp,
         )
     }
 
