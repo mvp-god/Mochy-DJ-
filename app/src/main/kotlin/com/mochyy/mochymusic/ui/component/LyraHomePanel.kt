@@ -439,7 +439,7 @@ internal fun LyraHomePanel(
                         state = ambientGlassState,
                         area = QoreGlassArea.Cards,
                         cornerRadiusDp = 22f,
-                        fallbackColor = LyraPalette.panel,
+                        fallbackColor = LyraPalette.ink,
                         obscured = { obscured },
                         modifier = Modifier.matchParentSize(),
                     )

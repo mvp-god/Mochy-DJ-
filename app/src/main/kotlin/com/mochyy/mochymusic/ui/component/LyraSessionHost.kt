@@ -116,7 +116,7 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
                         if (glassActive) {
                             Modifier.qoreGlassSurface(
                                 shape = shape,
-                                fallback = LyraPalette.panel,
+                                fallback = LyraPalette.ink,
                                 area = QoreGlassArea.Overlays,
                                 cornerRadiusDp = 28f,
                             )
