@@ -203,4 +203,21 @@ class QoreGlassEngineTest {
         assertTrue(defaultSkin?.glass?.wholeApp == true)
         assertFalse(barsSkin?.glass?.wholeApp ?: true)
     }
+    @Test fun nestedWellsKeepSelectedControlsDistinctAcrossProfiles() {
+        for (appearance in listOf(QoreAppearance(profile = "balanced"),
+            QoreAppearance(profile = "immersive"), QoreAppearance(profile = "economy"),
+            QoreAppearance(mode = "amoled"))) {
+            val normal = QoreGlassPolicy.nestedWellAlpha(appearance, false)
+            val selected = QoreGlassPolicy.nestedWellAlpha(appearance, true)
+            assertTrue(normal in 0f..0.2f)
+            assertTrue(selected in 0f..0.2f)
+            assertTrue(selected > normal)
+        }
+    }
+
+    @Test fun nestedWellEconomyAndAmoledRemainDistinct() {
+        assertEquals(0.09f, QoreGlassPolicy.nestedWellAlpha(QoreAppearance(profile = "economy"), false), 0.001f)
+        assertEquals(0.06f, QoreGlassPolicy.nestedWellAlpha(QoreAppearance(mode = "amoled"), false), 0.001f)
+        assertEquals(0.16f, QoreGlassPolicy.nestedWellAlpha(QoreAppearance(profile = "immersive"), true), 0.001f)
+    }
 }

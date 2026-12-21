@@ -34,6 +34,7 @@ import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 
 @Composable
 fun Material3MenuGroup(
@@ -78,9 +79,11 @@ internal fun MenuItemRow(
             .then(
                 // The containing sheet already owns the optical background. Use a
                 // matching tonal row without a separate AGSL shader or backdrop capture.
-                if (glass) Modifier.clip(rowShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .84f))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rowShape)
+                if (glass) Modifier.qoreNestedGlassWell(
+                    shape = rowShape,
+                    fallback = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .84f),
+                    area = QoreGlassArea.Overlays,
+                )
                 else Modifier.clip(rowShape).background(MenuRowSurface)
                     .then(if (rowBorder != null) Modifier.border(rowBorder, rowShape) else Modifier)
             )

@@ -192,6 +192,14 @@ internal object QoreGlassPolicy {
         return enabled(appearance, respectGlobal, lookOverride) && areaFlag(appearance, area)
     }
 
+    // Inner controls already have an optical parent. A small tonal fill and rim preserve
+    // separation without introducing another shader or screen capture.
+    fun nestedWellAlpha(appearance: QoreAppearance, selected: Boolean): Float = when {
+        appearance.mode == "amoled" -> if (selected) 0.14f else 0.06f
+        appearance.economy -> if (selected) 0.18f else 0.09f
+        else -> if (selected) 0.16f else 0.075f
+    }
+
     // A disabled Qore material restores legacy chrome; modules must retain their own capture.
     fun backdropCapture(appearance: QoreAppearance, nativeGlass: Boolean, moduleGlass: Boolean): Boolean =
         moduleGlass || !nativeGlass || tokens(appearance).nativeBlur
@@ -451,6 +459,32 @@ fun qoreGlassContainerColor(
     respectGlobal: Boolean = true,
     area: QoreGlassArea = QoreGlassArea.Cards,
 ): Color = if (qoreAreaGlassEnabled(area, respectGlobal)) Color.Transparent else LookTheme.cardFill(fallback)
+
+/**
+ * Lightweight nested control for a glass parent. Keep native optics on outer containers and
+ * preserve the installed Look/module's own colours and borders.
+ */
+@Composable
+internal fun Modifier.qoreNestedGlassWell(
+    shape: Shape,
+    fallback: Color,
+    area: QoreGlassArea = QoreGlassArea.Overlays,
+    selected: Boolean = false,
+): Modifier {
+    if (!qoreAreaGlassEnabled(area) || rememberActiveModuleGlassForArea(area) != null) {
+        val border = LookTheme.border
+        return clip(shape).background(LookTheme.cardFill(fallback), shape)
+            .then(if (border == null) Modifier else Modifier.border(border, shape))
+    }
+    val appearance = LocalQoreAppearance.current
+    val seed = if (appearance.mode == "dynamic") qoreGlassArtworkSeed(area) else Color.Unspecified
+    val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
+    val alpha = QoreGlassPolicy.nestedWellAlpha(appearance, selected)
+    val fill = if (selected) lerp(Color.White, tones.accent, 0.28f).copy(alpha = alpha)
+        else Color.White.copy(alpha = alpha)
+    val rim = if (selected) tones.accent.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.12f)
+    return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
+}
 
 /**
  * Draws HiQore Liquid Glass 2.0 (or an installed global glass module's optical material)

@@ -433,7 +433,9 @@ fun GlassPillBackground(
     }
     val (legacyDisableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
     val disableBlur = legacyDisableBlur || !qoreBackdropCaptureEnabled()
-    if (disableBlur && progressive == null) {
+    // No blur radius remains in this mode, including progressive bars. Preserve their
+    // supplied mask/colours without constructing a downscaled or multi-band blur pipeline.
+    if (disableBlur) {
         val clipped = if (shape != null) modifier.clip(shape) else modifier.clipToBounds()
         Spacer(
             modifier = clipped
