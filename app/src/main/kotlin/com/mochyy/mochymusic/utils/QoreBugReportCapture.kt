@@ -78,6 +78,7 @@ internal suspend fun captureQoreBugReport(
             nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisDiagnostics.snapshot(),
             optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
             display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),
+            visual = com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.snapshot(),
         )
     )
 }

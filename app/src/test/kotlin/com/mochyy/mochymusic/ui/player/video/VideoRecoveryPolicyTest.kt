@@ -83,4 +83,21 @@ class VideoRecoveryPolicyTest {
         assertEquals(3L, checkpoints.position(c))
         assertEquals(1L, checkpoints.position(a))
     }
+    @Test fun syncedOutroLoopsButNegativeIntroRemainsMapped() {
+        assertEquals(12_000L, VideoRecoveryPolicy.synchronizedLoopTarget(72_000L, 60_000L))
+        assertEquals(-500L, VideoRecoveryPolicy.synchronizedLoopTarget(-500L, 60_000L))
+        assertEquals(0L, VideoRecoveryPolicy.synchronizedLoopTarget(60_000L, 60_000L))
+    }
+
+    @Test fun visualDiagnosticsCountEventsRatherThanTrackData() {
+        val before = VisualPlaybackDiagnostics.snapshot()
+        VisualPlaybackDiagnostics.load(independent = true, retry = true, restored = true)
+        VisualPlaybackDiagnostics.manualFailure()
+        val after = VisualPlaybackDiagnostics.snapshot()
+        assertEquals(before.independentLoads + 1L, after.independentLoads)
+        assertEquals(before.retries + 1L, after.retries)
+        assertEquals(before.restores + 1L, after.restores)
+        assertEquals(before.manualFailures + 1L, after.manualFailures)
+        assertEquals(before.audioSeeks, after.audioSeeks)
+    }
 }

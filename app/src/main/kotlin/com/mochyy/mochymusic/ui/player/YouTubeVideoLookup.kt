@@ -146,7 +146,7 @@ fun rememberSongVideoLookup(
     }
     var searching by remember(mediaId, pick, enabled, isVideoSong, revision) { mutableStateOf(enabled && found == null) }
     LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick, revision) {
-        if (!enabled || mediaId.isBlank() || !CatalogBackend.isAvailable.value) {
+        if (!enabled || pick == NoVideoPick || mediaId.isBlank() || !CatalogBackend.isAvailable.value) {
             found = null
             searching = false
             return@LaunchedEffect
@@ -158,6 +158,16 @@ fun rememberSongVideoLookup(
         searching = true
         delay(LookupSettleMs)
         found = lookUpVideo(mediaId, title, artist, isVideoSong)
+        // Explicit choices are not ranked or duration-filtered. Retry transient catalog failures
+        // before showing the fallback, without replacing the user's saved choice.
+        if (pick != null && pick != NoVideoPick) {
+            for (backoff in listOf(500L, 1_500L)) {
+                if (found != null) break
+                delay(backoff)
+                found = lookUpVideo(mediaId, title, artist, isVideoSong)
+            }
+            if (found == null) com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.manualFailure()
+        }
         searching = false
     }
     val video = found
@@ -202,7 +212,7 @@ internal suspend fun lookUpVideo(mediaId: String, title: String, artist: String,
         val picked = edit?.videoId
         if (picked == null && !isVideoSong && (title.isBlank() || artist.isBlank())) return@withLock null
         val resolved = when {
-            picked != null -> ownMusicVideo(picked)
+            picked != null -> kotlinx.coroutines.withTimeoutOrNull(3_500L) { ownMusicVideo(picked) }
             isVideoSong -> ownMusicVideo(mediaId)
             else -> findOfficialMusicVideo(title, artist)
         }

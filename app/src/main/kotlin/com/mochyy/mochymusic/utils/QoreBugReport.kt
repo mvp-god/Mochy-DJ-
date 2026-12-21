@@ -49,6 +49,7 @@ internal data class QoreReportSnapshot(
     val nativeAnalysis: com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot? = null,
     val optionalAudioPrefetch: Boolean? = null,
     val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
+    val visual: com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -138,6 +139,16 @@ internal object QoreBugReport {
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
+        appendLine()
+        appendLine("[Visual playback | since player process start]")
+        val visual = snapshot.visual
+        appendLine("Independent video loads: ${value(visual?.independentLoads)}")
+        appendLine("Synchronized video loads: ${value(visual?.synchronizedLoads)}")
+        appendLine("Audio-driven video seeks: ${value(visual?.audioSeeks)}")
+        appendLine("Video reload attempts: ${value(visual?.retries)}")
+        appendLine("Visual position restores: ${value(visual?.restores)}")
+        appendLine("Video player errors: ${value(visual?.errors)}")
+        appendLine("Manual video lookup failures: ${value(visual?.manualFailures)}")
         appendLine()
         appendLine("[Neural analysis | since player process start]")
         val neural = snapshot.neural

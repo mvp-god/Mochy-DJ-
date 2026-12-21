@@ -269,11 +269,10 @@ private fun videoItems(): List<SettingsItem> {
         // right under the background switch it belongs to, a sub row only joins the row just above it
         switchItem(
             key = "Timestamp matching",
-            title = stringResource(R.string.appearance_timestamp_matching),
+            title = stringResource(R.string.qore_background_sync_song),
             icon = painterResource(R.drawable.lyrics),
             checked = lyricsSync,
             onCheckedChange = onLyricsSyncChange,
-            subOptionOf = playVideoBackground,
         ),
         videoQualityItem(),
         switchItem(

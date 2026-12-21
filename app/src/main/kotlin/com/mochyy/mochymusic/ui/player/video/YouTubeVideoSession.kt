@@ -192,6 +192,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            VisualPlaybackDiagnostics.playerError()
             invalidateFrame()
             // fresh links won't help a decoder that can't take this size, a smaller one usually plays
             if (isDecoderError(error) && stepDown()) return
@@ -257,6 +258,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
             val manualRestart = newAttempt && (!hadFrame || p.playbackState != Player.STATE_READY)
             if (!retry && !manualRestart && !keyChanged && this.streams == streams && reusable) return@post
+            VisualPlaybackDiagnostics.load(independent = visualKey != null, retry = retry,
+                restored = visualKey != null && visualPosition > 0L)
             this.streams = streams
             this.quality = quality
             this.autoCap = autoCap
@@ -436,14 +439,14 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         val duration = p.duration
         val now = SystemClock.elapsedRealtime()
         val raw = targetMs?.let { it + if (playing) ((now - sampledAt) * songSpeed).toLong() else 0L }
-        // A mapped intro/outro is held at its boundary rather than playing past the video.
-        val running = playing && owner != null && (raw == null || duration <= 0L || raw in 0L until duration)
+        // A negative mapped intro may wait; a shorter/exhausted video loops.
+        val running = playing && owner != null && (raw == null || duration <= 0L || raw >= 0L)
         if (p.playWhenReady != running) p.playWhenReady = running
         if (raw == null || duration <= 0L || owner == null || p.playbackState == Player.STATE_IDLE) {
             setSpeed(p, songSpeed)
             return
         }
-        val expected = VideoRecoveryPolicy.clamp(raw, duration)
+        val expected = VideoRecoveryPolicy.clamp(VideoRecoveryPolicy.synchronizedLoopTarget(raw, duration), duration)
         // waiting for data after a seek or a slowdown: seeking again now throws away what's on its way, which is what froze the picture
         if (p.playbackState == Player.STATE_BUFFERING) {
             if (seekStartedAt != 0L && now - seekStartedAt > SeekGiveUpMs) seekStartedAt = 0L
@@ -455,7 +458,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             // Do not aim past the remaining video when recovering from an ended state.
             val lead = if (running && !ended) (seekLatencyMs * songSpeed).toLong().coerceIn(0L, MaxLeadMs) else 0L
             seekStartedAt = now
-            p.seekTo(VideoRecoveryPolicy.clamp(expected + lead, duration))
+            // Near a loop boundary, seeking to the final frame causes repeat stalls.
+            val seekTarget = if (expected + lead < duration) expected + lead else expected
+            VisualPlaybackDiagnostics.audioSeek()
+            p.seekTo(VideoRecoveryPolicy.clamp(seekTarget, duration))
             setSpeed(p, songSpeed)
             return
         }

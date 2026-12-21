@@ -175,4 +175,13 @@ class QoreBugReportTest {
         assertTrue(report.contains("BEAT_INFERENCE wall time (ms): 800"))
         assertTrue(report.contains("VOCAL_INFERENCE wall time (ms): Unavailable"))
     }
+    @Test fun visualReportContainsOnlyTypedProcessCounters() {
+        val report = QoreBugReport.render(base.copy(visual =
+            com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot(3L, 2L, 0L, 1L, 2L, 0L, 1L)
+        ))
+        assertTrue(report.contains("Independent video loads: 3"))
+        assertTrue(report.contains("Audio-driven video seeks: 0"))
+        assertTrue(report.contains("Manual video lookup failures: 1"))
+        assertTrue(QoreBugReport.render(base).contains("Independent video loads: Unavailable"))
+    }
 }

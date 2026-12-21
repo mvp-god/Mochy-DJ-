@@ -10,7 +10,12 @@ internal object VideoRecoveryPolicy {
         else positionMs.coerceIn(0L, durationMs - 1L)
 
     fun synchronizedTarget(songMs: Long, durationMs: Long, positionAt: ((Long) -> Long)?): Long? =
-        positionAt?.invoke(songMs) ?: if (durationMs > 0L) songMs.coerceAtLeast(0L) % durationMs else null
+        positionAt?.invoke(songMs)?.let { synchronizedLoopTarget(it, durationMs) }
+            ?: if (durationMs > 0L) songMs.coerceAtLeast(0L) % durationMs else null
+
+    // Preserve a negative mapped intro hold, but loop rather than stalling at an exhausted outro.
+    fun synchronizedLoopTarget(positionMs: Long, durationMs: Long): Long =
+        if (durationMs > 0L && positionMs >= durationMs) positionMs % durationMs else positionMs
 
     // Independent video repeats by its own duration, including a refreshed link at its old end.
     fun independentStart(positionMs: Long, durationMs: Long): Long =
