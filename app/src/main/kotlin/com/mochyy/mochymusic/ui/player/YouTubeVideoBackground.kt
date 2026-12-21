@@ -52,7 +52,7 @@ fun YouTubeVideoBackground(
     androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
     val currentFailure by rememberUpdatedState(onFailure)
     // Give a normal seek/buffer time to recover; only fall back after a bounded retry window.
-    androidx.compose.runtime.LaunchedEffect(session, isPlaying, video.selectionRevision) {
+    androidx.compose.runtime.LaunchedEffect(session, isPlaying, video.selectionRevision, video.syncWithSong) {
         if (isPlaying) {
             androidx.compose.runtime.snapshotFlow { !session.hasFrame || session.isStalled }.collectLatest { waiting ->
                 if (!waiting) return@collectLatest
@@ -65,7 +65,7 @@ fun YouTubeVideoBackground(
     }
     val playing by rememberUpdatedState(isPlaying)
     val cap = if (com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.economy) 480 else BackgroundAutoCap
-    DriveYouTubeVideo(session, video, isPlaying, autoCap = cap)
+    DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = !video.syncWithSong)
     Box(modifier = modifier) {
         YouTubeVideoSurface(
             session = session,

@@ -36,6 +36,8 @@ class SongVideo(
     val streams: VideoStreams,
     val positionAt: ((songPositionMs: Long) -> Long)?,
     val selectionRevision: Long = 0L,
+    val songId: String = videoId,
+    val syncWithSong: Boolean = true,
 )
 
 object YouTubeVideoUrlCache {
@@ -159,8 +161,12 @@ fun rememberSongVideoLookup(
         searching = false
     }
     val video = found
-    val positionAt = if (video != null) rememberVideoTimeline(mediaId, video.videoId) else null
-    val songVideo = remember(video, positionAt, revision) { video?.let { SongVideo(it.videoId, it.streams, positionAt, revision) } }
+    val syncWithSong by rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
+    // Off means no audio or lyric mapping work, not just a different mapping.
+    val positionAt = if (video != null && syncWithSong) rememberVideoTimeline(mediaId, video.videoId) else null
+    val songVideo = remember(video, positionAt, revision, mediaId, syncWithSong) {
+        video?.let { SongVideo(it.videoId, it.streams, positionAt, revision, mediaId, syncWithSong) }
+    }
     return remember(songVideo, searching, revision) { SongVideoLookup(songVideo, searching, revision) }
 }
 
@@ -208,18 +214,12 @@ internal suspend fun lookUpVideo(mediaId: String, title: String, artist: String,
 private fun rememberVideoTimeline(mediaId: String, videoId: String): ((Long) -> Long)? {
     val playerConnection = LocalPlayerConnection.current ?: return null
     if (videoId == mediaId) return null
-    val lyricsSyncEnabled by rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
 
     var lyricTimeline by remember(mediaId, videoId) { mutableStateOf<LyricVideoTimeline?>(null) }
     var audioMap by remember(mediaId, videoId) { mutableStateOf<com.mochyy.mochymusic.lyrics.SongVideoMap?>(null) }
-    LaunchedEffect(mediaId, videoId, currentLyrics?.lyrics, lyricsSyncEnabled) {
+    LaunchedEffect(mediaId, videoId, currentLyrics?.lyrics) {
         val lyricsRaw = currentLyrics?.lyrics?.takeIf { it.isNotBlank() && it != LYRICS_NOT_FOUND }
-        if (!lyricsSyncEnabled) {
-            lyricTimeline = null
-            audioMap = null
-            return@LaunchedEffect
-        }
         val timeline = if (lyricsRaw == null) {
             null
         } else {

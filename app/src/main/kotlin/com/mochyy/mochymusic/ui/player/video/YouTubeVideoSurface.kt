@@ -80,6 +80,7 @@ fun DriveYouTubeVideo(
     video: SongVideo,
     isPlaying: Boolean,
     autoCap: Int,
+    independentVisual: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
@@ -89,16 +90,17 @@ fun DriveYouTubeVideo(
     val positionAt by rememberUpdatedState(video.positionAt)
     val currentQuality by rememberUpdatedState(quality)
     val currentAutoCap by rememberUpdatedState(autoCap)
+    val visualKey = if (independentVisual) VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision) else null
     var streams by remember(video.videoId, video.selectionRevision) { mutableStateOf(video.streams) }
     LaunchedEffect(video.streams, video.selectionRevision) { if (!video.streams.isExpired) streams = video.streams }
 
     fun target(songMs: Long): Long? {
         val duration = streams.durationMs
-        return positionAt?.invoke(songMs) ?: if (duration > 0L) songMs % duration else null
+        return VideoRecoveryPolicy.synchronizedTarget(songMs, duration, positionAt)
     }
 
     val syncLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, streams, video.selectionRevision, syncLifecycle) {
+    LaunchedEffect(session, streams, video.selectionRevision, visualKey, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (streams.isExpired) {
                 val fresh = CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
@@ -108,14 +110,15 @@ fun DriveYouTubeVideo(
                 }
             }
             session.load(streams, currentQuality, currentAutoCap,
-                target(playerConnection.player.currentPosition) ?: 0L, video.selectionRevision)
+                if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
+                video.selectionRevision, visualKey = visualKey, playIndependent = running)
         }
     }
     LaunchedEffect(session, quality, autoCap, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.setQuality(quality, autoCap) }
     }
 
-    LaunchedEffect(session, video.selectionRevision, syncLifecycle) {
+    LaunchedEffect(session, video.selectionRevision, visualKey, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // A recovered first frame cancels any pending backoff, and a failed lookup also consumes a retry.
             snapshotFlow { session.failures }.collectLatest { count ->
@@ -126,23 +129,30 @@ fun DriveYouTubeVideo(
                     streams = refreshed
                     // Explicit retry even when the backend returned the very same URL/source.
                     session.load(refreshed, currentQuality, currentAutoCap,
-                        target(playerConnection.player.currentPosition) ?: 0L, video.selectionRevision, retry = true)
+                        if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
+                        video.selectionRevision, retry = true, visualKey = visualKey, playIndependent = running)
                 } else {
                     session.requestRecovery()
                 }
             }
         }
     }
-    LaunchedEffect(session, video.selectionRevision, syncLifecycle) {
+    LaunchedEffect(session, video.selectionRevision, visualKey, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
-                while (isActive) {
-                    val player = playerConnection.player
-                    session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
-                    delay(SyncIntervalMs)
+                if (visualKey != null) {
+                    // No song seek, speed, or periodic clock reads in independent background mode.
+                    snapshotFlow { running }.collect { session.setIndependentPlayback(visualKey, it) }
+                } else {
+                    while (isActive) {
+                        val player = playerConnection.player
+                        session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
+                        delay(SyncIntervalMs)
+                    }
                 }
             } finally {
-                if (!syncLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                if (visualKey != null) session.setIndependentPlayback(visualKey, false)
+                else if (!syncLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
                     session.sync(null, 1f, false)
             }
         }

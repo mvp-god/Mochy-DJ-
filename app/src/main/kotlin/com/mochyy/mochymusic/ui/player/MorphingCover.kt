@@ -500,7 +500,7 @@ fun MorphingCover(
     // A failed attempt can fall back to Canvas, but can be retried on a new selection or visible session.
     var failedBackgroundId by remember(
         trackInfo.mediaId, signatureMode, forceVideoBackground, candidateVideo?.videoId,
-        candidateVideoLookup.selectionRevision, playVideoBackground, videoForeground,
+        candidateVideoLookup.selectionRevision, candidateVideo?.syncWithSong, playVideoBackground, videoForeground,
     ) { mutableStateOf<String?>(null) }
     val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture

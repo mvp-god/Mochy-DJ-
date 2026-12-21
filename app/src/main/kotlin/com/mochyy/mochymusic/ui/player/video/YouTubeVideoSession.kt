@@ -140,6 +140,27 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var released = false
     private var selectionRevision = Long.MIN_VALUE
     private var frameNotBeforeMs = 0L
+    private var visualKey: VisualPlaybackKey? = null
+    private var independentPlaying = false
+
+    private fun saveVisualPosition() {
+        val key = visualKey ?: return
+        val p = player ?: return
+        independentCheckpoints.save(key, p.currentPosition)
+    }
+
+    private fun applyIndependentPlayback(p: ExoPlayer) {
+        setSpeed(p, 1f)
+        p.playWhenReady = independentPlaying && owner != null
+    }
+
+    // Only the driver for this exact selection can change the independent clock.
+    fun setIndependentPlayback(key: VisualPlaybackKey, playing: Boolean) = handler.post {
+        if (released || visualKey != key) return@post
+        independentPlaying = playing
+        player?.let(::applyIndependentPlayback)
+        if (!playing) saveVisualPosition()
+    }
 
     private fun invalidateFrame() {
         frameNotBeforeMs = SystemClock.elapsedRealtime()
@@ -207,6 +228,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         startMs: Long,
         attemptRevision: Long = 0L,
         retry: Boolean = false,
+        visualKey: VisualPlaybackKey? = null,
+        playIndependent: Boolean = false,
     ) {
         if (loaded != streams) {
             loaded = streams
@@ -221,17 +244,28 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 main.post { failures = 0 }
             }
             val p = player ?: buildPlayer().also { player = it }
+            val previousKey = this.visualKey
+            val sameVisual = visualKey != null && visualKey == previousKey
+            val keyChanged = visualKey != previousKey
+            if (keyChanged) saveVisualPosition()
+            val visualPosition = if (sameVisual) p.currentPosition else
+                visualKey?.let(independentCheckpoints::position) ?: 0L
+            this.visualKey = visualKey
+            independentPlaying = visualKey != null && playIndependent
+            if (visualKey != null) applyIndependentPlayback(p)
             // Identical streams are reusable while healthy, but not after a playback error.
             val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
             val manualRestart = newAttempt && (!hadFrame || p.playbackState != Player.STATE_READY)
-            if (!retry && !manualRestart && this.streams == streams && reusable) return@post
+            if (!retry && !manualRestart && !keyChanged && this.streams == streams && reusable) return@post
             this.streams = streams
             this.quality = quality
             this.autoCap = autoCap
             applyQuality(p)
             invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(streams), VideoRecoveryPolicy.clamp(startMs, streams.durationMs))
+            val start = if (visualKey != null) VideoRecoveryPolicy.independentStart(visualPosition, streams.durationMs)
+                else VideoRecoveryPolicy.clamp(startMs, streams.durationMs)
+            p.setMediaSource(mediaSourceFor(streams), start)
             p.prepare()
         }
     }
@@ -278,6 +312,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 frameSurface = null
                 invalidateFrame()
                 player?.playWhenReady = false
+                saveVisualPosition()
             }
         }
         surface?.release()
@@ -290,9 +325,11 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         owner = texture
         frameSurface = surfaces[texture]
         surfaces[texture]?.let { player?.setVideoSurface(it) }
+        if (visualKey != null) player?.let(::applyIndependentPlayback)
     }
 
     internal fun release() = handler.post {
+        saveVisualPosition()
         released = true
         frameSurface = null
         invalidateFrame()
@@ -387,6 +424,15 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun syncNow(targetMs: Long?, songSpeed: Float, playing: Boolean, sampledAt: Long) {
         val p = player ?: return
+        if (visualKey != null) {
+            // Activity STOP still pauses every player; stale song ticks cannot seek this one.
+            if (targetMs == null && !playing) {
+                independentPlaying = false
+                applyIndependentPlayback(p)
+                saveVisualPosition()
+            }
+            return
+        }
         val duration = p.duration
         val now = SystemClock.elapsedRealtime()
         val raw = targetMs?.let { it + if (playing) ((now - sampledAt) * songSpeed).toLong() else 0L }
@@ -422,6 +468,11 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         if (abs(value - speed) < 0.004f) return
         speed = value
         p.setPlaybackSpeed(value)
+    }
+
+    private companion object {
+        // All instances are driven by the same existing handler, including release and restore.
+        val independentCheckpoints = VisualPlaybackCheckpoint()
     }
 
     private fun publishStall() {

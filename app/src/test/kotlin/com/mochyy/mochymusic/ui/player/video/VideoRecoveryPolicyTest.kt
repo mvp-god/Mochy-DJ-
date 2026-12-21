@@ -43,4 +43,44 @@ class VideoRecoveryPolicyTest {
         assertEquals(VideoRecoveryPolicy.MaxRefreshes + 1, count)
         assertFalse(count in 1..VideoRecoveryPolicy.MaxRefreshes)
     }
+    @Test fun synchronizedTargetUsesMappingOrSongModulo() {
+        assertEquals(42_000L, VideoRecoveryPolicy.synchronizedTarget(102_000L, 60_000L, null))
+        assertEquals(8_000L, VideoRecoveryPolicy.synchronizedTarget(102_000L, 60_000L) { 8_000L })
+        assertEquals(null, VideoRecoveryPolicy.synchronizedTarget(102_000L, 0L, null))
+    }
+
+    @Test fun independentStartUsesVisualPositionEvenWithShorterVideo() {
+        assertEquals(12_000L, VideoRecoveryPolicy.independentStart(12_000L, 60_000L))
+        assertEquals(12_000L, VideoRecoveryPolicy.independentStart(72_000L, 60_000L))
+        assertEquals(0L, VideoRecoveryPolicy.independentStart(60_000L, 60_000L))
+    }
+
+    @Test fun independentStartHandlesUnknownDurationAndInvalidPosition() {
+        assertEquals(12_000L, VideoRecoveryPolicy.independentStart(12_000L, -1L))
+        assertEquals(0L, VideoRecoveryPolicy.independentStart(-5L, 60_000L))
+    }
+
+    @Test fun visualCheckpointRestoresSameSelectionOnly() {
+        val checkpoints = VisualPlaybackCheckpoint()
+        val key = VisualPlaybackKey("song-a", "video", 1L)
+        checkpoints.save(key, 25_000L)
+        assertEquals(25_000L, checkpoints.position(key))
+        assertEquals(null, checkpoints.position(key.copy(songId = "song-b")))
+        assertEquals(null, checkpoints.position(key.copy(videoId = "other")))
+        assertEquals(null, checkpoints.position(key.copy(selectionRevision = 2L)))
+    }
+
+    @Test fun visualCheckpointIsBoundedAndRecencyAware() {
+        val checkpoints = VisualPlaybackCheckpoint(capacity = 2)
+        val a = VisualPlaybackKey("a", "v", 1L)
+        val b = a.copy(songId = "b")
+        val c = a.copy(songId = "c")
+        checkpoints.save(a, 1L)
+        checkpoints.save(b, 2L)
+        assertEquals(1L, checkpoints.position(a))
+        checkpoints.save(c, 3L)
+        assertEquals(null, checkpoints.position(b))
+        assertEquals(3L, checkpoints.position(c))
+        assertEquals(1L, checkpoints.position(a))
+    }
 }
