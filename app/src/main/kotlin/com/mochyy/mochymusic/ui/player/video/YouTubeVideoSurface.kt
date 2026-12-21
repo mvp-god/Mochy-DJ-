@@ -46,7 +46,6 @@ import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.toVideoStreams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -58,9 +57,6 @@ private const val BarZoomMs = 700
 
 // how often the song's place is handed to the video
 private const val SyncIntervalMs = 250L
-
-// a refused link is fetched again this many times, a little further apart each time
-private const val MaxRefreshes = 3
 
 // how wide a strip at each side of the picture its edge colour is taken from
 private const val EdgeBand = 0.12f
@@ -91,8 +87,10 @@ fun DriveYouTubeVideo(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val running by rememberUpdatedState(isPlaying && lifecycle.isAtLeast(Lifecycle.State.STARTED))
     val positionAt by rememberUpdatedState(video.positionAt)
-    var streams by remember(video.videoId) { mutableStateOf(video.streams) }
-    LaunchedEffect(video.streams) { if (!video.streams.isExpired) streams = video.streams }
+    val currentQuality by rememberUpdatedState(quality)
+    val currentAutoCap by rememberUpdatedState(autoCap)
+    var streams by remember(video.videoId, video.selectionRevision) { mutableStateOf(video.streams) }
+    LaunchedEffect(video.streams, video.selectionRevision) { if (!video.streams.isExpired) streams = video.streams }
 
     fun target(songMs: Long): Long? {
         val duration = streams.durationMs
@@ -100,24 +98,42 @@ fun DriveYouTubeVideo(
     }
 
     val syncLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, streams, syncLifecycle) {
+    LaunchedEffect(session, streams, video.selectionRevision, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            session.load(streams, quality, autoCap, target(playerConnection.player.currentPosition) ?: 0L)
+            if (streams.isExpired) {
+                val fresh = CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+                if (fresh != null && !fresh.isExpired && fresh != streams) {
+                    streams = fresh
+                    return@repeatOnLifecycle
+                }
+            }
+            session.load(streams, currentQuality, currentAutoCap,
+                target(playerConnection.player.currentPosition) ?: 0L, video.selectionRevision)
         }
     }
     LaunchedEffect(session, quality, autoCap, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.setQuality(quality, autoCap) }
     }
 
-    LaunchedEffect(session, syncLifecycle) {
+    LaunchedEffect(session, video.selectionRevision, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { session.failures }.filter { it in 1..MaxRefreshes }.collectLatest { count ->
+            // A recovered first frame cancels any pending backoff, and a failed lookup also consumes a retry.
+            snapshotFlow { session.failures }.collectLatest { count ->
+                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
                 delay(1_000L * count * count)
-                CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()?.let { streams = it }
+                val refreshed = CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+                if (refreshed != null && !refreshed.isExpired) {
+                    streams = refreshed
+                    // Explicit retry even when the backend returned the very same URL/source.
+                    session.load(refreshed, currentQuality, currentAutoCap,
+                        target(playerConnection.player.currentPosition) ?: 0L, video.selectionRevision, retry = true)
+                } else {
+                    session.requestRecovery()
+                }
             }
         }
     }
-    LaunchedEffect(session, syncLifecycle) {
+    LaunchedEffect(session, video.selectionRevision, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 while (isActive) {

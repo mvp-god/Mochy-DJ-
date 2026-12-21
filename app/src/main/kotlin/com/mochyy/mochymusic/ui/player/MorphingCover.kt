@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -494,7 +495,13 @@ fun MorphingCover(
         enabled = playVideoBackground,
     )
     val candidateVideo = candidateVideoLookup.video
-    var failedBackgroundId by remember(trackInfo.mediaId, signatureMode, forceVideoBackground) { mutableStateOf<String?>(null) }
+    val videoLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val videoForeground = videoLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    // A failed attempt can fall back to Canvas, but can be retried on a new selection or visible session.
+    var failedBackgroundId by remember(
+        trackInfo.mediaId, signatureMode, forceVideoBackground, candidateVideo?.videoId,
+        candidateVideoLookup.selectionRevision, playVideoBackground, videoForeground,
+    ) { mutableStateOf<String?>(null) }
     val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
     val miniVideoShown by remember(alternateStyle) {

@@ -138,6 +138,13 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var seekLatencyMs = 600.0
     private var speed = 1f
     private var released = false
+    private var selectionRevision = Long.MIN_VALUE
+    private var frameNotBeforeMs = 0L
+
+    private fun invalidateFrame() {
+        frameNotBeforeMs = SystemClock.elapsedRealtime()
+        main.post { hasFrame = false }
+    }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -152,10 +159,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = publishStall()
 
-        override fun onRenderedFirstFrame() {
-            main.post { hasFrame = true }
-        }
-
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width <= 0 || videoSize.height <= 0) return
             val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
@@ -168,32 +171,67 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            invalidateFrame()
             // fresh links won't help a decoder that can't take this size, a smaller one usually plays
             if (isDecoderError(error) && stepDown()) return
-            main.post { failures += 1 }
+            main.post { requestRecovery() }
         }
     }
 
     private val frameWatch = object : AnalyticsListener {
+        override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+            // A late callback for a removed texture or previous source is not a valid new frame.
+            if (output !== frameSurface || renderTimeMs < frameNotBeforeMs || released) return
+            main.post {
+                hasFrame = true
+                failures = 0
+            }
+        }
+
         // media3 reports drops in batches with the time they piled up over, so a batch this big this fast is a decoder falling behind, not a hiccup
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             if (droppedFrames >= DroppedFramesToStepDown && elapsedMs in 1..DroppedWindowMs) stepDown()
         }
     }
 
-    fun load(streams: VideoStreams, quality: VideoQuality, autoCap: Int, startMs: Long) {
-        if (loaded == streams) return
-        loaded = streams
-        sizes = streams.sizes
+    // Called on the main thread by the driver/watchdog; the extra terminal count stops refreshes.
+    fun requestRecovery(onlyIfNoFailure: Boolean = false) {
+        if (onlyIfNoFailure && failures != 0) return
+        failures = VideoRecoveryPolicy.nextFailure(failures)
+    }
+
+    fun load(
+        streams: VideoStreams,
+        quality: VideoQuality,
+        autoCap: Int,
+        startMs: Long,
+        attemptRevision: Long = 0L,
+        retry: Boolean = false,
+    ) {
+        if (loaded != streams) {
+            loaded = streams
+            sizes = streams.sizes
+        }
+        val hadFrame = hasFrame
         handler.post {
             if (released) return@post
+            val newAttempt = selectionRevision != attemptRevision
+            if (newAttempt) {
+                selectionRevision = attemptRevision
+                main.post { failures = 0 }
+            }
+            val p = player ?: buildPlayer().also { player = it }
+            // Identical streams are reusable while healthy, but not after a playback error.
+            val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
+            val manualRestart = newAttempt && (!hadFrame || p.playbackState != Player.STATE_READY)
+            if (!retry && !manualRestart && this.streams == streams && reusable) return@post
             this.streams = streams
             this.quality = quality
             this.autoCap = autoCap
-            val p = player ?: buildPlayer().also { player = it }
             applyQuality(p)
+            invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(streams), startMs.coerceAtLeast(0L))
+            p.setMediaSource(mediaSourceFor(streams), VideoRecoveryPolicy.clamp(startMs, streams.durationMs))
             p.prepare()
         }
     }
@@ -208,8 +246,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         // a whole-file video can't change size by itself, nor can a manifest change codec: load the other one right where the picture is
         val otherFamily = s.tracksFor(capLines()) !== loadedFamily
         if (otherFamily || (wholeFileLines != 0 && s.trackFor(capLines())?.lines != wholeFileLines)) {
+            invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(s), p.currentPosition)
+            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
             p.prepare()
         }
     }
@@ -237,6 +276,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 surface?.let { player?.clearVideoSurface(it) }
                 owner = null
                 frameSurface = null
+                invalidateFrame()
+                player?.playWhenReady = false
             }
         }
         surface?.release()
@@ -244,6 +285,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     private fun showOn(texture: SurfaceTexture) {
+        if (owner === texture) return
+        invalidateFrame()
         owner = texture
         frameSurface = surfaces[texture]
         surfaces[texture]?.let { player?.setVideoSurface(it) }
@@ -252,6 +295,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     internal fun release() = handler.post {
         released = true
         frameSurface = null
+        invalidateFrame()
         player?.removeAnalyticsListener(frameWatch)
         player?.removeListener(listener)
         player?.release()
@@ -302,8 +346,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         applyQuality(p)
         // a manifest drops the size by itself on the new cap; a failed player, a whole file or another codec has to load again
         if (p.playerError != null || wholeFileLines != 0 || s.tracksFor(capLines()) !== loadedFamily) {
+            invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(s), p.currentPosition.coerceAtLeast(0L))
+            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
             p.prepare()
         }
         return true
@@ -342,35 +387,34 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun syncNow(targetMs: Long?, songSpeed: Float, playing: Boolean, sampledAt: Long) {
         val p = player ?: return
-        if (p.playWhenReady != playing) p.playWhenReady = playing
         val duration = p.duration
-        if (targetMs == null || duration <= 0L) {
-            setSpeed(p, songSpeed)
-            return
-        }
         val now = SystemClock.elapsedRealtime()
-        val expected = targetMs + if (playing) ((now - sampledAt) * songSpeed).toLong() else 0L
-        // the song's own intro or outro, past either end of the video: it just keeps playing
-        if (expected !in 0..duration) {
+        val raw = targetMs?.let { it + if (playing) ((now - sampledAt) * songSpeed).toLong() else 0L }
+        // A mapped intro/outro is held at its boundary rather than playing past the video.
+        val running = playing && owner != null && (raw == null || duration <= 0L || raw in 0L until duration)
+        if (p.playWhenReady != running) p.playWhenReady = running
+        if (raw == null || duration <= 0L || owner == null || p.playbackState == Player.STATE_IDLE) {
             setSpeed(p, songSpeed)
             return
         }
+        val expected = VideoRecoveryPolicy.clamp(raw, duration)
         // waiting for data after a seek or a slowdown: seeking again now throws away what's on its way, which is what froze the picture
         if (p.playbackState == Player.STATE_BUFFERING) {
             if (seekStartedAt != 0L && now - seekStartedAt > SeekGiveUpMs) seekStartedAt = 0L
             return
         }
+        val ended = p.playbackState == Player.STATE_ENDED
         val drift = p.currentPosition - expected
-        if (abs(drift) > HardSyncMs) {
-            // aimed ahead by however long the last seeks took to load, so it lands in step instead of behind
-            val lead = if (playing) (seekLatencyMs * songSpeed).toLong().coerceIn(0L, MaxLeadMs) else 0L
+        if (abs(drift) > HardSyncMs || (ended && VideoRecoveryPolicy.restartEnded(expected, duration))) {
+            // Do not aim past the remaining video when recovering from an ended state.
+            val lead = if (running && !ended) (seekLatencyMs * songSpeed).toLong().coerceIn(0L, MaxLeadMs) else 0L
             seekStartedAt = now
-            p.seekTo((expected + lead).coerceAtMost(duration - 1L))
+            p.seekTo(VideoRecoveryPolicy.clamp(expected + lead, duration))
             setSpeed(p, songSpeed)
             return
         }
         // a small gap closes by playing a touch faster or slower: no seek, no stall
-        val nudge = if (!playing || abs(drift) < SettledMs) 0f else (-drift / CatchUpMs).coerceIn(-MaxNudge, MaxNudge)
+        val nudge = if (!running || abs(drift) < SettledMs) 0f else (-drift / CatchUpMs).coerceIn(-MaxNudge, MaxNudge)
         setSpeed(p, songSpeed * (1f + nudge))
     }
 

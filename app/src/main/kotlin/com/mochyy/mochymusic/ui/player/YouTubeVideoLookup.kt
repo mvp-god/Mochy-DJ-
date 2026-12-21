@@ -35,6 +35,7 @@ class SongVideo(
     val videoId: String,
     val streams: VideoStreams,
     val positionAt: ((songPositionMs: Long) -> Long)?,
+    val selectionRevision: Long = 0L,
 )
 
 object YouTubeVideoUrlCache {
@@ -115,7 +116,7 @@ private object OfficialVideoIdCache {
 }
 
 @Immutable
-class SongVideoLookup(val video: SongVideo?, val searching: Boolean)
+class SongVideoLookup(val video: SongVideo?, val searching: Boolean, val selectionRevision: Long = 0L)
 
 @Composable
 fun rememberSongVideo(
@@ -135,12 +136,14 @@ fun rememberSongVideoLookup(
     enabled: Boolean,
 ): SongVideoLookup {
     val edits by SongEdits.all.collectAsState()
+    val revisions by SongEdits.videoSelectionRevisions.collectAsState()
+    val revision = revisions[mediaId] ?: 0L
     val pick = edits[mediaId]?.let { if (it.noVideo) NoVideoPick else it.videoId }
-    var found by remember(mediaId, pick, enabled) {
+    var found by remember(mediaId, pick, enabled, isVideoSong, revision) {
         mutableStateOf(if (enabled) cachedVideo(mediaId, isVideoSong) else null)
     }
-    var searching by remember(mediaId, pick) { mutableStateOf(enabled && found == null) }
-    LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick) {
+    var searching by remember(mediaId, pick, enabled, isVideoSong, revision) { mutableStateOf(enabled && found == null) }
+    LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick, revision) {
         if (!enabled || mediaId.isBlank() || !CatalogBackend.isAvailable.value) {
             found = null
             searching = false
@@ -157,8 +160,8 @@ fun rememberSongVideoLookup(
     }
     val video = found
     val positionAt = if (video != null) rememberVideoTimeline(mediaId, video.videoId) else null
-    val songVideo = remember(video, positionAt) { video?.let { SongVideo(it.videoId, it.streams, positionAt) } }
-    return remember(songVideo, searching) { SongVideoLookup(songVideo, searching) }
+    val songVideo = remember(video, positionAt, revision) { video?.let { SongVideo(it.videoId, it.streams, positionAt, revision) } }
+    return remember(songVideo, searching, revision) { SongVideoLookup(songVideo, searching, revision) }
 }
 
 private const val LookupSettleMs = 500L
@@ -208,8 +211,8 @@ private fun rememberVideoTimeline(mediaId: String, videoId: String): ((Long) -> 
     val lyricsSyncEnabled by rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
 
-    var lyricTimeline by remember(mediaId) { mutableStateOf<LyricVideoTimeline?>(null) }
-    var audioMap by remember(mediaId) { mutableStateOf<com.mochyy.mochymusic.lyrics.SongVideoMap?>(null) }
+    var lyricTimeline by remember(mediaId, videoId) { mutableStateOf<LyricVideoTimeline?>(null) }
+    var audioMap by remember(mediaId, videoId) { mutableStateOf<com.mochyy.mochymusic.lyrics.SongVideoMap?>(null) }
     LaunchedEffect(mediaId, videoId, currentLyrics?.lyrics, lyricsSyncEnabled) {
         val lyricsRaw = currentLyrics?.lyrics?.takeIf { it.isNotBlank() && it != LYRICS_NOT_FOUND }
         if (!lyricsSyncEnabled) {
@@ -235,8 +238,9 @@ private fun rememberVideoTimeline(mediaId: String, videoId: String): ((Long) -> 
                 built
             }
         }
+        val nextAudioMap = if (timeline == null) playerConnection.service.matchSongToVideo(mediaId, videoId) else null
         lyricTimeline = timeline
-        audioMap = if (timeline == null) playerConnection.service.matchSongToVideo(mediaId, videoId) else null
+        audioMap = nextAudioMap
     }
 
     return remember(lyricTimeline, audioMap) {

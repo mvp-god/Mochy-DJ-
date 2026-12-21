@@ -18,6 +18,19 @@ object SongEdits {
     private val _all = MutableStateFlow<Map<String, SongEdit>>(emptyMap())
     val all: StateFlow<Map<String, SongEdit>> = _all.asStateFlow()
 
+    // A user confirming the same video is still an explicit playback retry.
+    private val _videoSelectionRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val videoSelectionRevisions: StateFlow<Map<String, Long>> = _videoSelectionRevisions.asStateFlow()
+    private var nextVideoSelectionRevision = 0L
+
+    @Synchronized
+    internal fun markVideoSelection(songId: String) {
+        val revision = ++nextVideoSelectionRevision
+        // These are process-local retry signals, not stored song edits.
+        _videoSelectionRevisions.value = (_videoSelectionRevisions.value - songId)
+            .plus(songId to revision).entries.toList().takeLast(64).associate { it.key to it.value }
+    }
+
     private var following: Job? = null
 
     // the music service starts this once; the table is small, so the whole of it is kept

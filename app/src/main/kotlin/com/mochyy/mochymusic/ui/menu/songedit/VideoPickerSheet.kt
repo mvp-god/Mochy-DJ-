@@ -169,6 +169,7 @@ fun VideoPickerSheet(songId: String, title: String, artist: String, onDismiss: (
                     onClick = {
                         val choice = state.choice
                         if (choice == state.startChoice) {
+                            SongEdits.markVideoSelection(songId)
                             handle[0]?.dismiss()
                             return@SheetPillButton
                         }

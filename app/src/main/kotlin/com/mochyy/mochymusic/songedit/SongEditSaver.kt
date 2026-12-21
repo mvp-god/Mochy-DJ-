@@ -114,6 +114,7 @@ object SongEditSaver {
                 upsert(updated)
             }
             SongEdits.putLocal(updated)
+            SongEdits.markVideoSelection(songId)
         }
 
     private fun MusicDatabase.replaceArtists(songId: String, artists: List<EditedArtist>) {
