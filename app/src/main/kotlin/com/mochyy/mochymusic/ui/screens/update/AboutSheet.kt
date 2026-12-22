@@ -490,7 +490,7 @@ private fun ColumnScope.AboutSheetContent(
     Box(Modifier.fillMaxWidth()) {
         // zero-size layout places the spinning ring behind the top icon without pushing the column down
         VersionRing(
-            text = "HIQORE MUSIC $installed",
+            text = if (BuildConfig.DEBUG) "HIQORE DEBUG ${BuildConfig.VERSION_NAME}" else "HIQORE MUSIC $installed",
             scrollProgress = { scrollState.value / ringScrollRangePx },
             modifier =
                 Modifier
