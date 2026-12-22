@@ -142,6 +142,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var frameNotBeforeMs = 0L
     private var visualKey: VisualPlaybackKey? = null
     private var independentPlaying = false
+    private var smartCanvasConfig: QoreSmartCanvasConfig = QoreSmartCanvasConfig()
+    private var recoveryAttempts = 0
 
     private fun saveVisualPosition() {
         val key = visualKey ?: return
@@ -192,11 +194,31 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            VisualPlaybackDiagnostics.playerError()
+            val decision = QoreVisualErrorRecovery.decide(
+                errorCode = error.errorCode,
+                recoveryAttemptsSoFar = recoveryAttempts,
+                canStepDownQuality = isDecoderError(error),
+                surfaceAttached = owner != null,
+                sessionReleased = released,
+            )
+            VisualPlaybackDiagnostics.recordVisualError(decision.errorCode, decision.fallbackReason)
             invalidateFrame()
-            // fresh links won't help a decoder that can't take this size, a smaller one usually plays
-            if (isDecoderError(error) && stepDown()) return
-            main.post { requestRecovery() }
+            when (decision.action) {
+                QoreVisualRecoveryAction.IGNORE_STALE_LIFECYCLE -> return
+                QoreVisualRecoveryAction.STEP_DOWN_QUALITY -> {
+                    if (stepDown()) return
+                    recoveryAttempts += 1
+                    main.post { requestRecovery() }
+                }
+                QoreVisualRecoveryAction.RECOVER_ONCE -> {
+                    recoveryAttempts += 1
+                    main.post { requestRecovery() }
+                }
+                QoreVisualRecoveryAction.FALLBACK_TO_ARTWORK -> {
+                    // Bounded recovery exhausted: leave audio/CrossMix/Lyra untouched and fall back cleanly to artwork.
+                    player?.playWhenReady = false
+                }
+            }
         }
     }
 
@@ -408,6 +430,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     private fun mediaSourceFor(s: VideoStreams): MediaSource {
+        smartCanvasConfig = QoreSmartCanvasPreferences.readSnapshot(appContext)
+        val pm = appContext.getSystemService(android.os.PowerManager::class.java)
+        val powerSaver = pm?.isPowerSaveMode == true
+        val thermalStatus = if (android.os.Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
         val dataSource = OkHttpDataSource.Factory(YouTubeVideoHttp.client).setDefaultRequestProperties(s.headers)
         val family = s.tracksFor(capLines())
         loadedFamily = family
@@ -417,12 +443,33 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         if (manifest != null) {
             wholeFileLines = 0
             val item = MediaItem.Builder().setUri(ManifestUri).setMimeType(MimeTypes.APPLICATION_MPD).build()
-            return DashMediaSource.Factory(dataSource).createMediaSource(manifest, item)
+            val dashSource = DashMediaSource.Factory(dataSource).createMediaSource(manifest, item)
+            return QoreSmartCanvasMedia3Adapter.applySmartCanvasClipping(
+                source = dashSource,
+                sourceDurationMs = s.durationMs,
+                config = smartCanvasConfig,
+                powerSaver = powerSaver,
+                thermalStatus = thermalStatus,
+            )
         }
         // youtube only serves this one whole: one size, picked by the quality setting
         val track = s.trackFor(capLines()) ?: s.tracks.first()
         wholeFileLines = track.lines
-        return ProgressiveMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(track.url))
+        val safeFactory = QoreSmartCanvasMedia3Adapter.wrapDataSourceIfAuthorized(
+            context = appContext,
+            upstreamFactory = dataSource,
+            uriString = track.url,
+            config = smartCanvasConfig,
+            sourceAuthorizesCaching = false,
+        )
+        val progSource = ProgressiveMediaSource.Factory(safeFactory).createMediaSource(MediaItem.fromUri(track.url))
+        return QoreSmartCanvasMedia3Adapter.applySmartCanvasClipping(
+            source = progSource,
+            sourceDurationMs = s.durationMs,
+            config = smartCanvasConfig,
+            powerSaver = powerSaver,
+            thermalStatus = thermalStatus,
+        )
     }
 
     private fun syncNow(targetMs: Long?, songSpeed: Float, playing: Boolean, sampledAt: Long) {
