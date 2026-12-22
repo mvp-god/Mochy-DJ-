@@ -159,7 +159,7 @@ fun QoreOnboardingFlow(
                 if (!motionActive) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    val forward = targetState.ordinal >= initialState.ordinal
+                    val forward = targetState.ordinal >= this.initialState.ordinal
                     val enterSpec = qoreSpecTween<Float>(QoreMotionSpec.ScreenTransitionMs)
                     val slideSpec = qoreSpecTween<androidx.compose.ui.unit.IntOffset>(QoreMotionSpec.ScreenTransitionMs)
                     (fadeIn(enterSpec) + slideInHorizontally(slideSpec) { if (forward) it / 6 else -it / 6 }) togetherWith
