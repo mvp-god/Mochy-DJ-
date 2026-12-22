@@ -42,6 +42,7 @@ fun MochyTheme(
     darkTheme: Boolean = ForceDarkTheme,
     pureBlack: Boolean = false,
     qore: QoreAppearance = QoreAppearance(),
+    qoreThermal: QoreThermalSnapshot = QoreThermalSnapshot(),
     artworkColor: Color = DefaultThemeColor,
     ambientColor: Color = artworkColor,
     content: @Composable () -> Unit,
@@ -131,6 +132,7 @@ fun MochyTheme(
     val typography = remember(resolvedFonts) { appTypography(resolvedFonts) }
     CompositionLocalProvider(
         LocalQoreAppearance provides effectiveQore,
+        LocalQoreThermalState provides qoreThermal,
         LocalQoreArtworkSeed provides artworkColor,
         LocalQoreAmbientSeed provides ambientColor,
     ) {

@@ -344,14 +344,12 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         return@Column
                     }
                     QoreAppearancePanel(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        CategoryBubble(
-                            title = stringResource(R.string.hiqore_listening_stats),
-                            iconRes = R.drawable.stats,
-                            selected = selected == ListeningProfileRoute,
-                            onClick = { navController.navigate(ListeningProfileRoute) },
-                        )
-                    }
+                    com.mochyy.mochymusic.ui.screens.settings.hiqore.QoreUnifiedSettingsHub(
+                        selectedRoute = selected,
+                        onOpenRoute = open,
+                        onOpenAbout = { sheets.showAboutSheet(onOpenDevSpace = openDevSpace) },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
                     AnimatedContent(
                         targetState = isGridView,
                         transitionSpec = {

@@ -525,6 +525,10 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.settings.NowPlayingSettingsScreen(navController = navController)
     }
 
+    settingsGridComposable(com.mochyy.mochymusic.ui.screens.settings.smartcanvas.SmartCanvasSettingsRoute) {
+        com.mochyy.mochymusic.ui.screens.settings.smartcanvas.QoreSmartCanvasSettingsScreen(navController = navController)
+    }
+
     composable(
         route = com.mochyy.mochymusic.ui.screens.devices.SteeredSettingsRoute,
         arguments = listOf(navArgument("section") { type = NavType.StringType }),

@@ -157,6 +157,15 @@ fun PlayerActionMenu(
     var songForVideo by remember { mutableStateOf<com.mochyy.mochymusic.models.MediaMetadata?>(null) }
     val (videoBackgroundOn, setVideoBackgroundOn) = rememberPreference(PlayVideoBackgroundKey, defaultValue = false)
     val (canvasBestQuality, setCanvasBestQuality) = rememberPreference(CanvasBestQualityKey, defaultValue = true)
+    val (smartCanvasEnabled) = rememberPreference(
+        com.mochyy.mochymusic.ui.player.video.QoreSmartCanvasPreferences.EnabledKey,
+        defaultValue = com.mochyy.mochymusic.ui.player.video.QoreSmartCanvasPreferences.DefaultEnabled,
+    )
+    val (smartCanvasSync) = rememberPreference(
+        com.mochyy.mochymusic.ui.player.video.QoreSmartCanvasPreferences.SyncWithTrackKey,
+        defaultValue = com.mochyy.mochymusic.ui.player.video.QoreSmartCanvasPreferences.DefaultSyncWithTrack,
+    )
+    val (videoQualityPref) = rememberEnumPreference(VideoQualityKey, defaultValue = VideoQuality.AUTO)
     val devicesLink = rememberDevicesLink()
     val steered by devicesLink.remote.target.collectAsState()
     val steeredNow by devicesLink.remote.now.collectAsState()
@@ -184,6 +193,27 @@ fun PlayerActionMenu(
                     .padding(horizontal = 20.dp)
                     .padding(top = 16.dp, bottom = 24.dp)
             ) {
+
+                QorePlayerQuickDeck(
+                    state = QorePlayerQuickDeckState(
+                        backdropLabel = signatureMode.name,
+                        videoQualityLabel = videoQualityPref.name,
+                        smartCanvasEnabled = smartCanvasEnabled,
+                        hasVideoSource = YouTubeVideoSessions.showing != null,
+                        outputDeviceLabel = steered?.name ?: stringResource(R.string.audio_devices),
+                        syncWithTrack = smartCanvasSync,
+                    ),
+                    onSelectBackdrop = { showSignatureBackdrop = true },
+                    onWrongVideo = { songForVideo = currentMetadata },
+                    onVideoQuality = { showVideoQuality = true },
+                    onOpenSmartCanvas = {
+                        onDismiss()
+                        onOpenRoute?.invoke(com.mochyy.mochymusic.ui.screens.settings.smartcanvas.SmartCanvasSettingsRoute)
+                    },
+                    onOutputDevices = { showAudioDevices = true },
+                    onPlaybackSpeed = { showPlaybackSpeed = true },
+                    modifier = Modifier.padding(bottom = 14.dp),
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

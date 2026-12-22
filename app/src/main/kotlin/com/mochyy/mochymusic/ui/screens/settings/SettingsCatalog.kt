@@ -209,6 +209,8 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Canvas on Wi-Fi only", "Now playing", NowPlayingSettingsRoute, "canvas wifi mobile data", R.string.appearance_canvas_wifi),
     SettingsEntry("Sharpest animated covers", "Now playing", NowPlayingSettingsRoute, "canvas animated cover motion apple music quality hd 4k sharp resolution", R.string.canvas_best_quality),
     SettingsEntry("Keep animated covers", "Now playing", NowPlayingSettingsRoute, "canvas animated cover keep cache save storage data spotify apple music offline", R.string.canvas_keep),
+    SettingsEntry("Qore Smart Canvas", "Video & Smart Canvas", com.mochyy.mochymusic.ui.screens.settings.smartcanvas.SmartCanvasSettingsRoute, "smart canvas loop 10s 15s 30s 60s video quality 360p 480p 720p cache thermal", R.string.qore_smart_canvas_title),
+    SettingsEntry("Smart Canvas cache", "Video & Smart Canvas", com.mochyy.mochymusic.ui.screens.settings.smartcanvas.SmartCanvasSettingsRoute, "smart canvas cache clear storage 200 mib lru visual", R.string.qore_smart_canvas_cache_title),
 
     // Audio Lab
     SettingsEntry("Audio Lab", "Audio Lab", "audio_lab", "sound effects equalizer fx quality"),

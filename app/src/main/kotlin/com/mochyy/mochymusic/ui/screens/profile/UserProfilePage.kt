@@ -200,6 +200,14 @@ internal fun UserProfilePage(
                 .background(DividerGrey),
         )
         Spacer(Modifier.height(24.dp))
+        QoreProfileRecapBanner(
+            viewModel = viewModel,
+            onOpenStats = { navController.navigate("stats") },
+            modifier = Modifier
+                .reveal(state, row = 1)
+                .padding(horizontal = HomeContentInset),
+        )
+        Spacer(Modifier.height(18.dp))
         ListensRow(state, viewModel, onOpenStats = { navController.navigate("stats") })
         Spacer(Modifier.height(30.dp))
         RecentSection(state, viewModel, navController)

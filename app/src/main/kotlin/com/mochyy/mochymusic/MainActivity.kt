@@ -660,10 +660,18 @@ class MainActivity : ComponentActivity() {
         val visualAppearance = com.mochyy.mochymusic.ui.theme.QoreVisualBudgetPolicy.effective(
             qoreAppearance, visualSaver, visualThermal, highVisualCapability,
         )
+        val qoreThermalSnapshot = remember(visualSaver, visualThermal, highVisualCapability) {
+            com.mochyy.mochymusic.ui.theme.QoreThermalSnapshot(
+                powerSaver = visualSaver,
+                thermalStatus = visualThermal,
+                highVisualCapability = highVisualCapability,
+            )
+        }
         MochyTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
             qore = visualAppearance,
+            qoreThermal = qoreThermalSnapshot,
             artworkColor = themeColor,
             ambientColor = ambientArtworkColor,
         ) {
