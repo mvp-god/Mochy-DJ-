@@ -14,8 +14,8 @@ internal data class QoreReportExit(
     val pssKiB: Long,
     val rssKiB: Long,
     val ageMs: Long? = null,
-    val progress: com.mochyy.mochymusic.crossmix.NeuralProgress? = null,
-    val matchesLastNeuralJob: Boolean? = null,
+    val progress: LegacyAnalysisPhase? = null,
+    val traceAvailable: Boolean? = null,
 )
 
 internal data class QoreReportSnapshot(
@@ -45,7 +45,7 @@ internal data class QoreReportSnapshot(
     val resampledFrom: Int? = null,
     val resampledTo: Int? = null,
     val lyraStatus: QoreReportLyraStatus? = null,
-    val neural: com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot? = null,
+    val lyraReason: QoreReportLyraReason? = null,
     val nativeAnalysis: com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot? = null,
     val optionalAudioPrefetch: Boolean? = null,
     val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
@@ -57,7 +57,74 @@ internal enum class QoreReportLyraStatus {
     DISABLED, WAITING, PREPARING, SPEAKING, COMPLETED, DEFERRED, CANCELLED, FAILED, OTHER
 }
 
+/** Old process exit markers can survive the upgrade. Decode only their old fixed labels. */
+internal enum class LegacyAnalysisPhase {
+    READ_REQUEST, LOAD_MODELS, BEAT_SESSION, BEAT_PREPARE, BEAT_INFERENCE, BEAT_CLOSE,
+    VOCAL_SESSION, VOCAL_PREPARE, VOCAL_INFERENCE, VOCAL_CLOSE, WRITE_RESULT, TEARDOWN;
+    companion object {
+        fun decode(bytes: ByteArray?): LegacyAnalysisPhase? =
+            if (bytes?.size == 4 && bytes[0] == 0x48.toByte() && bytes[1] == 0x51.toByte() && bytes[2] == 1.toByte())
+                entries.getOrNull(bytes[3].toInt()) else null
+    }
+}
+
+internal enum class QoreReportLyraReason {
+    DISABLED, AUDIO_PROFILE, PAUSED_OR_IDLE, TRANSITION, BITPERFECT, MUTED, CAST,
+    REQUEST_LISTENING, STRICT_INTRO, SPEECH_WINDOW, REENTRY_RETRY, SONG_RETRIES_EXHAUSTED,
+    GREETING_RETRIES_EXHAUSTED, SONG_AND_GREETING_RETRIES_EXHAUSTED, NETWORK_OR_VOICE_FAILURE,
+    PREPARING, SPEAKING, COMPLETED, CANCELLED, OTHER,
+}
+
 internal object QoreBugReport {
+    fun lyraReason(raw: String?): QoreReportLyraReason? = when (raw) {
+        null -> null
+        "Locutor desactivado" -> QoreReportLyraReason.DISABLED
+        "Locutor suspendido por el perfil de audio" -> QoreReportLyraReason.AUDIO_PROFILE
+        "Esperando reproducción", "Esperando siguiente evento" -> QoreReportLyraReason.PAUSED_OR_IDLE
+        "Esperando transición" -> QoreReportLyraReason.TRANSITION
+        "Salida BitPerfect: mezcla de voz suspendida" -> QoreReportLyraReason.BITPERFECT
+        "Salida silenciada" -> QoreReportLyraReason.MUTED
+        "Salida remota (Cast)" -> QoreReportLyraReason.CAST
+        "Escuchando tu solicitud" -> QoreReportLyraReason.REQUEST_LISTENING
+        "Solo introducciones · esperando ventana instrumental" -> QoreReportLyraReason.STRICT_INTRO
+        "FM · esperando ventana antes de la transición", "FM · locución aplazada por transición" -> QoreReportLyraReason.SPEECH_WINDOW
+        "FM · esperando intervalo o reintento", "FM · intervención pendiente" -> QoreReportLyraReason.REENTRY_RETRY
+        "Error de locución: reintentos agotados (canción)" -> QoreReportLyraReason.SONG_RETRIES_EXHAUSTED
+        "Error de locución: reintentos agotados (saludo)" -> QoreReportLyraReason.GREETING_RETRIES_EXHAUSTED
+        "Error de locución: reintentos agotados (canción y saludo)" -> QoreReportLyraReason.SONG_AND_GREETING_RETRIES_EXHAUSTED
+        else -> when (lyraStatus(raw)) {
+            QoreReportLyraStatus.PREPARING -> QoreReportLyraReason.PREPARING
+            QoreReportLyraStatus.SPEAKING -> QoreReportLyraReason.SPEAKING
+            QoreReportLyraStatus.COMPLETED -> QoreReportLyraReason.COMPLETED
+            QoreReportLyraStatus.CANCELLED -> QoreReportLyraReason.CANCELLED
+            QoreReportLyraStatus.FAILED -> QoreReportLyraReason.NETWORK_OR_VOICE_FAILURE
+            else -> QoreReportLyraReason.OTHER
+        }
+    }
+
+    fun exitAge(now: Long, exit: Long): Long? = if (exit > 0L && now >= exit) now - exit else null
+    // Stable Android ApplicationExitInfo public reason values; unknown newer codes remain numeric.
+    fun exitReason(reason: Int): String = when (reason) {
+        0 -> "UNKNOWN"
+        1 -> "EXIT_SELF"
+        2 -> "SIGNALED"
+        3 -> "LOW_MEMORY"
+        4 -> "CRASH"
+        5 -> "CRASH_NATIVE"
+        6 -> "ANR"
+        7 -> "INITIALIZATION_FAILURE"
+        8 -> "PERMISSION_CHANGE"
+        9 -> "EXCESSIVE_RESOURCE_USAGE"
+        10 -> "USER_REQUESTED"
+        11 -> "USER_STOPPED"
+        12 -> "DEPENDENCY_DIED"
+        13 -> "OTHER"
+        14 -> "FREEZER"
+        15 -> "PACKAGE_STATE_CHANGE"
+        16 -> "PACKAGE_UPDATED"
+        else -> "UNKNOWN"
+    }
+
     fun voiceProvider(raw: String?): QoreReportVoice? = when (raw) {
         "android" -> QoreReportVoice.ANDROID
         "fish" -> QoreReportVoice.FISH
@@ -74,6 +141,7 @@ internal object QoreBugReport {
         raw.startsWith("Hora pendiente · ") || raw == "FM · locución aplazada por transición" ||
             raw.startsWith("Preparación lenta · ") -> QoreReportLyraStatus.DEFERRED
         raw.startsWith("Esperando ") || raw == "FM · intervención pendiente" || raw.startsWith("FM · esperando ") ||
+            raw in setOf("Salida BitPerfect: mezcla de voz suspendida", "Salida silenciada", "Salida remota (Cast)", "Escuchando tu solicitud") ||
             raw == "Solo introducciones · esperando ventana instrumental" -> QoreReportLyraStatus.WAITING
         raw.startsWith("Error del disparador: ") || raw.startsWith("Error de locución: ") ||
             raw == "Tiempo de espera de locución agotado" -> QoreReportLyraStatus.FAILED
@@ -118,6 +186,11 @@ internal object QoreBugReport {
         appendLine("Native decodes completed: ${value(native?.completed)}")
         appendLine("Native decodes interrupted: ${value(native?.interrupted)}")
         appendLine("Native decode cumulative wall (ms): ${value(native?.wallMs)}")
+        appendLine("Native memory cache hits: ${value(native?.memoryHits)}")
+        appendLine("Native disk cache hits: ${value(native?.diskHits)}")
+        appendLine("Native shared requests: ${value(native?.joined)}")
+        appendLine("Native work budget skips: ${value(native?.policySkips)}")
+        appendLine("Native queue-limit skips: ${value(native?.queueDrops)}")
         appendLine()
         appendLine("[Playback]")
         appendLine("Source sample rate (Hz): ${value(snapshot.sourceRate)}")
@@ -137,6 +210,7 @@ internal object QoreBugReport {
         appendLine("Enabled: ${value(snapshot.lyraEnabled)}")
         appendLine("Voice engine: ${snapshot.lyraProvider?.name ?: "Unavailable"}")
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
+        appendLine("Lyra wait/operation reason: ${snapshot.lyraReason?.name ?: "Unavailable"}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
         appendLine()
@@ -149,32 +223,11 @@ internal object QoreBugReport {
         appendLine("Visual position restores: ${value(visual?.restores)}")
         appendLine("Video player errors: ${value(visual?.errors)}")
         appendLine("Manual video lookup failures: ${value(visual?.manualFailures)}")
-        appendLine()
-        appendLine("[Neural analysis | since player process start]")
-        val neural = snapshot.neural
-        val last = neural?.lastSample
-        appendLine("Submitted jobs: ${value(neural?.submitted)}")
-        appendLine("Ready jobs: ${value(neural?.ready)}")
-        appendLine("Skipped jobs: ${value(neural?.skipped)}")
-        appendLine("Failed jobs: ${value(neural?.failed)}")
-        appendLine("Cancelled jobs: ${value(neural?.cancelled)}")
-        appendLine("Disk evidence hits: ${value(neural?.diskEvidenceHits)}")
-        appendLine("Cached evidence capture avoided: ${value(neural?.cacheCaptureAvoided)}")
-        appendLine("Last job status: ${neural?.lastStatus?.name ?: "Unavailable"}")
-        appendLine("Last job cause: ${neural?.lastCause?.name ?: "Unavailable"}")
-        appendLine("Last worker phase: ${neural?.lastProgress?.name ?: "Unavailable"}")
-        appendLine("Last requested threads: ${value(neural?.lastBudget?.threads)}")
-        appendLine("Last requested window (seconds): ${value(neural?.lastBudget?.windowSeconds)}")
-        appendLine("Last requested tail: ${value(neural?.lastBudget?.tail)}")
-        appendLine("Last requested window count: ${value(neural?.lastWindows)}")
-        appendLine("Worker wall time (ms): ${value(last?.wallMs)}")
-        appendLine("Worker CPU time (ms): ${value(last?.cpuMs)}")
-        appendLine("Worker PSS before (KiB): ${value(last?.pssBeforeKiB)}")
-        appendLine("Worker PSS after (KiB): ${value(last?.pssAfterKiB)}")
-        com.mochyy.mochymusic.crossmix.NeuralStage.entries.forEach { stage ->
-            appendLine("${stage.name} wall time (ms): ${value(last?.stages?.get(stage))}")
-        }
-        appendLine("PSS readings are samples, not a peak; no worker reply means unavailable.")
+        appendLine("Canvas loads: ${value(visual?.canvasLoads)}")
+        appendLine("Canvas recovery attempts: ${value(visual?.canvasRetries)}")
+        appendLine("Canvas player errors: ${value(visual?.canvasErrors)}")
+        appendLine("Canvas fallbacks: ${value(visual?.canvasFallbacks)}")
+        appendLine("Canvas policy skips: ${value(visual?.canvasPolicySkips)}")
         appendLine()
         appendLine("[Modules]")
         appendLine("Installed: ${value(snapshot.installedModules)}")
@@ -221,7 +274,8 @@ internal object QoreBugReport {
         appendLine("Recent process exits: ${exits.size.coerceAtMost(6)}")
         exits.take(6).forEach {
             appendLine("${if (it.analysisProcess) "Analysis" else "Main"} process | reason: ${it.reason} | status: ${it.status} | PSS KiB: ${it.pssKiB} | RSS KiB: ${it.rssKiB}")
-            if (it.analysisProcess) appendLine("  Exit age (ms): ${value(it.ageMs)} | Last recorded phase: ${it.progress?.name ?: "Unavailable"} | Matches last worker PID/time: ${value(it.matchesLastNeuralJob)}")
+            appendLine("  Exit reason name: ${exitReason(it.reason)} | Exit age (ms): ${value(it.ageMs)} | Trace available: ${value(it.traceAvailable)}")
+            if (it.analysisProcess) appendLine("  Historical retired analysis process | Last recorded phase: ${it.progress?.name ?: "Unavailable"}")
         }
     }
 

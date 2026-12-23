@@ -9,7 +9,7 @@ val QoreAudioProfileKey = stringPreferencesKey("qoreAudioProfile")
 enum class QoreAudioProfile(
     val bypassStudioEffects: Boolean,
     val allowTransitions: Boolean,
-    val allowNeuralMix: Boolean,
+    val allowNativeCrossmix: Boolean,
     val allowLyra: Boolean,
     val minimizeOptionalWork: Boolean,
 ) {
@@ -20,7 +20,7 @@ enum class QoreAudioProfile(
 
     fun transition(saved: CrossmixMode): CrossmixMode = when {
         !allowTransitions -> CrossmixMode.OFF
-        !allowNeuralMix && saved == CrossmixMode.CROSSMIX -> CrossmixMode.AUTO_CROSSFADE
+        !allowNativeCrossmix && saved == CrossmixMode.CROSSMIX -> CrossmixMode.AUTO_CROSSFADE
         else -> saved
     }
 

@@ -495,8 +495,8 @@ class PlayerConnection(
     ): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
         service.analyzeTrackForMixIt(item, onPartial)
 
-    fun cachedTrackAnalysis(mediaId: String): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
-        service.cachedTrackAnalysis(mediaId)
+    fun cachedTrackAnalysis(item: MediaItem): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
+        service.cachedTrackAnalysis(item)
 
     fun cachedTrackBpm(mediaId: String): Int? =
         service.cachedTrackBpm(mediaId)

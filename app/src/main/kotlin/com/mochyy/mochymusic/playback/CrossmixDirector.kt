@@ -82,6 +82,7 @@ class CrossmixDirector(
     }
 
     private var planningJob: Job? = null
+    private var lookaheadAnalysisJob: Job? = null
     private var planningKey: String? = null
     private var fmPlannedBoundary: Pair<ExoPlayer, Long>? = null
     internal fun fmBoundaryFor(player: ExoPlayer): Long? = fmPlannedBoundary?.takeIf { it.first === player }?.second
@@ -267,6 +268,8 @@ class CrossmixDirector(
 
     private fun cancelPending(clearCurrentProcessor: Boolean = true) {
         planningJob?.cancel()
+        lookaheadAnalysisJob?.cancel()
+        lookaheadAnalysisJob = null
         planningJob = null
         planningKey = null
         fmPlannedBoundary = null
@@ -292,16 +295,16 @@ class CrossmixDirector(
             if (custom != null) "Preparing Mix It transition…" else "Listening to this song and the next one…",
             quietWhileMixing = true,
         )
-        // if the track after the next also has a nearby custom transition, pre warm its analysis now so it never stalls on decoding when the first promotes
+        var lookaheadTrack: Pair<MediaItem, Boolean>? = null
+        // If a nearby chained custom transition needs a third track, prepare only after the current pair.
         if (custom != null) {
             val thirdIndex = host.nextIndexAfter(nextIndex)
             if (thirdIndex != C.INDEX_UNSET && thirdIndex in 0 until outgoing.mediaItemCount) {
                 val third = outgoing.getMediaItemAt(thirdIndex)
                 val nextCustom = host.customTransition(next.mediaId, third.mediaId)
                 if (nextCustom != null && nextCustom.outStartMs - custom.inStartMs <= ChainedPreAnalyzeWindowMs) {
-                    scope.launch {
-                        runCatching { analyses.analyze(third, wholeTrack = nextCustom.inStartMs > 110_000L) }
-                    }
+                    // A third track is optional. Run after the current pair (see below), not ahead of it.
+                    lookaheadTrack = third to (nextCustom.inStartMs > 110_000L)
                 }
             }
         }
@@ -329,8 +332,8 @@ class CrossmixDirector(
                     speed = outgoing.playbackParameters.speed,
                     testJump = testJump,
                 )
-                val cachedOut = analyses.cached(item.mediaId)?.takeIf { it.complete }
-                val cachedIn = analyses.cached(next.mediaId)?.takeIf { !inNeedsWholeTrack || it.complete }
+                val cachedOut = analyses.cached(item)?.takeIf { it.complete }
+                val cachedIn = analyses.cached(next)?.takeIf { !inNeedsWholeTrack || it.complete }
                 if (cachedOut != null && cachedIn != null) {
                     cachedOut to cachedIn
                 } else {
@@ -338,12 +341,12 @@ class CrossmixDirector(
                         val outJob = async {
                             cachedOut
                                 ?: (if (budgetMs > 0L) withTimeoutOrNull(budgetMs) { analyses.analyze(item, wholeTrack = true) } else null)
-                                ?: withContext(Dispatchers.IO) { analyses.cachedFromDisk(item.mediaId) }
+                                ?: withContext(Dispatchers.IO) { analyses.cachedFromDisk(item) }
                         }
                         val inJob = async {
                             cachedIn
                                 ?: (if (budgetMs > 0L) withTimeoutOrNull(budgetMs) { analyses.analyze(next, wholeTrack = inNeedsWholeTrack) } else null)
-                                ?: withContext(Dispatchers.IO) { analyses.cachedFromDisk(next.mediaId) }
+                                ?: withContext(Dispatchers.IO) { analyses.cachedFromDisk(next) }
                         }
                         outJob.await() to inJob.await()
                     }
@@ -388,12 +391,6 @@ class CrossmixDirector(
 
                 val outText = outLyrics?.await()
                 val inText = inLyrics?.await()
-                // Give completed neural features a small chance to join the native plan; never wait indefinitely.
-                coroutineScope {
-                    val outgoingEvidence = async { analyses.settleNeural(item.mediaId) }
-                    val incomingEvidence = async { analyses.settleNeural(next.mediaId) }
-                    outgoingEvidence.await(); incomingEvidence.await()
-                }
                 val settings = plannerSettings()
                 android.util.Log.i(
                     Tag,
@@ -402,8 +399,8 @@ class CrossmixDirector(
                 // a few thousand candidate mixes are scored, so off the main thread
                 withContext(Dispatchers.Default) {
                     CrossmixPlanner.plan(
-                        outgoing = CrossmixTrackInput(item.mediaId, durationMs, analyses.enhance(item.mediaId, outAnalysis), outText),
-                        incoming = CrossmixTrackInput(next.mediaId, 0L, analyses.enhance(next.mediaId, inAnalysis), inText),
+                        outgoing = CrossmixTrackInput(item.mediaId, durationMs, outAnalysis, outText),
+                        incoming = CrossmixTrackInput(next.mediaId, 0L, inAnalysis, inText),
                         settings = settings,
                     )
                 }
@@ -411,6 +408,12 @@ class CrossmixDirector(
         } finally {
             outLyrics?.cancel()
             inLyrics?.cancel()
+        }
+        lookaheadTrack?.let { (track, whole) ->
+            lookaheadAnalysisJob?.cancel()
+            lookaheadAnalysisJob = scope.launch {
+                if (analyses.optionalPrefetchAllowed()) analyses.analyze(track, whole)
+            }
         }
         // keep the listener's true speed and pitch across chained transitions instead of reading the first one's beat matched incoming speed as their base
         val base = running?.base ?: userBaseParameters ?: host.baseParameters().also { userBaseParameters = it }

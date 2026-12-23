@@ -34,6 +34,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -134,13 +135,16 @@ fun CanvasArtworkPlayer(
     val currentFailure by rememberUpdatedState(onFailure)
     fun retryOrFail(index: Int) {
         if (terminalFailure || index != attemptIndex) return
+        VisualPlaybackDiagnostics.canvasError()
         isVideoReady = false
         isStalled = false
         playingSide = 0
         if (attemptIndex < attempts.lastIndex) {
+            VisualPlaybackDiagnostics.canvasRetry()
             attemptIndex++
         } else {
             terminalFailure = true
+            VisualPlaybackDiagnostics.canvasFallback()
             currentFailure?.invoke(attempts.map { it.url }.toSet())
         }
     }
@@ -264,6 +268,7 @@ fun CanvasArtworkPlayer(
 
         isVideoReady = false
         isStalled = false
+        VisualPlaybackDiagnostics.canvasLoad()
         session.load(mediaItem, shouldPlay)
     }
 

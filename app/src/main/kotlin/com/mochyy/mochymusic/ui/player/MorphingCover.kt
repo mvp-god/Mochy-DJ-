@@ -2186,6 +2186,12 @@ private fun CoverCanvasLayer(
     val canvasWifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
     val metered = com.mochyy.mochymusic.utils.rememberMeteredNetwork(canvasEnabled && canvasWifiOnly)
     val networkAllowed = !canvasWifiOnly || !metered
+    // Count a visible policy-blocked selection once per transition, not per recomposition.
+    val canvasPolicyBlocked = visibleForLookup && preferenceEnabled && !alternateStyle && !isDiscStyle &&
+        (!motionAllowed || activeSources.isEmpty() || !networkAllowed)
+    LaunchedEffect(trackInfo.mediaId, canvasPolicyBlocked) {
+        if (canvasPolicyBlocked) com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.canvasPolicySkip()
+    }
     LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, networkAllowed, visibleForLookup, activeSources, refreshes) {
         val mediaId = trackInfo.mediaId
         val titleStr = trackInfo.title
@@ -2211,7 +2217,9 @@ private fun CoverCanvasLayer(
             forgetCanvasLookup(context, normTitle, normArtist, durationSec)
             return@LaunchedEffect
         }
+        if (refreshes > 0) com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.canvasRetry()
         val res = findCanvas(context, normTitle, normArtist, durationSec = durationSec, excludedUrls = failedUrls)
+        if (res == null) com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.canvasFallback()
         if (res != null) {
             CanvasArtworkPlaybackCache.put(mediaId, res, activeSources)
             canvasArtwork = res

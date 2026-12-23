@@ -5,14 +5,35 @@ internal class FmIntelligence(private val rotation: FmPhraseRotation = FmPhraseR
     private var greeted = false
     private var greetingRetryAt = 0L
     private var greetingFailures = 0
+    private var greetingResumeRetryUsed = false
     private var greetingKey: String? = null
 
     fun greetingDue(enabled: Boolean, now: Long): Boolean =
         enabled && !greeted && greetingFailures < 3 && now >= greetingRetryAt
 
     fun consumeGreeting() { greeted = true; greetingKey?.let { rotation.consume(it, 2) }; greetingKey = null }
-    fun failGreeting(now: Long) { greetingFailures++; greetingRetryAt = now + 5000L }
-    fun resetGreeting() { greeted = false; greetingFailures = 0; greetingRetryAt = 0L; greetingKey = null }
+    fun failGreeting(now: Long) {
+        if (!greeted) { greetingFailures++; greetingRetryAt = now + 5000L }
+    }
+    fun interruptGreeting(now: Long) {
+        if (!greeted) greetingRetryAt = maxOf(greetingRetryAt, now + 500L)
+    }
+    fun wasGreeted() = greeted
+    fun greetingExhausted() = !greeted && greetingFailures >= 3
+
+    fun rearmUnheardOnResume(): Boolean {
+        if (!greetingExhausted() || greetingResumeRetryUsed) return false
+        greetingFailures = 2
+        greetingResumeRetryUsed = true
+        return true
+    }
+    fun resetGreeting() {
+        greeted = false
+        greetingFailures = 0
+        greetingResumeRetryUsed = false
+        greetingRetryAt = 0L
+        greetingKey = null
+    }
 
     fun greeting(hour: Int): String {
         val band = when (hour) { in 0..5 -> 0; in 6..11 -> 1; in 12..18 -> 2; else -> 3 }

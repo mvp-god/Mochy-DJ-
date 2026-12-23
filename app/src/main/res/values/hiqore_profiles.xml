@@ -6,7 +6,7 @@
     <string name="qore_profile_dj">Immersive DJ</string>
     <string name="qore_profile_dj_desc">Your existing sound settings, Lyra and intelligent mixes whenever enabled.</string>
     <string name="qore_profile_adaptive">Adaptive Hi-Fi</string>
-    <string name="qore_profile_adaptive_desc">Keep your sound settings and Lyra, using ordinary crossfades instead of neural mixing to reduce processing.</string>
+    <string name="qore_profile_adaptive_desc">Keep your sound settings and Lyra, using ordinary crossfades instead of analysis-heavy CrossMix to reduce processing.</string>
     <string name="qore_profile_energy">Energy Saver</string>
     <string name="qore_profile_energy_desc">Bypasses studio effects and transitions, reduces optional preparation and keeps Lyra available when the output allows it.</string>
     <string name="qore_profile_footnote">Profiles apply a temporary playback policy; your personal tuning and preferences are preserved. Hardware, Bluetooth, casting and the source may still change the signal.</string>

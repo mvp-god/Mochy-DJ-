@@ -138,50 +138,52 @@ class QoreBugReportTest {
         assertTrue(report.contains("ARR supported (Android 16+): true"))
     }
 
-    @Test fun neuralReportExportsOnlyClosedCausePhaseAndRelativeExitTiming() {
+    @Test fun historicalAnalysisExitUsesOnlyClosedPhaseAndRelativeTiming() {
         val report = QoreBugReport.render(base.copy(
-            neural = com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(
-                lastCause = com.mochyy.mochymusic.crossmix.NeuralJobCause.DISCONNECTED,
-                lastProgress = com.mochyy.mochymusic.crossmix.NeuralProgress.VOCAL_INFERENCE,
-                workerPid = 8675309, startedAtMillis = 1730000000000L,
-                finishedAtMillis = 1730000000010L,
-            ),
             exits = listOf(QoreReportExit(true, 5, 6, 1, 2, 3000L,
-                com.mochyy.mochymusic.crossmix.NeuralProgress.VOCAL_INFERENCE, true)),
+                LegacyAnalysisPhase.VOCAL_INFERENCE, true)),
         ))
-        assertTrue(report.contains("Last job cause: DISCONNECTED"))
-        assertTrue(report.contains("Last worker phase: VOCAL_INFERENCE"))
+        assertTrue(report.contains("Exit reason name: CRASH_NATIVE"))
         assertTrue(report.contains("Exit age (ms): 3000"))
-        assertTrue(report.contains("Matches last worker PID/time: true"))
-        assertFalse(report.contains("8675309"))
-        assertFalse(report.contains("1730000000000"))
+        assertTrue(report.contains("Historical retired analysis process"))
+        assertTrue(report.contains("Last recorded phase: VOCAL_INFERENCE"))
+        assertFalse(report.contains("Worker CPU time"))
+        assertNull(LegacyAnalysisPhase.decode("private account data".toByteArray()))
+        assertEquals(500L, QoreBugReport.exitAge(2000L, 1500L))
+        assertNull(QoreBugReport.exitAge(2000L, 2001L))
     }
 
-
-    @Test fun neuralReportHasIndependentWorkerMetricsAndNoInventedPeak() {
-        val report = QoreBugReport.render(base.copy(neural =
-            com.mochyy.mochymusic.crossmix.NeuralDiagnosticSnapshot(
-                submitted = 2, ready = 1, skipped = 1,
-                lastStatus = com.mochyy.mochymusic.crossmix.NeuralJobStatus.SKIPPED,
-                lastSample = com.mochyy.mochymusic.crossmix.NeuralJobSample(
-                    1234, 1210, 1000, null,
-                    mapOf(com.mochyy.mochymusic.crossmix.NeuralStage.BEAT_INFERENCE to 800L)
-                )
-            )
+    @Test fun nativeAnalysisCountersAndLyraReasonDoNotLeakRawText() {
+        val report = QoreBugReport.render(base.copy(
+            nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot(
+                2, 1, 1, 0, 1234, memoryHits = 2, diskHits = 1, joined = 3,
+                policySkips = 4, queueDrops = 5),
+            lyraReason = QoreBugReport.lyraReason("Esperando transición"),
         ))
-        assertTrue(report.contains("Worker CPU time (ms): 1210"))
+        assertTrue(report.contains("Native shared requests: 3"))
+        assertTrue(report.contains("Native work budget skips: 4"))
+        assertTrue(report.contains("Native queue-limit skips: 5"))
+        assertTrue(report.contains("Lyra wait/operation reason: TRANSITION"))
         assertTrue(report.contains("Main process CPU (%): Unavailable"))
-        assertTrue(report.contains("Worker PSS after (KiB): Unavailable"))
-        assertTrue(report.contains("BEAT_INFERENCE wall time (ms): 800"))
-        assertTrue(report.contains("VOCAL_INFERENCE wall time (ms): Unavailable"))
+        assertEquals(QoreReportLyraReason.SONG_RETRIES_EXHAUSTED,
+            QoreBugReport.lyraReason("Error de locución: reintentos agotados (canción)"))
+        assertEquals(QoreReportLyraReason.NETWORK_OR_VOICE_FAILURE,
+            QoreBugReport.lyraReason("Error de locución: https://private.test"))
+        assertFalse(QoreBugReport.render(base.copy(lyraReason =
+            QoreBugReport.lyraReason("Error de locución: https://private.test"))).contains("private.test"))
     }
     @Test fun visualReportContainsOnlyTypedProcessCounters() {
         val report = QoreBugReport.render(base.copy(visual =
-            com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot(3L, 2L, 0L, 1L, 2L, 0L, 1L)
+            com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot(3L, 2L, 0L, 1L, 2L, 0L, 1L, canvasLoads = 6L, canvasRetries = 2L, canvasErrors = 1L, canvasFallbacks = 1L, canvasPolicySkips = 4L)
         ))
         assertTrue(report.contains("Independent video loads: 3"))
         assertTrue(report.contains("Audio-driven video seeks: 0"))
         assertTrue(report.contains("Manual video lookup failures: 1"))
+        assertTrue(report.contains("Canvas loads: 6"))
+        assertTrue(report.contains("Canvas recovery attempts: 2"))
+        assertTrue(report.contains("Canvas player errors: 1"))
+        assertTrue(report.contains("Canvas fallbacks: 1"))
+        assertTrue(report.contains("Canvas policy skips: 4"))
         assertTrue(QoreBugReport.render(base).contains("Independent video loads: Unavailable"))
     }
 }

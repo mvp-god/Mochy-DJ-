@@ -783,7 +783,7 @@ class MusicService :
         outAnalysis: com.mochyy.mochymusic.crossmix.TrackAnalysis?,
         inAnalysis: com.mochyy.mochymusic.crossmix.TrackAnalysis?,
     ) {
-        if (audioProfile.value.allowNeuralMix) mixItPreview.start(outItem, inItem, transition, outDurationMs, inDurationMs, outAnalysis, inAnalysis)
+        if (audioProfile.value.allowNativeCrossmix) mixItPreview.start(outItem, inItem, transition, outDurationMs, inDurationMs, outAnalysis, inAnalysis)
     }
 
     fun stopMixItPreview() {
@@ -796,8 +796,8 @@ class MusicService :
     ): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
         crossmixAnalysisRepository.analyze(item, wholeTrack = true, forEditor = true, onPartial = onPartial)
 
-    fun cachedTrackAnalysis(mediaId: String): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
-        crossmixAnalysisRepository.cachedFromDisk(mediaId)
+    fun cachedTrackAnalysis(item: MediaItem): com.mochyy.mochymusic.crossmix.TrackAnalysis? =
+        crossmixAnalysisRepository.cachedFromDisk(item)
 
     fun cachedTrackBpm(mediaId: String): Int? =
         crossmixAnalysisRepository.cachedReliableBpm(mediaId)
@@ -852,7 +852,7 @@ class MusicService :
     val crossmixStatus = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     /** plans this song's Crossmix hand-over, then jumps to just before it: for trying mixes out */
-    fun testCrossmix() { if (audioProfile.value.allowNeuralMix) crossmixDirector.testMix() }
+    fun testCrossmix() { if (audioProfile.value.allowNativeCrossmix) crossmixDirector.testMix() }
 
     /** the stream each song was handed to the player as, when it wasn't the plain YouTube one */
     private val playingStreams = java.util.concurrent.ConcurrentHashMap<String, com.mochyy.mochymusic.playback.custom.CustomStreamResult>()
@@ -1219,10 +1219,12 @@ class MusicService :
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
         }, historyAllowed = { !dataStore.get(PauseListenHistoryKey, false) }, session = lyraSessions,
-            neuralVoiceWindow = { deck, start, end ->
-                if (crossmixAnalysisInit) deck.currentMediaItem?.mediaId?.let {
-                    crossmixAnalysisRepository.neuralQuiet(it, start, end)
-                } else null
+            nativeVoiceWindow = { deck, start, end ->
+                // Evidence is scoped to the original item. If a module supplied a different audio
+                // version, do not infer silence in that alternate stream from the original.
+                deck.currentMediaItem?.takeIf { crossmixAnalysisInit && playingStreams[it.mediaId] == null }?.let {
+                    crossmixAnalysisRepository.quietWindow(it, start, end)
+                }
             }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true
@@ -1244,7 +1246,7 @@ class MusicService :
                         val deck = player
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
-                        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSpeechBusy(radioDj?.isBusyForNeural() == true || lyraListening)
+                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(radioDj?.isBusyForNativeAnalysis() == true || lyraListening)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         val fm = radioDj?.musicMultiplier ?: 1f
                         // The normal deck may retain a low player gain after a renderer handoff.
@@ -1254,7 +1256,7 @@ class MusicService :
                                 transport.isFading, isCrossfading, deck.volume, targetVolume())) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName)
-                        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSpeechBusy(radioDj?.isBusyForNeural() == true || lyraListening)
+                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(radioDj?.isBusyForNativeAnalysis() == true || lyraListening)
                     }
                     scheduleStudioEditionScan()
                 }
@@ -1269,7 +1271,7 @@ class MusicService :
                     audioProfile.value = profile
                     audioLab.setProfileBypassed(profile.bypassStudioEffects)
                     if (profile.bypassStudioEffects) audioFx.normalize = false
-                    if (!profile.allowNeuralMix) stopMixItPreview()
+                    if (!profile.allowNativeCrossmix) stopMixItPreview()
                     crossmixDirector.onSettingsChanged()
                     scheduleCrossfade()
                     updateEightDReverb(audioLab.eightD.value)
@@ -1570,7 +1572,7 @@ class MusicService :
         combine(dataStore.data, labSound, playerVolume, activePlaylistMixItEnabledFlow) { prefs, lab, volume, mixIt ->
             val blockers = passBlockersOf(prefs, lab, volume)
             // its own reason: the crossfade switch can't turn a playlist's mix it off, so naming it crossfade left people stuck
-            if (mixIt && qoreAudioProfileOf(prefs).allowNeuralMix) blockers + com.mochyy.mochymusic.playback.audio.pass.PassBlocker.PLAYLIST_MIX_IT else blockers
+            if (mixIt && qoreAudioProfileOf(prefs).allowNativeCrossmix) blockers + com.mochyy.mochymusic.playback.audio.pass.PassBlocker.PLAYLIST_MIX_IT else blockers
         }
             .distinctUntilChanged()
             .collect(scope) { _passBlockers.value = it }
@@ -1677,7 +1679,7 @@ class MusicService :
             activePlaylistMixItEnabledFlow,
             audioProfile,
         ) { offloadPref, transitions, shapesSound, mixIt, profile ->
-             offloadPref && !transitions && (!shapesSound || profile.bypassStudioEffects) && (!mixIt || !profile.allowNeuralMix)
+             offloadPref && !transitions && (!shapesSound || profile.bypassStudioEffects) && (!mixIt || !profile.allowNativeCrossmix)
         }.distinctUntilChanged()
         .collectLatest(scope) { useOffload ->
              player.setOffloadEnabled(useOffload)
@@ -2013,7 +2015,7 @@ class MusicService :
         player.apply {
                 val prefs = com.mochyy.mochymusic.utils.PreferencesCache.current(dataStore)
                 val offload = prefs[AudioOffload] ?: false
-                val transitions = effectiveTransitionModeOf(prefs) != CrossmixMode.OFF || (qoreAudioProfileOf(prefs).allowNeuralMix && activePlaylistMixItEnabled)
+                val transitions = effectiveTransitionModeOf(prefs) != CrossmixMode.OFF || (qoreAudioProfileOf(prefs).allowNativeCrossmix && activePlaylistMixItEnabled)
                 setOffloadEnabled(if (transitions) false else offload)
                 skipSilenceEnabled = !qoreAudioProfileOf(prefs).bypassStudioEffects && (prefs[SkipSilenceKey] ?: false)
                 addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
@@ -2046,7 +2048,7 @@ class MusicService :
             wantsFloat,
             combine(audioLab.shapesSound, audioProfile) { shapesSound, profile -> shapesSound && !profile.bypassStudioEffects },
             combine(audioLab.playback, audioProfile) { playback, profile -> if (profile.bypassStudioEffects) com.mochyy.mochymusic.eq.PlaybackSettings() else playback },
-            combine(activePlaylistMixItEnabledFlow, audioProfile) { mixIt, profile -> mixIt && profile.allowNeuralMix },
+            combine(activePlaylistMixItEnabledFlow, audioProfile) { mixIt, profile -> mixIt && profile.allowNativeCrossmix },
             mixItPreviewActiveFlow,
         ) { wants, shapesSound, playback, mixIt, previewing ->
             wants && !shapesSound && playback.speed == 1f && playback.pitch == 1f && !mixIt && !previewing
@@ -5707,6 +5709,7 @@ class MusicService :
         radioDjJob?.cancel()
         radioDj?.close()
         radioDj = null
+        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(false)
         isRunning = false
         LinkPlayer.musicStopped()
         if (!isTelevision() && PhoneLinkHost.hasPairedDevices(this)) phoneLink.get().musicStopped()
@@ -5775,8 +5778,8 @@ class MusicService :
         playerCrossmixProcessors.clear()
         playerEqProcessors.clear()
         playerSpectra.clear()
-        if (crossmixAnalysisInit) crossmixAnalysisRepository.release()
         if (audioAnalysisInit) audioAnalysis.release()
+        if (crossmixAnalysisInit) crossmixAnalysisRepository.release()
         if (videoAudioSyncInit) videoAudioSync.release()
         if (lyricsAutoSyncInit) lyricsAutoSync.release()
         playReporter.release()
@@ -5790,13 +5793,13 @@ class MusicService :
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         lyraResumeGuard = null
-        radioDj?.cancelForTransport()
         if (dataStore.get(StopPlaybackOnTaskRemovedKey, false)) {
             radioDj?.cancelForTransport()
             player.stop()
             stopSelf()
-        } else if (!player.isPlaying) {
-            floatingLyrics?.dismissFromTaskRemoval()
+        } else {
+            radioDj?.onTaskRemoved(player)
+            if (!player.isPlaying) floatingLyrics?.dismissFromTaskRemoval()
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -6039,10 +6042,10 @@ class MusicService :
         val nextIdx = player.nextMediaItemIndex
         val nextId = if (nextIdx != C.INDEX_UNSET) player.getMediaItemAt(nextIdx).mediaId else null
         // If this pair has a custom Mix It transition, CrossmixDirector owns it exclusively
-        if (audioProfile.value.allowNeuralMix && activePlaylistMixItEnabled && currentId != null && nextId != null &&
+        if (audioProfile.value.allowNativeCrossmix && activePlaylistMixItEnabled && currentId != null && nextId != null &&
             activePlaylistTransitions.containsKey(currentId to nextId)
         ) return
-        val effectiveFallback = if (audioProfile.value.allowNeuralMix && activePlaylistMixItEnabled) activePlaylistFallback else com.mochyy.mochymusic.mixit.MixItFallbackMode.APP_DEFAULT
+        val effectiveFallback = if (audioProfile.value.allowNativeCrossmix && activePlaylistMixItEnabled) activePlaylistFallback else com.mochyy.mochymusic.mixit.MixItFallbackMode.APP_DEFAULT
         val effectiveMode = when (effectiveFallback) {
             com.mochyy.mochymusic.mixit.MixItFallbackMode.CROSSMIX -> CrossmixMode.CROSSMIX
             com.mochyy.mochymusic.mixit.MixItFallbackMode.AUTO_CROSSFADE -> CrossmixMode.AUTO_CROSSFADE
@@ -6293,7 +6296,7 @@ class MusicService :
                 audioPass.status.value is AudioPass.Status.Off &&
                 audioOutputs.mixer.value?.bitPerfect != true && deck.hasNextMediaItem(),
             crossmixMode != CrossmixMode.OFF || crossfadeEnabled || skipBlend ||
-                (activePlaylistMixItEnabled && audioProfile.value.allowNeuralMix),
+                (activePlaylistMixItEnabled && audioProfile.value.allowNativeCrossmix),
             deck.repeatMode == REPEAT_MODE_ONE,
         )
         val target = if (baseTarget > 0L) {
@@ -7178,12 +7181,12 @@ class MusicService :
         }
 
         override fun customTransition(outMediaId: String, inMediaId: String): com.mochyy.mochymusic.db.entities.PlaylistTransition? {
-            if (!audioProfile.value.allowNeuralMix || !activePlaylistMixItEnabled) return null
+            if (!audioProfile.value.allowNativeCrossmix || !activePlaylistMixItEnabled) return null
             return activePlaylistTransitions[outMediaId to inMediaId]
         }
 
         override fun crossmixBlocker(hasCustomTransition: Boolean): String? {
-            if (!audioProfile.value.allowNeuralMix) return "Neural CrossMix is suspended by the Qore audio profile"
+            if (!audioProfile.value.allowNativeCrossmix) return "CrossMix is suspended by the Qore audio profile"
             when {
                 isCrossfading -> return "A plain crossfade is running"
                 player.repeatMode == REPEAT_MODE_ONE -> return "Repeat one plays the song straight round"

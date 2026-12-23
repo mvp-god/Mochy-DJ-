@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_analysis_title">Análisis musical nativo</string>
+    <string name="native_analysis_desc">CrossMix utiliza ritmo, silencios y presencia vocal estimada en el dispositivo, compartidos con Lyra cuando están disponibles. Sin descargar modelos; la calidad de reproducción no cambia.</string>
+    <string name="native_analysis_budget">El análisis se limita a un decodificador a la vez. El trabajo automático cede ante ahorro de batería, calor, poca memoria y Lyra; las transiciones usan una alternativa segura cuando faltan datos.</string>
+</resources>

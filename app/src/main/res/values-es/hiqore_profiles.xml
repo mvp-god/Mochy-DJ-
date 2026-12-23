@@ -6,7 +6,7 @@
     <string name="qore_profile_dj">Immersive DJ</string>
     <string name="qore_profile_dj_desc">Tus ajustes de sonido habituales, Lyra y mezclas inteligentes cuando estén activadas.</string>
     <string name="qore_profile_adaptive">Adaptive Hi-Fi</string>
-    <string name="qore_profile_adaptive_desc">Conserva tus ajustes de sonido y Lyra, usando fundidos convencionales en lugar de mezcla neuronal para reducir el procesamiento.</string>
+    <string name="qore_profile_adaptive_desc">Conserva tus ajustes de sonido y Lyra, usando fundidos convencionales en lugar de CrossMix con análisis musical para reducir el procesamiento.</string>
     <string name="qore_profile_energy">Energy Saver</string>
     <string name="qore_profile_energy_desc">Suspende efectos de estudio y transiciones, reduce la preparación opcional y mantiene disponible Lyra si la salida lo permite.</string>
     <string name="qore_profile_footnote">Los perfiles aplican una política de reproducción temporal; tus ajustes personales se conservan. El hardware, Bluetooth, casting y la fuente todavía pueden modificar la señal.</string>

@@ -6,392 +6,285 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import com.mochyy.mochymusic.playback.audio.StreamPcmDecoder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
-/** analyses tracks for crossmix and keeps them on disk, a failed decode is never cached since an expired stream url may work next time */
+/** One native evidence pipeline for automatic crossmix, Mix It editor and Lyra. */
 @UnstableApi
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrossmixAnalysisRepository(
     private val context: Context,
     private val dataSourceFactory: () -> DataSource.Factory,
 ) {
-    // bounded memory cache because every analysis is already persisted on disk
-    private val memory = android.util.LruCache<String, TrackAnalysis>(16)
-    // lightweight BPM-only cache for large Mix It playlists so scrolling 1000+ songs never deserializes waveforms
+    private val memory = android.util.LruCache<String, NativeAnalysisCacheCodec.Stored>(16)
     private val bpmCache = android.util.LruCache<String, Int>(2048)
-    private val inFlight = ConcurrentHashMap<String, Pending>()
-    private val failures = ConcurrentHashMap<String, String>()
-    private val neural = NeuralEvidenceStore(context)
+    private val failures = android.util.LruCache<String, String>(64)
+    private val requests = NativeAnalysisRequests<Pending>(4)
     private val cacheDir = File(context.cacheDir, "crossmix-analysis-v2").also { it.mkdirs() }
 
-    // single linux background-priority worker so song starts stay on efficiency cores instead of starving ui
-    @Volatile private var quietThreadId = 0
+    // A single worker for decoded PCM, with a shared slot also used by the explicitly opened audio report.
     private val dispatcher = Executors.newSingleThreadExecutor { runnable ->
         Thread({
-            quietThreadId = android.os.Process.myTid()
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
         }, "crossmix-analysis").apply { isDaemon = true }
     }.asCoroutineDispatcher()
-    // the transition editor's reads: someone is watching the wave load, so each song gets its own thread out of the background group
-    private val editorDispatcher = Executors.newFixedThreadPool(2) { runnable ->
-        Thread({
-            android.os.Process.setThreadPriority(EditorPriority)
-            runnable.run()
-        }, "mixit-analysis").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val editorsWaitingOnQuiet = AtomicInteger(0)
+    private val decodeSlot = Mutex()
 
-    private class Pending(val job: Deferred<TrackAnalysis?>, val forEditor: Boolean, val partial: MutableStateFlow<TrackAnalysis?>)
+    private class Pending(val job: Deferred<TrackAnalysis?>, val partial: MutableStateFlow<TrackAnalysis?>)
+    private class BudgetStopped : Exception("optional analysis paused by playback budget")
+    private class Progress {
+        @Volatile var decodedUs = 0L
+        var lastPreviewAt = 0L
+    }
+    private data class Identity(val mediaId: String, val source: String, val uri: Uri, val cacheKey: String)
 
-    // stops the background analysis thread when the service destroys
-    fun release() {
-        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        dispatcher.close()
-        editorDispatcher.close()
-        memory.evictAll()
-        bpmCache.evictAll()
-        neural.release()
+    private fun identity(item: MediaItem): Identity? {
+        val config = item.localConfiguration ?: return null
+        val mediaId = item.mediaId.ifBlank { config.uri.toString() }
+        val key = config.customCacheKey?.takeIf { it.isNotBlank() } ?: mediaId
+        return Identity(mediaId, NativeAnalysisPolicy.sourceFingerprint(mediaId, config.customCacheKey, config.uri.toString()), config.uri, key)
     }
 
-    // keeps a few nearby track analyses hot in ram and drops older ones that are already saved on disk
+    internal suspend fun <T> useAnalysisSlot(work: suspend () -> T): T {
+        decodeSlot.lock()
+        return try { work() } finally { decodeSlot.unlock() }
+    }
+
+    fun release() {
+        scope.cancel()
+        dispatcher.close()
+        memory.evictAll()
+        bpmCache.evictAll()
+    }
+
     fun trimMemory() {
         memory.trimToSize(4)
         bpmCache.trimToSize(256)
-        failures.clear()
-        neural.trimMemory()
+        failures.evictAll()
     }
 
-    internal suspend fun settleNeural(mediaId: String) = neural.settle(mediaId)
-    internal fun enhance(mediaId: String, analysis: TrackAnalysis?): TrackAnalysis? =
-        analysis?.let { neural.current(mediaId)?.enhance(it) ?: it }
-    internal fun neuralQuiet(mediaId: String, startMs: Long, endMs: Long): Boolean? =
-        neural.current(mediaId)?.quiet(startMs, endMs)
+    /** Read-only in-memory evidence, with matching source. Never touches disk or starts a decode from Lyra. */
+    internal fun quietWindow(item: MediaItem, startMs: Long, endMs: Long): Boolean? =
+        NativeAnalysisPolicy.quietWindow(cached(item), startMs, endMs)
 
-    /** wholeTrack reads the playing song whole, otherwise only its head; forEditor is the transition editor waiting, on faster threads with [onPartial] getting the wave so far */
-    suspend fun analyze(
-        item: MediaItem,
-        wholeTrack: Boolean,
-        forEditor: Boolean = false,
-        onPartial: ((TrackAnalysis) -> Unit)? = null,
-    ): TrackAnalysis? = analyze(item, wholeTrack, forEditor, onPartial, retryAsEditor = true)
-
-    private suspend fun analyze(
-        item: MediaItem,
-        wholeTrack: Boolean,
-        forEditor: Boolean,
-        onPartial: ((TrackAnalysis) -> Unit)?,
-        retryAsEditor: Boolean,
-    ): TrackAnalysis? {
-        val uri = item.localConfiguration?.uri ?: return null
-        val mediaId = item.mediaId.ifBlank { uri.toString() }
-        val cacheKey = item.localConfiguration?.customCacheKey?.takeIf { it.isNotBlank() } ?: mediaId
-        usable(memory.get(mediaId), wholeTrack)?.let {
-            if (forEditor || (!neural.needsCacheLoad(mediaId) &&
-                    (!NeuralMixModels.enabled(context) || !NeuralThermalPolicy.cachedEnrichmentAllowed(NeuralMixModels.profile(context)) ||
-                        !neural.potentiallyUseful(mediaId, wholeTrack)))) return it
-        }
-
-        val key = "$mediaId|$wholeTrack"
-        // start only once it's in the map, so a quick finish can't remove itself first and leave a stale result for later callers
-        val pending = inFlight.computeIfAbsent(key) {
-            val partial = MutableStateFlow<TrackAnalysis?>(null)
-            val job = scope.async(if (forEditor) editorDispatcher else dispatcher, start = CoroutineStart.LAZY) {
-                val progress = Progress()
-                val timeoutMs = when {
-                    forEditor -> EditorTimeoutMs
-                    wholeTrack -> 60_000L
-                    else -> 40_000L
-                }
-                val cached = usable(memory.get(mediaId), wholeTrack) ?: usable(read(mediaId), wholeTrack)
-                var capture: NeuralPcmCapture? = null
-                try {
-                    // Reuse persisted evidence; default adaptive profiles avoid re-decoding a
-                    // native cache hit solely for optional ONNX. Explicit Performance may enrich it.
-                    if (NeuralMixModels.enabled(context)) neural.load(mediaId)
-                    if (!forEditor && (cached == null ||
-                            (NeuralMixModels.enabled(context) && NeuralThermalPolicy.cachedEnrichmentAllowed(NeuralMixModels.profile(context))))) {
-                        capture = neural.capture(mediaId, wholeTrack)
+    suspend fun analyze(item: MediaItem, wholeTrack: Boolean, forEditor: Boolean = false,
+                        onPartial: ((TrackAnalysis) -> Unit)? = null): TrackAnalysis? {
+        val id = identity(item) ?: return null
+        val requestKey = "${id.mediaId}|${id.source}"
+        // A whole request can join an already running head without opening another decoder.
+        // If it arrived after that job started and still needs more coverage, permit one sequential promotion.
+        repeat(2) {
+            cached(item)?.takeIf { NativeAnalysisPolicy.usable(it, wholeTrack) }?.let {
+                QoreNativeAnalysisDiagnostics.cacheHit(false); return it
+            }
+            val lease = requests.acquire(requestKey, wholeTrack, forEditor) { demand ->
+                val partial = MutableStateFlow<TrackAnalysis?>(null)
+                val job = scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        // Includes time spent waiting for a currently open manual audio report or another song.
+                        withTimeoutOrNull(if (demand.forEditor) EditorTimeoutMs else 60_000L) {
+                            useAnalysisSlot {
+                                val whole = demand.wholeTrack
+                                val editor = demand.forEditor
+                                demand.executedWhole = whole
+                                demand.executedEditor = editor
+                                val cached = getDiskOrMemory(id)
+                                if (NativeAnalysisPolicy.usable(cached, whole)) {
+                                    failures.remove(id.mediaId)
+                                    return@useAnalysisSlot cached
+                                }
+                                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor)) {
+                                    QoreNativeAnalysisDiagnostics.policySkip()
+                                    return@useAnalysisSlot null
+                                }
+                                val progress = Progress()
+                                val timeout = when { editor -> EditorTimeoutMs; whole -> 60_000L; else -> 40_000L }
+                                val result = withTimeoutOrNull(timeout) {
+                                    val started = android.os.SystemClock.elapsedRealtime()
+                                    QoreNativeAnalysisDiagnostics.begin()
+                                    var success = false
+                                    try {
+                                        priority(editor)
+                                        decodeAndAnalyze(id.uri, id.cacheKey, whole, progress, partial, demand)
+                                            .also { success = true }
+                                    } finally {
+                                        priority(false)
+                                        QoreNativeAnalysisDiagnostics.end(android.os.SystemClock.elapsedRealtime() - started, success)
+                                    }
+                                }
+                                if (result != null) {
+                                    currentCoroutineContext().ensureActive()
+                                    failures.remove(id.mediaId)
+                                    keep(id, result)
+                                } else failures.put(id.mediaId, "analysis timeout after ${timeout / 1_000L}s")
+                                result
+                            }
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: BudgetStopped) {
+                        QoreNativeAnalysisDiagnostics.policySkip()
+                        null
+                    } catch (error: Exception) {
+                        failures.put(id.mediaId, error.message ?: error.javaClass.simpleName)
+                        null
+                    } finally {
+                        requests.finished(requestKey, demand)
                     }
-                    if (cached != null && capture == null) {
-                        memory.put(mediaId, cached)
-                        failures.remove(mediaId)
-                        cached
-                    } else (
-                        withTimeoutOrNull(timeoutMs) {
-                            val start = android.os.SystemClock.elapsedRealtime()
-                            QoreNativeAnalysisDiagnostics.begin()
-                            var success = false
-                            try {
-                                decodeAndAnalyze(uri, cacheKey, wholeTrack, progress, partial, mediaId, capture)
-                                    .also { success = true }
-                            } finally {
-                                QoreNativeAnalysisDiagnostics.end(android.os.SystemClock.elapsedRealtime() - start, success)
-                            }
-                        }
-                            ?: cached.also {
-                                if (it == null) failures[mediaId] = "timed out after ${timeoutMs / 1_000} s with " +
-                                    "${progress.decodedUs / 1_000_000} s of audio decoded"
-                            }
-                        )?.also { analysis ->
-                            failures.remove(mediaId)
-                            android.util.Log.i(
-                                "Crossmix",
-                                "analysed $mediaId: ${analysis.analyzedMs / 1_000} s of audio in " +
-                                    "${(System.currentTimeMillis() - progress.startedAt) / 1_000} s, " +
-                                    "bpm ${analysis.bpm}, ${analysis.beatsMs.size} beats, complete=${analysis.complete}",
-                            )
-                            keep(mediaId, analysis)
-                        }
-                } catch (error: kotlinx.coroutines.CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    failures[mediaId] = error.message ?: error.javaClass.simpleName
-                    cached
-                } finally {
-                    capture?.let(neural::releaseCapture)
-                    inFlight.remove(key)
                 }
+                Pending(job, partial)
+            } ?: run {
+                QoreNativeAnalysisDiagnostics.queueDrop()
+                return null
             }
-            Pending(job, forEditor, partial)
-        }
-        pending.job.start()
-        // the editor joined crossmix's quiet read of the same song: lift that thread out of the background group until it's done
-        val lifted = forEditor && !pending.forEditor
-        if (onPartial == null && !lifted) return pending.job.await()
-        val result = coroutineScope {
-            val watcher = onPartial?.let { callback -> launch { pending.partial.collect { partial -> partial?.let(callback) } } }
-            if (lifted) liftQuietThread(true)
-            try {
-                pending.job.await()
+            if (lease.joined) QoreNativeAnalysisDiagnostics.joined()
+            val result = try {
+                // Caller deadline includes time queued on the single executor, before the job starts.
+                withTimeoutOrNull(if (forEditor) EditorTimeoutMs else 60_000L) {
+                    lease.work.job.start()
+                    if (onPartial == null) lease.work.job.await()
+                    else coroutineScope {
+                        val watch = launch { lease.work.partial.collect { it?.let(onPartial) } }
+                        try { lease.work.job.await() } finally { watch.cancel() }
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
             } finally {
-                watcher?.cancel()
-                if (lifted) liftQuietThread(false)
+                requests.release(lease)?.job?.cancel()
             }
+            if (NativeAnalysisPolicy.usable(result, wholeTrack)) return result
+            val promotion = (wholeTrack && lease.demand.executedWhole == false) ||
+                (forEditor && lease.demand.executedEditor == false)
+            if (!promotion) return result
         }
-        // the quiet read gave up on its shorter clock; the editor's own read gets the song's whole length to try
-        if (result == null && lifted && retryAsEditor) return analyze(item, wholeTrack, forEditor = true, onPartial, retryAsEditor = false)
-        return result
+        return null
     }
 
-    /** keeps an analysis made elsewhere from the same song (the audio analysis sheet reads it whole too) */
-    fun keep(mediaId: String, analysis: TrackAnalysis) {
-        // a whole-track result answers head requests too; never overwrite it with less
-        if (memory.get(mediaId)?.complete == true && !analysis.complete) return
-        memory.put(mediaId, analysis)
-        bpmCache.put(mediaId, reliableBpmOf(analysis) ?: NoBpm)
-        write(mediaId, analysis)
+    private fun priority(editor: Boolean) {
+        runCatching { android.os.Process.setThreadPriority(if (editor) EditorPriority else android.os.Process.THREAD_PRIORITY_BACKGROUND) }
     }
 
-    private fun liftQuietThread(waiting: Boolean) {
-        val count = if (waiting) editorsWaitingOnQuiet.incrementAndGet() else editorsWaitingOnQuiet.decrementAndGet()
-        val tid = quietThreadId.takeIf { it != 0 } ?: return
-        val priority = if (count > 0) EditorPriority else android.os.Process.THREAD_PRIORITY_BACKGROUND
-        runCatching { android.os.Process.setThreadPriority(tid, priority) }
+    /** The explicit audio analysis sheet may offer full results of the same source. */
+    fun keep(item: MediaItem, analysis: TrackAnalysis) {
+        identity(item)?.let { keep(it, analysis.copy(peakRms = FloatArray(0))) }
     }
 
-    /** what's already known in memory, without decoding or disk IO */
-    fun cached(mediaId: String): TrackAnalysis? = memory.get(mediaId)
+    private fun keep(id: Identity, analysis: TrackAnalysis) {
+        val current = memory.get(id.mediaId)?.takeIf { it.source == id.source }?.analysis
+            ?: NativeAnalysisCacheCodec.read(cacheFile(id.mediaId), id.source)?.analysis
+        if (NativeAnalysisPolicy.preferExisting(current, analysis)) return
+        memory.put(id.mediaId, NativeAnalysisCacheCodec.Stored(id.source, analysis))
+        bpmCache.put(id.mediaId, reliableBpmOf(analysis) ?: NoBpm)
+        write(id, analysis)
+    }
 
-    /** checks memory, then disk cache without triggering a new decode */
+    /** UI-only latest local record. Playback must use the source-aware overloads. */
+    fun cached(mediaId: String): TrackAnalysis? = memory.get(mediaId)?.analysis
+    fun cached(item: MediaItem): TrackAnalysis? = identity(item)?.let { id ->
+        memory.get(id.mediaId)?.takeIf { it.source == id.source }?.analysis
+    }
+
     fun cachedFromDisk(mediaId: String): TrackAnalysis? =
-        memory.get(mediaId) ?: read(mediaId)?.also {
+        cached(mediaId) ?: NativeAnalysisCacheCodec.read(cacheFile(mediaId))?.also {
             memory.put(mediaId, it)
-            bpmCache.put(mediaId, reliableBpmOf(it) ?: NoBpm)
-        }
+            bpmCache.put(mediaId, reliableBpmOf(it.analysis) ?: NoBpm)
+        }?.analysis
 
-    /** lightweight BPM lookup for playlist rows: avoids deserializing waveform/energy arrays or thrashing the 16-entry analysis cache */
+    fun cachedFromDisk(item: MediaItem): TrackAnalysis? = identity(item)?.let { getDiskOrMemory(it) }
+
+    private fun getDiskOrMemory(id: Identity): TrackAnalysis? {
+        memory.get(id.mediaId)?.takeIf { it.source == id.source }?.analysis?.let {
+            // A cached head may be insufficient for a whole request; still useful evidence.
+            QoreNativeAnalysisDiagnostics.cacheHit(false)
+            return it
+        }
+        return NativeAnalysisCacheCodec.read(cacheFile(id.mediaId), id.source)?.also {
+            QoreNativeAnalysisDiagnostics.cacheHit(true)
+            memory.put(id.mediaId, it)
+            bpmCache.put(id.mediaId, reliableBpmOf(it.analysis) ?: NoBpm)
+        }?.analysis
+    }
+
     fun cachedReliableBpm(mediaId: String): Int? {
-        memory.get(mediaId)?.let { analysis ->
-            val bpm = reliableBpmOf(analysis)
+        cached(mediaId)?.let {
+            val bpm = reliableBpmOf(it)
             bpmCache.put(mediaId, bpm ?: NoBpm)
             return bpm
         }
-        bpmCache.get(mediaId)?.let { return it.takeIf { v -> v > 0 } }
-        val bpm = readReliableBpmHeader(mediaId)
+        bpmCache.get(mediaId)?.let { return it.takeIf { value -> value > 0 } }
+        val bpm = NativeAnalysisCacheCodec.readReliableBpm(cacheFile(mediaId))
         bpmCache.put(mediaId, bpm ?: NoBpm)
         return bpm
     }
 
     private fun reliableBpmOf(analysis: TrackAnalysis): Int? =
-        analysis.takeIf { it.isBeatReliable }?.bpm?.takeIf { it.isFinite() }?.roundToInt()
+        analysis.takeIf { it.isBeatReliable }?.bpm?.roundToInt()
 
-    private fun readReliableBpmHeader(mediaId: String): Int? = runCatching {
-        val file = cacheFile(mediaId)
-        if (!file.exists()) return null
-        DataInputStream(BufferedInputStream(file.inputStream(), 64)).use { input ->
-            if (input.readInt() != CacheVersion) return null
-            input.readLong() // analyzedMs
-            input.readBoolean() // complete
-            val bpm = input.readFloat().takeUnless { it.isNaN() } ?: return null
-            val bpmConfidence = input.readFloat()
-            val beatsCount = input.readInt()
-            if (bpm.isFinite() && bpmConfidence >= 0.35f && beatsCount >= 16) bpm.roundToInt() else null
-        }
-    }.getOrNull()
-
-    /** why the last analysis of mediaId came back empty, if it did */
-    fun lastFailure(mediaId: String): String? = failures[mediaId]
-
-    private class Progress {
-        val startedAt = System.currentTimeMillis()
-        @Volatile var decodedUs = 0L
-        var lastPreviewAt = 0L
-    }
-
-    private fun usable(analysis: TrackAnalysis?, wholeTrack: Boolean): TrackAnalysis? =
-        analysis?.takeIf { !wholeTrack || it.complete }
+    fun lastFailure(mediaId: String): String? = failures.get(mediaId)
+    internal fun optionalPrefetchAllowed(): Boolean = PlaybackWorkBudget.current(context).audioPrefetch
 
     private suspend fun decodeAndAnalyze(
-        uri: Uri,
-        mediaId: String,
-        wholeTrack: Boolean,
-        progress: Progress,
-        partial: MutableStateFlow<TrackAnalysis?>,
-        analysisId: String,
-        capture: NeuralPcmCapture?,
+        uri: Uri, key: String, wholeTrack: Boolean, progress: Progress,
+        partial: MutableStateFlow<TrackAnalysis?>, demand: NativeAnalysisRequests.Demand,
     ): TrackAnalysis {
         val analyzer = StreamingTrackAnalyzer()
-        val limitUs = if (wholeTrack) MaxTrackMs * 1_000L else HeadMs * 1_000L
+        val limitUs = (if (wholeTrack) NativeAnalysisPolicy.MaxTrackMs else NativeAnalysisPolicy.HeadMs) * 1_000L
         val resampler = MonoResampler()
-        var activeCapture = capture
-        var lastCaptureCheck = -250L
+        var lastPolicyCheck = -1000L
         var totalMs = 0L
+        val owner = currentCoroutineContext()
         val outcome = StreamPcmDecoder.decode(
-            dataSourceFactory(), uri, mediaId, limitUs,
+            dataSourceFactory(), uri, key, limitUs,
             onDuration = { durationUs -> totalMs = minOf(durationUs, limitUs) / 1_000L },
         ) { pcm, channels, sampleRate, presentationUs ->
-            // Duplicate before the native resampler consumes the buffer; no second decode.
-            activeCapture?.let {
-                val captureNow = android.os.SystemClock.elapsedRealtime()
-                if (captureNow < lastCaptureCheck || captureNow - lastCaptureCheck >= 250L) {
-                    lastCaptureCheck = captureNow
-                    if (!NeuralMixModels.enabled(context) || !it.fits(NeuralMixModels.budget(context))) {
-                        it.discard()
-                        activeCapture = null
-                    }
-                }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastPolicyCheck >= 1000L) {
+                lastPolicyCheck = now
+                owner.ensureActive()
+                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, demand.forEditor)) throw BudgetStopped()
+                priority(demand.forEditor)
             }
-            activeCapture?.consume(pcm, channels, sampleRate)
             resampler.push(pcm, channels, sampleRate, analyzer)
             progress.decodedUs = presentationUs
-            // the wave so far, only while the editor is watching it fill in
-            val now = android.os.SystemClock.uptimeMillis()
             if (partial.subscriptionCount.value > 0 && now - progress.lastPreviewAt >= PreviewEveryMs) {
                 progress.lastPreviewAt = now
                 analyzer.preview(totalMs)?.let { partial.value = it }
             }
         }
-        val lastPresentationUs = outcome.lastPresentationUs
-        val durationUs = outcome.durationUs
-        val wholeStream = outcome.reachedEnd && (durationUs <= 0L || lastPresentationUs >= durationUs - 3_000_000L)
-        val complete = wholeStream || lastPresentationUs >= MaxTrackMs * 1_000L
-        if (wholeTrack && !complete) {
-            error("stream ended at ${lastPresentationUs / 1_000_000} s of ${durationUs / 1_000_000} s")
-        }
-        val native = analyzer.finish(complete = wholeTrack && complete)
-            ?: error("only ${lastPresentationUs / 1_000_000} s of audio came through")
-        activeCapture?.takeIf { it.fits(NeuralMixModels.budget(context)) }?.let {
-            val measuredWhole = wholeTrack && wholeStream
-            neural.submit(analysisId, it.windows(measuredWhole), it.completeEvidence(measuredWhole))
-        }
-        return native
+        owner.ensureActive()
+        val complete = NativeAnalysisPolicy.wholeStream(outcome.reachedEnd, outcome.durationUs, outcome.lastPresentationUs)
+        val analysis = analyzer.finish(complete, resampler.measuredPeakLevels())
+            ?: error("insufficient audio for analysis")
+        owner.ensureActive()
+        // Do not mark the capped 15-minute head of a longer recording as the real tail.
+        if (!NativeAnalysisPolicy.usable(analysis, wholeTrack)) error("audio ended before the requested coverage")
+        return analysis
     }
 
-    private fun read(mediaId: String): TrackAnalysis? = runCatching {
-        val file = cacheFile(mediaId)
-        if (!file.exists()) return null
-        DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
-            if (input.readInt() != CacheVersion) return null
-            TrackAnalysis(
-                analyzedMs = input.readLong(),
-                complete = input.readBoolean(),
-                bpm = input.readFloat().takeUnless { it.isNaN() },
-                bpmConfidence = input.readFloat(),
-                beatsMs = input.readLongArray(),
-                barBeats = input.readIntArray(),
-                sectionBars = input.readIntArray(),
-                key = input.readUTF().ifBlank { null },
-                keyConfidence = input.readFloat(),
-                leadingSilenceEndMs = input.readLong(),
-                trailingSilenceStartMs = input.readLong(),
-                energy = input.readFloatArray(),
-                bass = input.readFloatArray(),
-                brightness = input.readFloatArray(),
-                vibe = Vibe(
-                    energy = input.readFloat(),
-                    danceability = input.readFloat(),
-                    brightness = input.readFloat(),
-                    bassWeight = input.readFloat(),
-                    minor = input.readBoolean(),
-                ),
-                vocal = input.readFloatArray(),
-                waveform = input.readFloatArray(),
-            ).takeIf { analysis -> analysis.barBeats.all { it in analysis.beatsMs.indices } }
-        }
-    }.getOrNull()
-
-    private fun write(mediaId: String, analysis: TrackAnalysis) = runCatching {
-        val target = cacheFile(mediaId)
-        val temp = File(target.parentFile, target.name + ".tmp")
-        DataOutputStream(BufferedOutputStream(temp.outputStream())).use { out ->
-            out.writeInt(CacheVersion)
-            out.writeLong(analysis.analyzedMs)
-            out.writeBoolean(analysis.complete)
-            out.writeFloat(analysis.bpm ?: Float.NaN)
-            out.writeFloat(analysis.bpmConfidence)
-            out.writeLongArray(analysis.beatsMs)
-            out.writeIntArray(analysis.barBeats)
-            out.writeIntArray(analysis.sectionBars)
-            out.writeUTF(analysis.key.orEmpty())
-            out.writeFloat(analysis.keyConfidence)
-            out.writeLong(analysis.leadingSilenceEndMs)
-            out.writeLong(analysis.trailingSilenceStartMs)
-            out.writeFloatArray(analysis.energy)
-            out.writeFloatArray(analysis.bass)
-            out.writeFloatArray(analysis.brightness)
-            out.writeFloat(analysis.vibe.energy)
-            out.writeFloat(analysis.vibe.danceability)
-            out.writeFloat(analysis.vibe.brightness)
-            out.writeFloat(analysis.vibe.bassWeight)
-            out.writeBoolean(analysis.vibe.minor)
-            out.writeFloatArray(analysis.vocal)
-            out.writeFloatArray(analysis.waveform)
-        }
-        // written whole, then swapped in: a crash mid-write can't leave a half file to misread
-        temp.renameTo(target)
-        pruneDiskCache()
+    private fun write(id: Identity, analysis: TrackAnalysis) = runCatching {
+        val target = cacheFile(id.mediaId)
+        val temp = File.createTempFile("analysis-", ".tmp", cacheDir)
+        try {
+            NativeAnalysisCacheCodec.write(temp, id.source, analysis)
+            if (temp.renameTo(target)) pruneDiskCache()
+        } finally { temp.delete() }
     }
 
-    // caps on-disk analysis files so months of listening never grow storage unbounded
     private fun pruneDiskCache() {
         val files = cacheDir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: return
         if (files.size <= 500) return
         files.sortBy { it.lastModified() }
-        for (i in 0 until files.size - 450) {
-            files[i].delete()
-        }
+        for (i in 0 until files.size - 450) files[i].delete()
     }
 
     private fun cacheFile(mediaId: String): File {
@@ -405,72 +298,11 @@ class CrossmixAnalysisRepository(
         return File(cacheDir, String(hex))
     }
 
-    private fun DataInputStream.readLongArray(): LongArray = LongArray(readInt().coerceIn(0, MaxCachedArray)) { readLong() }
-    private fun DataInputStream.readFloatArray(): FloatArray = FloatArray(readInt().coerceIn(0, MaxCachedArray)) { readFloat() }
-    private fun DataInputStream.readIntArray(): IntArray = IntArray(readInt().coerceIn(0, MaxCachedArray)) { readInt() }
-
-    private fun DataOutputStream.writeLongArray(values: LongArray) {
-        writeInt(values.size)
-        values.forEach(::writeLong)
-    }
-
-    private fun DataOutputStream.writeFloatArray(values: FloatArray) {
-        writeInt(values.size)
-        values.forEach(::writeFloat)
-    }
-
-    private fun DataOutputStream.writeIntArray(values: IntArray) {
-        writeInt(values.size)
-        values.forEach(::writeInt)
-    }
-
     private companion object {
-        // 3: one-chunk streams. 4: voice curve. 5: bars & sections. 6: 8 Hz waveform. 7: 32 Hz high-contrast waveform for Mix It
-        const val CacheVersion = 7
-        const val MaxCachedArray = 200_000
         const val NoBpm = -1
         val HexChars = "0123456789abcdef".toCharArray()
-        /** the next song: two minutes of possible entry points plus room for the blend after one */
-        const val HeadMs = 150_000L
-        const val MaxTrackMs = 15 * 60_000L
-        // nice 4: under the ui and audio threads, but out of the background group, so it runs on the big cores
         const val EditorPriority = 4
-        // a long song over a slow connection can take minutes to come down whole
         const val EditorTimeoutMs = 4 * 60_000L
         const val PreviewEveryMs = 700L
-    }
-}
-
-/** downmixes pcm 16 to mono and resamples it to the analyser's rate, carrying phase between calls */
-private class MonoResampler {
-    private val out = FloatArray(8_192)
-    private var samples = ShortArray(0)
-    private var count = 0
-    private var position = 0.0
-    private var previous = 0f
-
-    fun push(pcm: java.nio.ShortBuffer, channels: Int, inputRate: Int, analyzer: StreamingTrackAnalyzer) {
-        val step = inputRate.toDouble() / StreamingTrackAnalyzer.SampleRate
-        val frames = pcm.remaining() / channels
-        val total = frames * channels
-        if (total <= 0) return
-        if (samples.size < total) samples = ShortArray(total)
-        pcm.get(samples, 0, total)
-        val invScale = 1f / (32_768f * channels)
-        var idx = 0
-        for (frame in 0 until frames) {
-            var sum = 0
-            for (c in 0 until channels) sum += samples[idx++]
-            val current = sum * invScale
-            // emit every output sample that falls between the previous input sample and this one
-            while (position <= 1.0) {
-                out[count++] = previous + (current - previous) * position.toFloat()
-                if (count == out.size) { analyzer.feed(out, count); count = 0 }
-                position += step
-            }
-            position -= 1.0
-            previous = current
-        }
-        if (count > 0) { analyzer.feed(out, count); count = 0 }
     }
 }

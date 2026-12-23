@@ -88,7 +88,7 @@ class AudioAnalysisRepository(
                 }
             }
             try {
-                val report = measure(item, key, fallbackDurationMs)
+                val report = crossmix.useAnalysisSlot { measure(item, key, fallbackDurationMs) }
                 memory.put(key, report)
                 store.write(key, report)
                 _state.value = State.Done(key, report)
@@ -127,7 +127,7 @@ class AudioAnalysisRepository(
                 val uri = stream?.streamUrl?.toUri() ?: item.localConfiguration?.uri ?: error("nothing to read")
                 // the same key playback used, so the bytes it already fetched are read from the cache
                 val cacheKey = stream?.cacheKey ?: item.localConfiguration?.customCacheKey?.takeIf { it.isNotBlank() } ?: item.mediaId
-                return read(item, key, fallbackDurationMs) { onFormat, onPcm ->
+                return read(item, key, fallbackDurationMs, shareWithCrossmix = stream == null) { onFormat, onPcm ->
                     StreamPcmDecoder.decodeFloat(dataSourceFactory(), uri, cacheKey, MaxSongUs, onFormat, onPcm)
                 }
             } catch (error: CancellationException) {
@@ -136,7 +136,7 @@ class AudioAnalysisRepository(
                 android.util.Log.i("AudioAnalysis", "the extractor couldn't read ${item.mediaId}, trying a player: ${error.message}")
             }
         }
-        return read(item, key, fallbackDurationMs) { onFormat, onPcm ->
+        return read(item, key, fallbackDurationMs, shareWithCrossmix = stream == null) { onFormat, onPcm ->
             PlayerPcmReader(context, mediaSourceFactory(stream)).decode(item, fallbackDurationMs * 1_000L, onFormat, onPcm)
         }
     }
@@ -151,6 +151,7 @@ class AudioAnalysisRepository(
         item: MediaItem,
         key: String,
         fallbackDurationMs: Long,
+        shareWithCrossmix: Boolean,
         decode: suspend (
             onFormat: (StreamPcmDecoder.PcmFormat) -> Unit,
             onPcm: (samples: FloatArray, frames: Int, presentationUs: Long) -> Unit,
@@ -159,7 +160,7 @@ class AudioAnalysisRepository(
         val startedAt = SystemClock.elapsedRealtime()
         val running = coroutineContext[Job]
         // crossmix may have the tempo and key already; otherwise the same read works them out for it too
-        val known = crossmix.cachedFromDisk(item.mediaId)?.takeIf { it.complete }
+        val known = if (shareWithCrossmix) crossmix.cachedFromDisk(item)?.takeIf { it.complete } else null
         var analyzer: AudioAnalyzer? = null
         var first: StreamPcmDecoder.PcmFormat? = null
         var totalMs = fallbackDurationMs
@@ -205,7 +206,7 @@ class AudioAnalysisRepository(
                 cachedMusic = known?.let { Music(bpm = if (it.isBeatReliable) it.bpm else null, key = it.key) },
             )
             // only a read that got to the end is a whole song's tempo map
-            if (outcome.reachedEnd) done.tempoResult?.let { crossmix.keep(item.mediaId, it) }
+            if (shareWithCrossmix && outcome.reachedEnd) done.tempoResult?.let { crossmix.keep(item, it) }
             return report
         } finally {
             // a dropped read still has its helper threads waiting for more

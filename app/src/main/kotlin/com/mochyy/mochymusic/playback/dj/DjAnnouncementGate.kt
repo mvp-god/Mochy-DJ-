@@ -5,6 +5,7 @@ internal class DjAnnouncementGate {
     private var key: String? = null
     private var announced = false
     private var attempts = 0
+    private var resumeRetryUsed = false
     private var retryAt = 0L
     private var lastAt: Long? = null
 
@@ -13,6 +14,7 @@ internal class DjAnnouncementGate {
         key = track
         announced = false
         attempts = 0
+        resumeRetryUsed = false
         retryAt = 0L
         return true
     }
@@ -22,7 +24,17 @@ internal class DjAnnouncementGate {
             (lastAt?.let { now - it >= intervalMs } ?: true)
     fun started(now: Long) { announced = true; lastAt = now }
     fun failed(now: Long) { if (!announced) { attempts++; retryAt = now + 3000L * attempts } }
-    fun interrupted(now: Long) { if (!announced) retryAt = now + 500L }
+    fun interrupted(now: Long) { if (!announced) retryAt = maxOf(retryAt, now + 500L) }
+
+    // A deliberate listening break may recover one previously exhausted but
+    // unheard announcement. Do not consume or retry an audible announcement,
+    // replenish the budget repeatedly, or shorten the original failure backoff.
+    fun rearmUnheardOnResume(): Boolean {
+        if (key == null || announced || attempts < 3 || resumeRetryUsed) return false
+        attempts = 2
+        resumeRetryUsed = true
+        return true
+    }
     fun wasAnnounced() = announced
     fun exhausted() = attempts >= 3
 }

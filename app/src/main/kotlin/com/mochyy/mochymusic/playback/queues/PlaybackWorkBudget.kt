@@ -1,6 +1,8 @@
 package com.mochyy.mochymusic.playback.queues
 
 import android.content.Context
+import android.app.ActivityManager
+import com.mochyy.mochymusic.crossmix.NativeAnalysisPolicy
 import android.os.Build
 import android.os.PowerManager
 
@@ -49,6 +51,36 @@ internal object PlaybackWorkBudget {
         raw >= held -> raw
         now < heldAt || now - heldAt >= ThermalCooldownMs -> held - 1
         else -> held
+    }
+
+    @Volatile private var speechBusy = false
+    @Volatile private var lyraSettingsOpen = false
+    fun setSpeechBusy(value: Boolean) { speechBusy = value }
+    fun setLyraSettingsOpen(value: Boolean) { lyraSettingsOpen = value }
+
+    private var memoryCheckedAt = -1000L
+    private var memorySafe = true
+    // Only the analysis worker asks; share a short bounded snapshot, without a sampling thread.
+    @Synchronized private fun memoryAllowsNativeWork(context: Context): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (refreshDue(now, memoryCheckedAt)) {
+            memorySafe = runCatching {
+                val manager = context.getSystemService(ActivityManager::class.java) ?: return@runCatching false
+                val info = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+                !info.lowMemory && info.availMem > info.threshold
+            }.getOrDefault(false)
+            memoryCheckedAt = now
+        }
+        return memorySafe
+    }
+
+    /** A user-opened editor is not speculative, but still yields to severe pressure/low memory. */
+    fun nativeAnalysisAllowed(context: Context, explicit: Boolean): Boolean {
+        val budget = current(context)
+        return NativeAnalysisPolicy.allowed(
+            budget.metadataReserve, budget.studioSearches > 0, explicit,
+            speechBusy, lyraSettingsOpen, memoryAllowsNativeWork(context),
+        )
     }
 
     private var cachedAt = -1000L

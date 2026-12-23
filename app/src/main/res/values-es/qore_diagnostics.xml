@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="qore_diag_title">Qore Diagnostics</string>
-    <string name="qore_diag_scope">Muestra de CPU de un segundo del proceso principal (excluye el proceso neuronal separado). La batería refleja el dispositivo completo; su temperatura no es la de la CPU.</string>
+    <string name="qore_diag_scope">Muestra de CPU de un segundo del proceso principal. La batería refleja el dispositivo completo; su temperatura no es la de la CPU.</string>
     <string name="qore_diag_measure">Medir rendimiento</string>
     <string name="qore_diag_measuring">Midiendo…</string>
     <string name="qore_diag_failed">No se pudo completar la medición. Inténtalo nuevamente.</string>

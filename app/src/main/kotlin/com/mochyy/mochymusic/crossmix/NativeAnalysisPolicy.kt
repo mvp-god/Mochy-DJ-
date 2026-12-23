@@ -1,0 +1,138 @@
+package com.mochyy.mochymusic.crossmix
+
+import java.security.MessageDigest
+
+/** Shared, pure policy for the existing analysis pipeline. No player, model or network work here. */
+internal object NativeAnalysisPolicy {
+    const val HeadMs = 150_000L
+    const val MaxTrackMs = 900_000L
+    private const val CoverageToleranceMs = 1_000L
+
+    /** A stable source cache key, not an expiring HTTPS URL, identifies streamed audio. Local URI changes matter. */
+    fun sourceFingerprint(mediaId: String, cacheKey: String?, uri: String): String {
+        val key = cacheKey?.takeIf { it.isNotBlank() } ?: mediaId
+        val source = when {
+            uri.startsWith("content:") || uri.startsWith("file:") -> uri
+            cacheKey.isNullOrBlank() && uri != mediaId -> uri
+            else -> ""
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("${key.length}:$key$source".toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return String(CharArray(digest.size * 2) { index ->
+            val byte = digest[index / 2].toInt() and 255
+            hex[if (index % 2 == 0) byte ushr 4 else byte and 15]
+        })
+    }
+
+    fun usable(analysis: TrackAnalysis?, wholeTrack: Boolean): Boolean =
+        analysis != null && (analysis.complete ||
+            analysis.analyzedMs >= (if (wholeTrack) MaxTrackMs else HeadMs) - CoverageToleranceMs)
+
+    fun preferExisting(existing: TrackAnalysis?, candidate: TrackAnalysis): Boolean =
+        existing != null && (existing.complete && !candidate.complete ||
+            existing.complete == candidate.complete && existing.analyzedMs > candidate.analyzedMs)
+
+    fun wholeStream(reachedEnd: Boolean, durationUs: Long, lastUs: Long): Boolean =
+        reachedEnd && lastUs >= 0 && (durationUs <= 0 || lastUs >= durationUs - 3_000_000L)
+
+    /** A non-urgent analysis never overrides the shared playback budget or voice's reservation. */
+    fun allowed(optionalBudget: Boolean, explicitBudget: Boolean, explicit: Boolean,
+                speechBusy: Boolean, settingsOpen: Boolean, memorySafe: Boolean): Boolean =
+        memorySafe && if (explicit) explicitBudget else optionalBudget && !speechBusy && !settingsOpen
+
+    /** Unknown/uncovered windows must never be mistaken for observed silence.
+     * True means the full requested window was measured at a very low absolute level.
+     * False is strong estimated vocal presence (not a stem classifier). Ordinary music is unknown.
+     */
+    fun quietWindow(analysis: TrackAnalysis?, startMs: Long, endMs: Long): Boolean? {
+        if (analysis == null || startMs < 0 || endMs <= startMs || endMs > analysis.analyzedMs) return null
+        val first = startMs / 1000
+        val last = (endMs - 1) / 1000
+        val rms = analysis.peakRms
+        val voice = analysis.vocal
+        if (last >= rms.size || last >= voice.size || last >= Int.MAX_VALUE || last - first > 120) return null
+        var allQuiet = true
+        var vocal = false
+        for (second in first.toInt()..last.toInt()) {
+            val level = rms[second]
+            val guess = voice[second]
+            if (!level.isFinite() || level !in 0f..1f || !guess.isFinite() || guess !in 0f..1f) return null
+            if (level > 0.004f) allQuiet = false
+            if (level >= 0.02f && guess >= 0.7f) vocal = true
+        }
+        return when {
+            allQuiet -> true
+            vocal -> false
+            else -> null
+        }
+    }
+
+    fun boundedFadeMs(preferredMs: Double, availableMs: Long): Double =
+        if (availableMs > 0) preferredMs.coerceIn(1.0, availableMs.toDouble()) else preferredMs.coerceAtLeast(1.0)
+}
+
+/** One bounded lease per source, joining head/whole requests. The final interested consumer owns cancellation. */
+internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
+    internal class Demand(whole: Boolean, editor: Boolean) {
+        @Volatile var wholeTrack = whole
+            private set
+        @Volatile var forEditor = editor
+            private set
+        @Volatile var executedWhole: Boolean? = null
+        @Volatile var executedEditor: Boolean? = null
+        fun update(whole: Boolean, editor: Boolean) {
+            wholeTrack = whole
+            forEditor = editor
+        }
+    }
+
+    class Lease<T> internal constructor(
+        val key: String, val demand: Demand, val work: T, val joined: Boolean,
+        internal val wantsWhole: Boolean, internal val wantsEditor: Boolean,
+    ) {
+        internal var released = false
+    }
+    private class Entry<T>(
+        val demand: Demand, val work: T,
+        var waiters: Int = 1, var wholeWaiters: Int, var editorWaiters: Int,
+    )
+    private val entries = mutableMapOf<String, Entry<T>>()
+
+    @Synchronized fun acquire(key: String, whole: Boolean, editor: Boolean, create: (Demand) -> T): Lease<T>? {
+        val prior = entries[key]
+        if (prior != null) {
+            prior.waiters++
+            if (whole) prior.wholeWaiters++
+            if (editor) prior.editorWaiters++
+            prior.demand.update(prior.wholeWaiters > 0, prior.editorWaiters > 0)
+            return Lease(key, prior.demand, prior.work, true, whole, editor)
+        }
+        if (entries.size >= capacity) return null
+        val demand = Demand(whole, editor)
+        val work = create(demand)
+        entries[key] = Entry(demand, work, wholeWaiters = if (whole) 1 else 0, editorWaiters = if (editor) 1 else 0)
+        return Lease(key, demand, work, false, whole, editor)
+    }
+
+    /** Returns the work to cancel only when no other caller is waiting for this exact demand. */
+    @Synchronized fun release(lease: Lease<T>): T? {
+        if (lease.released) return null
+        lease.released = true
+        val current = entries[lease.key] ?: return null
+        if (current.demand !== lease.demand) return null
+        if (lease.wantsWhole) current.wholeWaiters--
+        if (lease.wantsEditor) current.editorWaiters--
+        if (--current.waiters != 0) {
+            // The editor's privilege must not survive its own cancellation.
+            current.demand.update(current.wholeWaiters > 0, current.editorWaiters > 0)
+            return null
+        }
+        entries.remove(lease.key)
+        return current.work
+    }
+
+    @Synchronized fun finished(key: String, demand: Demand) {
+        if (entries[key]?.demand === demand) entries.remove(key)
+    }
+}

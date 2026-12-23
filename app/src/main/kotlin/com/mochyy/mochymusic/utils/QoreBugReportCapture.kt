@@ -5,8 +5,6 @@ import android.content.Context
 import android.os.Build
 import com.mochyy.mochymusic.BuildConfig
 import com.mochyy.mochymusic.constants.effectiveTransitionModeOf
-import com.mochyy.mochymusic.crossmix.NeuralDiagnostics
-import com.mochyy.mochymusic.crossmix.NeuralExitMarker
 import com.mochyy.mochymusic.di.ModulesEntryPoint
 import com.mochyy.mochymusic.playback.StreamDetails
 import com.mochyy.mochymusic.playback.dj.DjVoice
@@ -33,7 +31,6 @@ internal suspend fun captureQoreBugReport(
         File(app.filesDir, CrashHandler.LAST_CRASH_FILE)
             .takeIf { it.isFile && it.length() <= 256 * 1024 }?.readText()
     }.getOrNull()
-    val neural = NeuralDiagnostics.snapshot()
     val capturedAt = System.currentTimeMillis()
     val exits = if (Build.VERSION.SDK_INT >= 30) runCatching {
         app.getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(app.packageName, 0, 12)
@@ -41,10 +38,10 @@ internal suspend fun captureQoreBugReport(
             .take(6).map {
                 val analysis = it.processName != app.packageName
                 QoreReportExit(analysis, it.reason, it.status, it.pss, it.rss,
-                    ageMs = NeuralExitMarker.age(capturedAt, it.timestamp),
-                    progress = if (analysis) NeuralExitMarker.decode(it.processStateSummary) else null,
-                    matchesLastNeuralJob = if (analysis && neural.workerPid != null && neural.finishedAtMillis != null)
-                        NeuralExitMarker.matches(it.pid, it.timestamp, neural) else null)
+                    ageMs = QoreBugReport.exitAge(capturedAt, it.timestamp),
+                    progress = if (analysis) LegacyAnalysisPhase.decode(it.processStateSummary) else null,
+                    // Never export ANR traces or descriptions; record availability only.
+                    traceAvailable = if (it.reason == 6) runCatching { it.traceInputStream?.use { true } ?: false }.getOrNull() else null)
             }
     }.getOrDefault(emptyList()) else emptyList()
     QoreBugReport.render(
@@ -74,7 +71,7 @@ internal suspend fun captureQoreBugReport(
             resampledFrom = stream?.resampledFrom,
             resampledTo = stream?.resampledTo,
             lyraStatus = QoreBugReport.lyraStatus(prefs.getString("automaticStatus", null)),
-            neural = neural,
+            lyraReason = QoreBugReport.lyraReason(prefs.getString("automaticStatus", null)),
             nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisDiagnostics.snapshot(),
             optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
             display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),

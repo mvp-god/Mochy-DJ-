@@ -16,14 +16,14 @@ internal object FmLyraReliability {
     fun estimatedSpeechMs(song: Boolean, greeting: Boolean, hour: Boolean): Long =
         if (song || greeting) 4_000L else if (hour) 2_200L else 6_000L
 
-    fun deferClockForVocals(mode: String, neuralQuiet: Boolean?, dueAgeMs: Long): Boolean =
-        mode == "adaptive" && neuralQuiet == false && dueAgeMs in 0 until ClockPreferenceMs
+    fun deferClockForVocals(mode: String, acousticQuiet: Boolean?, dueAgeMs: Long): Boolean =
+        mode == "adaptive" && acousticQuiet == false && dueAgeMs in 0 until ClockPreferenceMs
 
     // Strict introduction mode retains the listener's lyric-based boundary.
     // Adaptive mode can use complete measured silence at the head, or prefer an owned pause.
-    fun introFits(mode: String, timedFit: Boolean, neuralQuiet: Boolean?, position: Long): Boolean =
-        if (mode != "adaptive") timedFit else neuralQuiet != false &&
-            (timedFit || (neuralQuiet == true && position in 0..SmartIntroWindow.MaxStartMs))
+    fun introFits(mode: String, timedFit: Boolean, acousticQuiet: Boolean?, position: Long): Boolean =
+        if (mode != "adaptive") timedFit else acousticQuiet != false &&
+            (timedFit || (acousticQuiet == true && position in 0..SmartIntroWindow.MaxStartMs))
 
     fun songEligible(requested: Boolean, announceSongs: Boolean, skipped: Boolean, hasTitle: Boolean,
                      gateEligible: Boolean): Boolean =

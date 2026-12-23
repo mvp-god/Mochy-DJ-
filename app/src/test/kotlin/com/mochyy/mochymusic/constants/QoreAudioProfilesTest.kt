@@ -32,11 +32,11 @@ class QoreAudioProfilesTest {
         assertTrue(QoreAudioProfile.ENERGY_SAVER.minimizeOptionalWork)
     }
 
-    @Test fun `adaptive keeps ordinary mix preferences and avoids neural transitions`() {
+    @Test fun `adaptive keeps ordinary mix preferences and avoids analysis-heavy transitions`() {
         val profile = QoreAudioProfile.ADAPTIVE_HIFI
         assertFalse(profile.bypassStudioEffects)
         assertTrue(profile.allowLyra)
-        assertFalse(profile.allowNeuralMix)
+        assertFalse(profile.allowNativeCrossmix)
         assertEquals(CrossmixMode.AUTO_CROSSFADE, profile.transition(CrossmixMode.CROSSMIX))
         assertEquals(CrossmixMode.MANUAL_CROSSFADE, profile.transition(CrossmixMode.MANUAL_CROSSFADE))
         assertEquals(CrossmixMode.OFF, profile.transition(CrossmixMode.OFF))

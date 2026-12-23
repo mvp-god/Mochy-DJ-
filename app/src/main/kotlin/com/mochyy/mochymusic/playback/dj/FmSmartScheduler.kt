@@ -8,16 +8,51 @@ internal class FmSmartScheduler {
     private val retry = mutableMapOf<FmIntervention, Long>()
     private var nextSpeechAt = 0L
     private var idleAt: Long? = null
+    private var idleTaskRemoved = false
 
-    fun newSession(now: Long, playing: Boolean): Boolean {
+    enum class PlaybackChange { NONE, RESUMED, NEW_SESSION }
+
+    /**
+     * An actual idle task dismissal is a listening-session boundary, even when
+     * Android happens to retain this service. Dismissing the UI while music
+     * continues is not a new session.
+     */
+    fun taskRemovedWhileIdle(now: Long) {
+        if (idleAt == null) idleAt = now
+        idleTaskRemoved = true
+    }
+
+    fun observePlayback(now: Long, playing: Boolean): PlaybackChange {
         if (!playing) {
             if (idleAt == null) idleAt = now
-            return false
+            return PlaybackChange.NONE
         }
-        val reset = idleAt?.let { now - it >= 15 * 60_000L } == true
+        val idleFor = idleAt?.let { (now - it).coerceAtLeast(0L) }
+        val fresh = idleTaskRemoved || (idleFor != null && idleFor >= SessionIdleMs)
+        idleTaskRemoved = false
         idleAt = null
-        if (reset) reset()
-        return reset
+        if (fresh) {
+            reset()
+            return PlaybackChange.NEW_SESSION
+        }
+        // A short transport or focus fluctuation is not a deliberate listening
+        // break. Never repeatedly replenish exhausted speech at each tick.
+        return if (idleFor != null && idleFor >= ResumeIdleMs) PlaybackChange.RESUMED
+        else PlaybackChange.NONE
+    }
+
+    fun newSession(now: Long, playing: Boolean): Boolean =
+        observePlayback(now, playing) == PlaybackChange.NEW_SESSION
+
+    companion object {
+        private const val SessionIdleMs = 15 * 60_000L
+        private const val ResumeIdleMs = 1_500L
+
+        // The Media3 play intent alone is insufficient: it may still be true
+        // after ENDED/IDLE. Buffering and an FM-owned pause remain one session.
+        fun listening(hasEntry: Boolean, playIntent: Boolean, playableState: Boolean,
+                      audible: Boolean, ownedPause: Boolean, opening: Boolean): Boolean =
+            hasEntry && (opening || ownedPause || audible || (playIntent && playableState))
     }
 
     fun select(now: Long, ready: Set<FmIntervention>, transition: Boolean): List<FmIntervention> {
@@ -48,7 +83,10 @@ internal class FmSmartScheduler {
     }
     fun reset(preserveIdle: Boolean = false) {
         since.clear(); retry.clear(); nextSpeechAt = 0L
-        if (!preserveIdle) idleAt = null
+        if (!preserveIdle) {
+            idleAt = null
+            idleTaskRemoved = false
+        }
     }
 }
 

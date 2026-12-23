@@ -28,4 +28,20 @@ class CanvasRecoveryPolicyTest {
         assertFalse(CanvasRecoveryPolicy.canRefreshLookup(1))
         assertFalse(CanvasRecoveryPolicy.canRefreshLookup(2))
     }
+    @Test fun diagnosticsCountOnlyFixedCanvasOutcomes() {
+        val diagnostics = com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics
+        val before = diagnostics.snapshot()
+        diagnostics.canvasLoad()
+        diagnostics.canvasRetry()
+        diagnostics.canvasError()
+        diagnostics.canvasFallback()
+        diagnostics.canvasPolicySkip()
+        val after = diagnostics.snapshot()
+        assertEquals(before.canvasLoads + 1, after.canvasLoads)
+        assertEquals(before.canvasRetries + 1, after.canvasRetries)
+        assertEquals(before.canvasErrors + 1, after.canvasErrors)
+        assertEquals(before.canvasFallbacks + 1, after.canvasFallbacks)
+        assertEquals(before.canvasPolicySkips + 1, after.canvasPolicySkips)
+        assertEquals(before.independentLoads, after.independentLoads)
+    }
 }

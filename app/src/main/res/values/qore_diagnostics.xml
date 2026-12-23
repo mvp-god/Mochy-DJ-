@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="qore_diag_title">Qore Diagnostics</string>
-    <string name="qore_diag_scope">One-second CPU sample for the main process (excludes the separate neural worker). Battery readings reflect the whole device; battery temperature is not CPU temperature.</string>
+    <string name="qore_diag_scope">One-second CPU sample for the main process. Battery readings reflect the whole device; battery temperature is not CPU temperature.</string>
     <string name="qore_diag_measure">Measure performance</string>
     <string name="qore_diag_measuring">Measuring…</string>
     <string name="qore_diag_failed">Could not complete the snapshot. Try again.</string>

@@ -91,7 +91,7 @@ internal fun MochyDjSettings() {
     var interval by remember { mutableStateOf(prefs.getInt("interval", 0).coerceIn(0,60).toFloat()) }
     var speed by remember { mutableStateOf(DjVoice.speed(context)) }
     DisposableEffect(prefs) {
-        com.mochyy.mochymusic.crossmix.NeuralMixModels.setSettingsOpen(true)
+        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setLyraSettingsOpen(true)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "enabled") enabled = prefs.getBoolean("enabled", false)
             if (key == "automaticStatus") status = prefs.getString(key, "").orEmpty()
@@ -106,7 +106,7 @@ internal fun MochyDjSettings() {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose {
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
-            com.mochyy.mochymusic.crossmix.NeuralMixModels.setSettingsOpen(false)
+            com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setLyraSettingsOpen(false)
         }
     }
     LaunchedEffect(fish) {

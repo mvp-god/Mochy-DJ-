@@ -15,7 +15,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val neuralVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null }, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val nativeVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -58,6 +58,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var stageJob: Job? = null
     private var stagedCandidate: String? = null
     private var target: ExoPlayer? = null
+    private var targetMediaId: String? = null
+    private var targetEntryKey: String? = null
+    private var targetTransportEpoch = -1L
     private var speechRouteId: Int? = null
     private var generation = 0L
     private var status = ""
@@ -146,6 +149,33 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         return true
     }
 
+    private fun listeningSession(player: ExoPlayer?, key: String?, opening: Boolean = false): Boolean =
+        FmSmartScheduler.listening(
+            hasEntry = !key.isNullOrBlank(),
+            playIntent = player?.playWhenReady == true,
+            playableState = player?.playbackState == androidx.media3.common.Player.STATE_READY ||
+                player?.playbackState == androidx.media3.common.Player.STATE_BUFFERING,
+            audible = player?.isPlaying == true,
+            ownedPause = player != null && ownsPause(player),
+            opening = opening,
+        )
+
+    /**
+     * Task dismissal with background playback enabled is not a transport
+     * action. If an introduction owns the pause, release it using the same
+     * entry/route/focus guards as normal FM cancellation: MediaSessionService
+     * can stop itself when playback is no longer ongoing. Never resume a
+     * user-owned pause, or clear the current announcement just because the
+     * UI disappeared while music and speech continue.
+     */
+    fun onTaskRemoved(player: ExoPlayer) {
+        if (ownsPause(player)) disableByUser()
+        if (!listeningSession(player, player.currentMediaItem?.mediaId)) {
+            scheduler.taskRemovedWhileIdle(SystemClock.elapsedRealtime())
+            cancelForTransport()
+        }
+    }
+
     private fun resumable(deck: ExoPlayer, opening: Boolean) = !deck.playWhenReady &&
         (deck.playbackState == androidx.media3.common.Player.STATE_READY ||
             (opening && deck.playbackState == androidx.media3.common.Player.STATE_BUFFERING))
@@ -154,10 +184,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     fun disableByUser() {
         val deck = pausedDeck
         val resume = deck != null && deck === target &&
-            FmAdaptivePolicy.canResume(true, currentKey != null, true,
+            FmAdaptivePolicy.canResume(true,
+                targetEntryKey != null && currentKey == targetEntryKey &&
+                    targetMediaId != null && deck.currentMediaItem?.mediaId == targetMediaId,
+                transportEpoch == targetTransportEpoch,
                 SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id),
                 resumable(deck, openingTimer != null),
                 lastBlocked != null || !pauseAllowed(deck))
+        if (active?.isActive == true && !speechInProgress) interruptUnheard(SystemClock.elapsedRealtime())
         generation++
         stageJob?.cancel(); stageJob = null; stagedCandidate = null
         cancel()
@@ -168,10 +202,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         transportEpoch++
         stageJob?.cancel(); stageJob=null; stagedCandidate=null
         if (pausedDeck != null || preparingTransition || active?.isActive == true) {
+            if (active?.isActive == true && !speechInProgress) interruptUnheard(SystemClock.elapsedRealtime())
             pausedDeck = null
             generation++
             cancel()
         }
+    }
+
+    private fun interruptUnheard(now: Long) {
+        gate.interrupted(now)
+        intelligence.interruptGreeting(now)
     }
 
     private fun updateStatus(value: String) {
@@ -179,7 +219,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         status = value
         prefs.edit().putString("automaticStatus", value).apply()
     }
-    fun isBusyForNeural(): Boolean = active?.isActive == true || pausedDeck != null || speechInProgress ||
+    fun isBusyForNativeAnalysis(): Boolean = active?.isActive == true || pausedDeck != null || speechInProgress ||
         preparingOpening.value || preparingTransition || musicMultiplier != 1f
 
     fun reportFailure(reason: String) { updateStatus("Error del disparador: " + reason.take(80)) }
@@ -216,15 +256,29 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val continuingSpeech = speechInProgress && target === player && player?.playWhenReady == true &&
             player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
         val playing = enabled && (player?.isPlaying == true || ownedPause || continuingSpeech || opening) && key != null
-        val sessionPlaying = playing || (enabled && key != null && isTransition && player?.playWhenReady == true)
-        // A buffered track with a play intent and an FM-owned pause are still part
-        // of the same listening session, even when the locutor has been switched off.
-        val playbackSession = key != null && (opening || ownedPause || player?.playWhenReady == true || player?.isPlaying == true)
-        if (scheduler.newSession(now, playbackSession)) {
-            intelligence.resetGreeting()
-            continuity.reset()
-            gate.reset()
-            gate.observe(key)
+        // Buffering and an FM-owned pause remain one listening session even
+        // when the locutor has been switched off; ENDED/IDLE with a stale play
+        // intent does not. A new true session gets its contextual greeting.
+        val playbackSession = listeningSession(player, key, opening)
+        val sessionPlaying = playing || (enabled && isTransition && playbackSession)
+        when (scheduler.observePlayback(now, playbackSession)) {
+            FmSmartScheduler.PlaybackChange.NEW_SESSION -> {
+                intelligence.resetGreeting()
+                continuity.reset()
+                gate.reset()
+                gate.observe(key)
+                skippedKey = null
+            }
+            FmSmartScheduler.PlaybackChange.RESUMED -> {
+                if (enabled) {
+                    // Only unheard, exhausted interventions recover one extra
+                    // attempt. A short resume does not repeat an audible song
+                    // announcement or a greeting already played this session.
+                    if (currentKey == key) gate.rearmUnheardOnResume()
+                    intelligence.rearmUnheardOnResume()
+                }
+            }
+            FmSmartScheduler.PlaybackChange.NONE -> Unit
         }
         val hourPending = hours.tick(now, System.currentTimeMillis(), enabled && player?.isPlaying == true,
             enabled && prefs.getBoolean("time", false), DjVoice.hourInterval(app),
@@ -269,7 +323,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val allowTransitionPreparation = FmTransitionPolicy.canPrepare(isTransition, transitionKey, key)
         if ((blocked != null && !allowTransitionPreparation) || (!playing && !(allowTransitionPreparation && sessionPlaying)) || player == null || item == null || key == null) {
             contextLoader.stop()
-            if (active?.isActive == true) { generation++; gate.interrupted(now); pausedDeck = null; cancel() }
+            if (active?.isActive == true) {
+                if (!speechInProgress) interruptUnheard(now)
+                generation++; pausedDeck = null; cancel()
+            }
             updateStatus(blocked ?: "Esperando reproducción")
             return
         }
@@ -304,10 +361,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         val title = item.mediaMetadata.title?.toString()?.trim().orEmpty()
         val lyraKind = LyraSpeechRequests.peek(id)
-        val songPending = FmLyraReliability.songEligible(lyraKind != null, prefs.getBoolean("announceSongs", true),
+        val announceSongs = prefs.getBoolean("announceSongs", true)
+        val announceGreeting = prefs.getBoolean("fmGreeting", false)
+        val songPending = FmLyraReliability.songEligible(lyraKind != null, announceSongs,
             key == skippedKey, title.isNotBlank(), gate.canStart(now, if (lyraKind != null) 0L else prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L))
         // Greeting is once per listening session rather than once per calendar day.
-        val greetingPending = key != skippedKey && intelligence.greetingDue(prefs.getBoolean("fmGreeting", false), now)
+        val greetingPending = key != skippedKey && intelligence.greetingDue(announceGreeting, now)
         val contextCandidate = if (contextPending && metadata != null) {
             val enabledKinds = FmContextKind.values().filter { prefs.getBoolean(it.prefKey, true) }.toSet()
             contextLoader.artistFact(metadata)?.takeIf { FmContextKind.ARTIST in enabledKinds } ?:
@@ -339,7 +398,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             val position = player.currentPosition
             val buffer = DjVoice.attack(app).toLong() + DjVoice.release(app).toLong()
             val end = position + kotlin.math.ceil((durationMs + buffer) * player.playbackParameters.speed.toDouble()).toLong()
-            return runCatching { neuralVoiceWindow(player, position, end) }.getOrNull()
+            return runCatching { nativeVoiceWindow(player, position, end) }.getOrNull()
         }
         val mayPauseForPending = introEnabled && mode in setOf("adaptive", "pause") && pauseAllowed(player) &&
             readyKinds.any { it == FmIntervention.SONG || it == FmIntervention.GREETING }
@@ -388,7 +447,21 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 }
             }
-            updateStatus(if (readyKinds.isNotEmpty()) "FM · intervención pendiente" else "Esperando siguiente evento")
+            val waitingSong = key != skippedKey && title.isNotBlank() &&
+                (lyraKind != null || announceSongs) && !gate.wasAnnounced()
+            val waitingGreeting = key != skippedKey && announceGreeting && !intelligence.wasGreeted()
+            val exhaustedSong = waitingSong && gate.exhausted()
+            val exhaustedGreeting = waitingGreeting && intelligence.greetingExhausted()
+            // Fixed, metadata-free status values for the UI and Bug Reporter.
+            // Do not conceal an exhausted intervention behind "next event".
+            updateStatus(when {
+                readyKinds.isNotEmpty() -> "FM · intervención pendiente"
+                exhaustedSong && exhaustedGreeting -> "Error de locución: reintentos agotados (canción y saludo)"
+                exhaustedSong -> "Error de locución: reintentos agotados (canción)"
+                exhaustedGreeting -> "Error de locución: reintentos agotados (saludo)"
+                waitingSong || waitingGreeting -> "FM · esperando intervalo o reintento"
+                else -> "Esperando siguiente evento"
+            })
             return
         }
         val songDue = FmIntervention.SONG in plan
@@ -459,6 +532,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val speechDevice = outputDevice()
         speechRouteId = speechDevice?.id
         target = player
+        targetMediaId = id
+        targetEntryKey = key
+        targetTransportEpoch = intentEpoch
         activeIntroEnd = null
         preparingTransition = allowTransitionPreparation
         stageJob?.cancel(); stageJob=null
@@ -827,6 +903,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                     preparingTransition = false
                     target = null
+                    targetMediaId = null
+                    targetEntryKey = null
+                    targetTransportEpoch = -1L
                     speechRouteId = null
                     activeIntroEnd = null
                 }
@@ -844,6 +923,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private fun cancel() {
         closeOpening()
         target = null
+        targetMediaId = null
+        targetEntryKey = null
+        targetTransportEpoch = -1L
         speechRouteId = null
         activeIntroEnd = null
         speechInProgress = false

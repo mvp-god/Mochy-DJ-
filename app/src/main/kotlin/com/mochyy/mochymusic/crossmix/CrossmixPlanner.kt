@@ -120,7 +120,7 @@ object CrossmixPlanner {
         val windowStart = (outgoing.durationMs - MaxLeadMs).coerceAtLeast(0L)
 
         // nothing to plan around: a plain fade, or with always mix on, a real blend counted in seconds
-        fun noPlan() = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings) else smoothFade(outgoing, incoming, naturalEnd)
+        fun noPlan() = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings) else smoothFade(outgoing, incoming, naturalEnd, settings)
         if (out == null || !out.isBeatReliable) return noPlan()
         val outGrid = out.localGrid((naturalEnd - 12_000L).coerceAtLeast(0L)) ?: return noPlan()
 
@@ -134,8 +134,8 @@ object CrossmixPlanner {
         val inLines = parseLines(incoming.lyrics)
         val bars = out.barStartsMs()
         val exits = exitPoints(out, bars, outGrid, windowStart, naturalEnd)
-        val outVoice = Voice(outLines, out.vocal, out.neuralVocal)
-        val inVoice = Voice(inLines, inc?.vocal, inc?.neuralVocal)
+        val outVoice = Voice(outLines, out.vocal)
+        val inVoice = Voice(inLines, inc?.vocal)
         // how much singing there is where these two would meet: the end of this one, the opening of the next
         val vocalPair = outVoice.average(windowStart.toDouble(), naturalEnd.toDouble()) *
             inVoice.average(0.0, 60_000.0)
@@ -237,18 +237,16 @@ object CrossmixPlanner {
     }
 
     /** where a song's voice is, 0..1: from synced lyrics if it has them, else the analyser's lead curve (a good guess), else a middling guess */
-    private class Voice(private val lines: List<Line>, private val curve: FloatArray?, private val neural: FloatArray?) {
+    private class Voice(private val lines: List<Line>, private val curve: FloatArray?) {
         fun at(ms: Double): Float {
             if (ms < 0.0) return 0f
             val second = (ms / 1_000.0).toInt()
-            val measured = neural?.getOrNull(second)?.takeIf { it.isFinite() && it in 0f..1f }
             if (lines.isNotEmpty()) {
                 if (lines.any { ms >= it.start - 200 && ms <= it.end }) return 1f
-                return measured ?: 0f
+                return 0f
             }
-            measured?.let { return it }
             val values = curve?.takeIf { it.isNotEmpty() } ?: return 0.35f
-            return if (second in values.indices) values[second] * 0.85f else 0f
+            return values.getOrNull(second)?.takeIf { it.isFinite() && it in 0f..1f }?.times(0.85f) ?: 0.35f
         }
 
         fun average(fromMs: Double, toMs: Double): Float {
@@ -576,9 +574,10 @@ object CrossmixPlanner {
         outgoing: CrossmixTrackInput,
         incoming: CrossmixTrackInput,
         naturalEnd: Long,
+        settings: CrossmixSettings,
     ): CrossmixPlan {
         val lines = parseLines(outgoing.lyrics)
-        val fadeMs = 9_000L
+        val fadeMs = NativeAnalysisPolicy.boundedFadeMs(min(9_000.0, MaxUnmatchedOverlapMs * settings.length.scale), naturalEnd).toLong()
         val latestStart = (naturalEnd - fadeMs).coerceAtLeast(0L)
         val earliestStart = (outgoing.durationMs - MaxLeadMs).coerceAtLeast(0L)
         val afterLyrics = lines.lastOrNull { it.end in earliestStart..latestStart }?.end
@@ -618,7 +617,7 @@ object CrossmixPlanner {
         // requested duration cap even if the estimated BPM would make 16 beats too long.
         val capMs = max(AlwaysMixMinOverlapMs, MaxUnmatchedOverlapMs * settings.length.scale)
         val preferredMs = out?.bpm?.takeIf { it in 70f..180f }?.let { 60_000.0 / it * beats } ?: ForcedBlendMs
-        val beatMs = preferredMs.coerceIn(AlwaysMixMinOverlapMs, capMs) / beats
+        val beatMs = NativeAnalysisPolicy.boundedFadeMs(preferredMs.coerceIn(AlwaysMixMinOverlapMs, capMs), naturalEnd) / beats
         val lengthMs = (beatMs * beats).toLong()
         val lines = parseLines(outgoing.lyrics)
         val latestStart = (naturalEnd - lengthMs).coerceAtLeast(0L)

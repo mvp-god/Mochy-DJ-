@@ -34,12 +34,13 @@ data class TrackAnalysis(
     val vocal: FloatArray = FloatArray(0),
     /** 32 Hz (~31 ms bucket) high-resolution amplitude envelope (0..1) for crisp real waveform rendering in Mix It. */
     val waveform: FloatArray = FloatArray(0),
-    /** Optional per-second neural vocal evidence; negative means unmeasured. Not part of native disk format. */
-    val neuralVocal: FloatArray = FloatArray(0),
+    /** Observed absolute level per fully covered second (0..1), separate from normalized display energy.
+     * Streaming mono DSP uses peak frame RMS; the playback repository stores stricter per-channel sample peaks. */
+    val peakRms: FloatArray = FloatArray(0),
 ) {
     val beatMs: Float? get() = bpm?.let { 60_000f / it }
 
-    val isBeatReliable: Boolean get() = bpm != null && bpmConfidence >= 0.35f && beatsMs.size >= 16
+    val isBeatReliable: Boolean get() = bpm != null && bpm.isFinite() && bpm > 0f && bpmConfidence in 0.35f..1f && beatsMs.size >= 16
 
     /** Waveform amplitude (0..1) at [ms], linearly interpolated from [waveform] or falling back to per-second energy. */
     fun waveformAt(ms: Long): Float {
@@ -133,7 +134,7 @@ data class TrackAnalysis(
 
     /** beat grid near ms, least squares over nearby beats: far steadier than any one detected beat, so two tracks lock without flamming */
     fun localGrid(ms: Long, span: Int = 12): LocalGrid? {
-        if (beatsMs.size < 4) return null
+        if (beatsMs.size < 4 || ms < 0 || ms >= analyzedMs) return null
         val nearest = beatsMs.indices.minByOrNull { abs(beatsMs[it] - ms) } ?: return null
         val from = (nearest - span).coerceAtLeast(0)
         val to = (nearest + span).coerceAtMost(beatsMs.lastIndex)
@@ -251,7 +252,7 @@ class StreamingTrackAnalyzer {
         )
     }
 
-    fun finish(complete: Boolean): TrackAnalysis? {
+    fun finish(complete: Boolean, observedPeakLevels: FloatArray? = null): TrackAnalysis? {
         val frames = flux.size
         if (frames < FramesPerSecondF * 8) return null
 
@@ -301,7 +302,21 @@ class StreamingTrackAnalyzer {
             vibe = vibe,
             vocal = vocal,
             waveform = waveform,
+            peakRms = observedPeakLevels ?: absolutePeakRms(rmsArray),
         )
+    }
+
+    /** Conservative observations: each whole second includes neighboring FFT windows at its edges.
+     * Padded preview frames never provide this evidence. */
+    private fun absolutePeakRms(rms: FloatArray): FloatArray {
+        val seconds = (rms.size / FramesPerSecondF).toInt()
+        return FloatArray(seconds) { second ->
+            val from = ((second * FramesPerSecondF).toInt() - 4).coerceAtLeast(0)
+            val to = min(rms.size, ((second + 1) * FramesPerSecondF).toInt() + 4)
+            var peak = 0f
+            for (frame in from until to) peak = max(peak, rms[frame])
+            peak.coerceIn(0f, 1f)
+        }
     }
 
     /** 32 Hz high-contrast peak envelope (0..1) preserving sharp drum transients, vocal phrases, and drops. */
