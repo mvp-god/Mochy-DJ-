@@ -733,7 +733,6 @@ internal fun SignatureBackdropMode.labelRes(): Int = when (this) {
     SignatureBackdropMode.AUTO -> R.string.hiqore_player32_auto
     SignatureBackdropMode.VIDEO -> R.string.hiqore_player32_video
     SignatureBackdropMode.CANVAS -> R.string.hiqore_player32_canvas
-    SignatureBackdropMode.TERMINAL -> R.string.hiqore_player34_terminal
     SignatureBackdropMode.COVER -> R.string.hiqore_player32_cover
 }
 
@@ -770,7 +769,6 @@ private fun SignatureBackdropSheet(
                         SignatureBackdropMode.AUTO -> R.drawable.tune
                         SignatureBackdropMode.VIDEO -> R.drawable.play
                         SignatureBackdropMode.CANVAS -> R.drawable.slow_motion_video
-                        SignatureBackdropMode.TERMINAL -> R.drawable.tune
                         SignatureBackdropMode.COVER -> R.drawable.album
                     },
                     title = stringResource(mode.labelRes()),

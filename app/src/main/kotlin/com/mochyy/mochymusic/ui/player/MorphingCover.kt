@@ -461,9 +461,11 @@ fun MorphingCover(
     val songIsVideo = currentMetadata?.id == trackInfo.mediaId && currentMetadata?.isVideoSong == true
     val trackIsVideo = !disableVideoAutoplay && songIsVideo
     val signatureBackdrop = signatureMediaBackdrop && !alternateStyle
-    val signatureMode = SignatureBackdropMode.stored(
-        rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name).value
-    )
+    val (storedBackdropMode, setBackdropMode) = rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name)
+    val signatureMode = SignatureBackdropMode.stored(storedBackdropMode)
+    LaunchedEffect(storedBackdropMode) {
+        if (storedBackdropMode == "TERMINAL") setBackdropMode(SignatureBackdropMode.AUTO.name)
+    }
     val signatureAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
     // Local files remain genuinely local unless the user explicitly requests video.
     val localTrack = trackInfo.mediaId.startsWith("LOCAL_") ||
@@ -821,15 +823,6 @@ fun MorphingCover(
                     // Same cached picture request as the independent foreground cover.
                     if (trackInfo.thumbnailUrl != null) {
                         CoverPicture(trackInfo.thumbnailUrl, modifier = Modifier.fillMaxSize())
-                    }
-                    if (mediaMounted && SignaturePlayerPolicy.terminalAllowed(signatureMode)) {
-                        QoreTerminalBackdrop(
-                            trackInfo = trackInfo,
-                            local = localTrack,
-                            playing = isPlaying,
-                            animate = automaticLive,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
                     if (mediaMounted) {
                         val videoAvailable = playVideoBackground && videoInfo != null
@@ -2172,7 +2165,13 @@ private fun CoverCanvasLayer(
     LaunchedEffect(feedsMenu, playingSide) { PlayerCanvasPlayback.report(sizeOwner, if (feedsMenu) playingSide else 0) }
     DisposableEffect(Unit) { onDispose { PlayerCanvasPlayback.report(sizeOwner, 0) } }
     val playerConnection = LocalPlayerConnection.current
-    var canvasArtwork by remember(trackInfo.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
+    val routePlan by com.mochyy.mochymusic.modules.graph.AppRoutes.plan.collectAsState()
+    val providerAvailable by com.mochyy.mochymusic.backend.CanvasBackend.isAvailable.collectAsState()
+    val activeSources = if (routePlan.isLive(com.mochyy.mochymusic.modules.graph.Slot.Canvas) && providerAvailable)
+        canvasSources(context) else emptyList()
+    var canvasArtwork by remember(trackInfo.mediaId, activeSources) { mutableStateOf<CanvasArtwork?>(null) }
+    var refreshes by remember(trackInfo.mediaId, activeSources) { mutableIntStateOf(0) }
+    var failedUrls by remember(trackInfo.mediaId, activeSources) { mutableStateOf(emptySet<String>()) }
     val preferenceEnabled = rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value || forceEnabled
     val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
     val saving = com.mochyy.mochymusic.utils.rememberDataSaverActive()
@@ -2183,23 +2182,24 @@ private fun CoverCanvasLayer(
     val motionAllowed = SignaturePlayerPolicy.liveAllowed(saving, appearance.economy,
         appearance.motion && com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
             com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f)
-    val canvasEnabled = preferenceEnabled && !alternateStyle && !isDiscStyle && motionAllowed
+    val canvasEnabled = preferenceEnabled && !alternateStyle && !isDiscStyle && motionAllowed && activeSources.isNotEmpty()
     val canvasWifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
     val metered = com.mochyy.mochymusic.utils.rememberMeteredNetwork(canvasEnabled && canvasWifiOnly)
     val networkAllowed = !canvasWifiOnly || !metered
-    LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, networkAllowed, visibleForLookup) {
+    LaunchedEffect(trackInfo.mediaId, trackInfo.title, trackInfo.artist, canvasEnabled, networkAllowed, visibleForLookup, activeSources, refreshes) {
         val mediaId = trackInfo.mediaId
         val titleStr = trackInfo.title
         val artistStr = trackInfo.artist
         if (!canvasEnabled || !networkAllowed || !visibleForLookup || mediaId.isBlank() ||
             mediaId.startsWith("LOCAL_") || titleStr.isBlank() || artistStr.isBlank()) return@LaunchedEffect
 
-        val cached = CanvasArtworkPlaybackCache.get(mediaId)
-        if (cached != null) {
-            canvasArtwork = cached
-            return@LaunchedEffect
+        if (refreshes == 0) {
+            val cached = CanvasArtworkPlaybackCache.get(mediaId, activeSources)
+            if (cached != null) {
+                canvasArtwork = cached
+                return@LaunchedEffect
+            }
         }
-
         val normTitle = normalizeCanvasSongTitle(titleStr)
         val normArtist = normalizeCanvasArtistName(artistStr)
         if (normTitle.length < 2 || normArtist.length < 2) return@LaunchedEffect
@@ -2207,9 +2207,13 @@ private fun CoverCanvasLayer(
         val durationSec = playerConnection?.mediaMetadata?.value
             ?.takeIf { it.id == mediaId }?.duration?.takeIf { it > 0 }
 
-        val res = findCanvas(context, normTitle, normArtist, durationSec = durationSec)
+        if (refreshes > CanvasRecoveryPolicy.MaxLookupRefreshes) {
+            forgetCanvasLookup(context, normTitle, normArtist, durationSec)
+            return@LaunchedEffect
+        }
+        val res = findCanvas(context, normTitle, normArtist, durationSec = durationSec, excludedUrls = failedUrls)
         if (res != null) {
-            CanvasArtworkPlaybackCache.put(mediaId, res)
+            CanvasArtworkPlaybackCache.put(mediaId, res, activeSources)
             canvasArtwork = res
         }
     }
@@ -2244,9 +2248,16 @@ private fun CoverCanvasLayer(
         modifier = Modifier.fillMaxSize()
     ) {
         CanvasArtworkPlayer(
-            primaryUrl = canvasArtwork?.preferredAnimationUrl,
-            fallbackUrl = null,
-
+            primaryUrl = canvasArtwork?.animated,
+            fallbackUrl = canvasArtwork?.videoUrl,
+            onFailure = { urls ->
+                CanvasArtworkPlaybackCache.remove(trackInfo.mediaId)
+                failedUrls = failedUrls + urls
+                canvasArtwork = null
+                // Only one re-resolution per visible selection, and never after restrictions changed.
+                refreshes = if (CanvasRecoveryPolicy.canRefreshLookup(refreshes)) refreshes + 1
+                    else CanvasRecoveryPolicy.MaxLookupRefreshes + 1
+            },
             isPlaying = playing,
             onReadyChange = if (mirror == null && onLiveEnd == null && onShowingChange == null) null else { ready ->
                 mirror?.ready = ready

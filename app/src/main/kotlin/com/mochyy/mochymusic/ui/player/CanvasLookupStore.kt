@@ -24,8 +24,8 @@ import java.io.File
 // how long a found cover is trusted before the sources are asked again
 private const val FoundForMs = 30L * 24 * 60 * 60 * 1000
 
-// a song with no cover is asked about again after half a day, in case one turns up or a source was only down for a moment
-private const val MissingForMs = 12L * 60 * 60 * 1000
+// Providers can time out or be temporarily unavailable; don't pin a transient miss for half a day.
+private const val MissingForMs = 2L * 60 * 1000
 
 // a megabyte or so of names and links at most
 private const val MaxSongs = 4000
@@ -77,6 +77,10 @@ internal object CanvasLookupStore {
             while (map.size > MaxSongs) map.remove(map.keys.first())
             scheduleSave(context)
         }
+    }
+
+    suspend fun remove(context: Context, key: String): Unit = lock.withLock {
+        if (load(context).remove(key) != null) scheduleSave(context)
     }
 
     suspend fun clear(context: Context) = lock.withLock {

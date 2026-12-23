@@ -33,6 +33,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -117,15 +118,32 @@ fun CanvasArtworkPlayer(
     onPlayingSize: ((Int) -> Unit)? = null,
     // shows the whole picture with room round it instead of zooming past the box, for a module's cover that isn't the video's shape
     fit: Boolean = false,
+    // The player background can invalidate expired provider links after bounded playback attempts.
+    onFailure: ((Set<String>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val primary = primaryUrl?.takeIf { it.isNotBlank() }
-    val fallback = fallbackUrl?.takeIf { it.isNotBlank() }
     // like the video background: no decoder for each canvas skipped past, only once it has stayed
-    val initial = rememberSettled(primary ?: fallback ?: return, CanvasSettleMs) ?: return
-    var currentUrl by remember(initial) { mutableStateOf(initial) }
-    var isVideoReady by remember(initial) { mutableStateOf(false) }
-    var playingSide by remember(initial) { mutableIntStateOf(0) }
+    val requested = remember(primaryUrl, fallbackUrl) { CanvasRecoveryPolicy.attempts(primaryUrl, fallbackUrl) }
+    if (requested.isEmpty()) return
+    val attempts = rememberSettled(requested, CanvasSettleMs) ?: return
+    var attemptIndex by remember(attempts) { mutableIntStateOf(0) }
+    var terminalFailure by remember(attempts) { mutableStateOf(false) }
+    var isVideoReady by remember(attempts) { mutableStateOf(false) }
+    var isStalled by remember(attempts) { mutableStateOf(false) }
+    var playingSide by remember(attempts) { mutableIntStateOf(0) }
+    val currentFailure by rememberUpdatedState(onFailure)
+    fun retryOrFail(index: Int) {
+        if (terminalFailure || index != attemptIndex) return
+        isVideoReady = false
+        isStalled = false
+        playingSide = 0
+        if (attemptIndex < attempts.lastIndex) {
+            attemptIndex++
+        } else {
+            terminalFailure = true
+            currentFailure?.invoke(attempts.map { it.url }.toSet())
+        }
+    }
     val currentOnReadyChange by rememberUpdatedState(onReadyChange)
     val currentOnPlayingSize by rememberUpdatedState(onPlayingSize)
     // data saver keeps covers on the light version even with the sharpest one picked
@@ -177,53 +195,66 @@ fun CanvasArtworkPlayer(
     }
     // the texture outlives a session, so a new url's player draws into the same view
     val texture = remember { CanvasTexture() }
-    val session = remember(initial) {
+    val session = remember(attempts, mediaSourceFactory) {
         CanvasVideoSession(context, mediaSourceFactory, shouldPlay, bestQuality).also { texture.session = it }
     }
 
-    LaunchedEffect(shouldPlay) {
-        session.setPlaying(shouldPlay)
+    LaunchedEffect(session, shouldPlay, terminalFailure) {
+        if (terminalFailure) session.release()
+        else session.setPlaying(shouldPlay)
     }
     LaunchedEffect(session, bestQuality) { session.setBestQuality(bestQuality) }
 
-    DisposableEffect(session, primary, fallback) {
+    DisposableEffect(session, attemptIndex) {
+        val index = attemptIndex
+        var listening = true
         val listener =
             object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    aspectRatioFrameLayout.post { if (listening) retryOrFail(index) }
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
                     aspectRatioFrameLayout.post {
-                        val next =
-                            when (currentUrl) {
-                                primary -> fallback
-                                else -> null
-                            }
-                        // A failed canvas, even after its first frame, must reveal the
-                        // artwork below. With a usable fallback the next URL is loaded.
-                        isVideoReady = false
-                        if (!next.isNullOrBlank()) currentUrl = next
+                        if (listening && index == attemptIndex && !terminalFailure) {
+                            isStalled = playbackState == Player.STATE_BUFFERING ||
+                                playbackState == Player.STATE_ENDED
+                        }
                     }
                 }
 
                 override fun onRenderedFirstFrame() {
-                    aspectRatioFrameLayout.post { isVideoReady = true }
+                    aspectRatioFrameLayout.post {
+                        if (listening && index == attemptIndex && !terminalFailure) {
+                            isVideoReady = true
+                            isStalled = false
+                        }
+                    }
                 }
 
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) {
                         // callbacks land on the canvas thread, but the view only takes changes on the main one
                         aspectRatioFrameLayout.post {
-                            aspectRatioFrameLayout.setAspectRatio(videoSize.width.toFloat() / videoSize.height)
-                            playingSide = minOf(videoSize.width, videoSize.height)
+                            if (listening && index == attemptIndex && !terminalFailure) {
+                                aspectRatioFrameLayout.setAspectRatio(videoSize.width.toFloat() / videoSize.height)
+                                playingSide = minOf(videoSize.width, videoSize.height)
+                            }
                         }
                     }
                 }
             }
         session.addListener(listener)
-        onDispose { session.removeListener(listener) }
+        onDispose {
+            listening = false
+            session.removeListener(listener)
+        }
     }
 
-    LaunchedEffect(currentUrl, session) {
-        val normalized = currentUrl.trim()
-        val mimeType = canvasMimeType(normalized, isFallback = fallback != null && currentUrl == fallback && currentUrl != primary)
+    LaunchedEffect(attemptIndex, session) {
+        val attempt = attempts[attemptIndex]
+        val normalized = attempt.url
+        val mimeType = canvasMimeType(normalized, isFallback = attempt.fallbackMime)
 
         val mediaItem =
             MediaItem.Builder()
@@ -232,7 +263,16 @@ fun CanvasArtworkPlayer(
                 .build()
 
         isVideoReady = false
+        isStalled = false
         session.load(mediaItem, shouldPlay)
+    }
+
+    LaunchedEffect(session, attemptIndex, isVideoReady, isStalled, shouldPlay, terminalFailure) {
+        if (!terminalFailure && shouldPlay && (!isVideoReady || isStalled)) {
+            val index = attemptIndex
+            kotlinx.coroutines.delay(CanvasRecoveryPolicy.FrameTimeoutMs)
+            if (!isVideoReady || isStalled) retryOrFail(index)
+        }
     }
 
     DisposableEffect(session) {
@@ -334,7 +374,7 @@ internal class CanvasVideoSession(
                 .setBufferDurationsMs(2_000, 6_000, 500, 1_000)
                 .setTargetBufferBytes(4 * 1024 * 1024)
                 .build()
-            player = ExoPlayer.Builder(context)
+            player = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
                 .setLooper(handler.looper)
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(mediaSourceFactory)
@@ -393,8 +433,10 @@ internal class CanvasVideoSession(
 
     fun load(mediaItem: MediaItem, playing: Boolean) = handler.post {
         player?.apply {
+            val sameClip = currentMediaItem?.localConfiguration?.uri == mediaItem.localConfiguration?.uri
+            val start = if (sameClip) com.mochyy.mochymusic.ui.player.video.VideoRecoveryPolicy.independentStart(currentPosition, duration) else 0L
             stop()
-            setMediaItem(mediaItem)
+            setMediaItem(mediaItem, start)
             prepare()
             playWhenReady = playing
         }

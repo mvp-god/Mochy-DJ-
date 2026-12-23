@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.player.video.DriveYouTubeVideo
+import com.mochyy.mochymusic.ui.player.video.VideoRecoveryPolicy
 import com.mochyy.mochymusic.ui.player.video.VideoLoadingIndicator
 import com.mochyy.mochymusic.ui.player.video.YouTubeVideoSurface
 import com.mochyy.mochymusic.ui.player.video.rememberYouTubeVideoSession
@@ -51,16 +52,24 @@ fun YouTubeVideoBackground(
     }
     androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
     val currentFailure by rememberUpdatedState(onFailure)
-    // Give a normal seek/buffer time to recover; only fall back after a bounded retry window.
-    androidx.compose.runtime.LaunchedEffect(session, isPlaying, video.selectionRevision, video.syncWithSong) {
+    // Give each real recovery attempt its own bounded window. Pause/hidden/mapped
+    // lead-in states must not count as failures, and a recovered frame cancels backoff.
+    androidx.compose.runtime.LaunchedEffect(session, isPlaying, video.songId, video.selectionRevision, video.syncWithSong) {
         if (isPlaying) {
-            androidx.compose.runtime.snapshotFlow { !session.hasFrame || session.isStalled }.collectLatest { waiting ->
-                if (!waiting) return@collectLatest
-                kotlinx.coroutines.delay(12_000L)
-                if (!session.hasFrame || session.isStalled) session.requestRecovery(onlyIfNoFailure = true)
-                kotlinx.coroutines.delay(20_000L)
-                if (!session.hasFrame || session.isStalled) currentFailure?.invoke()
-            }
+            fun waiting() = VideoRecoveryPolicy.shouldRecover(session.expectsFrame, session.hasFrame, session.isStalled) ||
+                (session.failures > 0 && !session.hasFrame)
+            androidx.compose.runtime.snapshotFlow { Triple(waiting(), session.failures, session.frameRevision) }
+                .collectLatest { (needsFrame, failures, revision) ->
+                    if (!needsFrame) return@collectLatest
+                    if (VideoRecoveryPolicy.exhausted(failures)) {
+                        currentFailure?.invoke()
+                        return@collectLatest
+                    }
+                    kotlinx.coroutines.delay(VideoRecoveryPolicy.recoveryWaitMs(failures))
+                    if (waiting() && session.failures == failures && session.frameRevision == revision) {
+                        session.requestRecovery()
+                    }
+                }
         }
     }
     val playing by rememberUpdatedState(isPlaying)

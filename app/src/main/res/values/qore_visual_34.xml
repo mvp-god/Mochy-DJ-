@@ -6,7 +6,6 @@
     <string name="qore_cover_studio_mode">Signature backdrop</string>
     <string name="qore_cover_studio_note">Shows still artwork when motion, power or data settings prevent live media.</string>
     <string name="qore_cover_studio_zoom">Cover size</string>
-    <string name="hiqore_player34_terminal">Terminal Canvas</string>
     <string name="qore_ambient_waves_title">Qore Ambient Motion</string>
     <string name="qore_ambient_waves">Ambient waves</string>
     <string name="qore_ambient_waves_desc">One shared background outside the expanded player. Follows the selected environment and motion settings.</string>

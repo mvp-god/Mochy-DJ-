@@ -100,4 +100,18 @@ class VideoRecoveryPolicyTest {
         assertEquals(before.manualFailures + 1L, after.manualFailures)
         assertEquals(before.audioSeeks, after.audioSeeks)
     }
+    @Test fun recoveryTimeoutIsPerAttemptAndBounded() {
+        assertEquals(15_000L, VideoRecoveryPolicy.recoveryWaitMs(0))
+        assertEquals(26_000L, VideoRecoveryPolicy.recoveryWaitMs(1))
+        assertEquals(34_000L, VideoRecoveryPolicy.recoveryWaitMs(3))
+        assertFalse(VideoRecoveryPolicy.exhausted(3))
+        assertTrue(VideoRecoveryPolicy.exhausted(4))
+    }
+
+    @Test fun pausedAndMappedLeadInNeverTriggerRecovery() {
+        assertFalse(VideoRecoveryPolicy.shouldRecover(false, false, true))
+        assertFalse(VideoRecoveryPolicy.shouldRecover(true, true, false))
+        assertTrue(VideoRecoveryPolicy.shouldRecover(true, false, false))
+        assertTrue(VideoRecoveryPolicy.shouldRecover(true, true, true))
+    }
 }

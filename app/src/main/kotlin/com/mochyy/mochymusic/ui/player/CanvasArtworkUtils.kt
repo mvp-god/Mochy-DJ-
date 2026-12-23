@@ -42,17 +42,22 @@ object PlayerCanvasPlayback {
 
 object CanvasArtworkPlaybackCache {
     private const val defaultMaxSize = 256
-    private val map = LinkedHashMap<String, CanvasArtwork>(defaultMaxSize, 0.75f, true)
+    private data class Cached(val artwork: CanvasArtwork, val sources: List<String>?)
+    private val map = LinkedHashMap<String, Cached>(defaultMaxSize, 0.75f, true)
     @Volatile private var maxSize = defaultMaxSize
 
     @Synchronized
-    fun get(mediaId: String): CanvasArtwork? = if (maxSize <= 0) null else map[mediaId]
+    fun get(mediaId: String, sources: List<String>? = null): CanvasArtwork? =
+        if (maxSize <= 0) null else map[mediaId]?.takeIf { sources == null || it.sources == sources }?.artwork
 
     @Synchronized
-    fun put(mediaId: String, artwork: CanvasArtwork) {
+    fun remove(mediaId: String) { map.remove(mediaId) }
+
+    @Synchronized
+    fun put(mediaId: String, artwork: CanvasArtwork, sources: List<String>? = null) {
         val limit = maxSize
         if (limit <= 0 || mediaId.isBlank()) return
-        map[mediaId] = artwork
+        map[mediaId] = Cached(artwork, sources?.toList())
         while (map.size > limit) {
             val it = map.entries.iterator()
             if (it.hasNext()) {
@@ -102,6 +107,7 @@ internal suspend fun findCanvas(
     album: String? = null,
     storefront: String = "us",
     durationSec: Int? = null,
+    excludedUrls: Set<String> = emptySet(),
 ): CanvasArtwork? {
     if (CanvasBackend.providers.isEmpty()) return null
     val orderKeys = canvasSources(context).takeIf { it.isNotEmpty() } ?: return null
@@ -109,7 +115,10 @@ internal suspend fun findCanvas(
     val key = if (context.dataStore.get(KeepCanvasesKey, true)) {
         CanvasLookupStore.keyFor(orderKeys.joinToString("-"), storefront, title, artist, album, durationSec)
     } else null
-    if (key != null) CanvasLookupStore.find(context, key)?.let { return it.artwork }
+    if (key != null) {
+        if (excludedUrls.isEmpty()) CanvasLookupStore.find(context, key)?.let { return it.artwork }
+        else CanvasLookupStore.remove(context, key)
+    }
     val query = TrackQuery(
         title = title,
         artists = listOf(artist).filter { it.isNotBlank() },
@@ -122,18 +131,27 @@ internal suspend fun findCanvas(
             preferredOrder = orderKeys,
             allowSpotify = spotify,
             storefront = storefront,
+            excludedUrls = excludedUrls,
         )
     }
     if (key != null) CanvasLookupStore.keep(context, key, found)
     return found
 }
 
+/** Invalidate this failed lookup only; never clear unrelated saved media or voice caches. */
+internal suspend fun forgetCanvasLookup(context: Context, title: String, artist: String, durationSec: Int?) {
+    if (!context.dataStore.get(KeepCanvasesKey, true)) return
+    val order = canvasSources(context).takeIf { it.isNotEmpty() } ?: return
+    CanvasLookupStore.remove(context, CanvasLookupStore.keyFor(order.joinToString("-"), "us", title, artist, null, durationSec))
+}
+
 internal suspend fun findCanvasCached(context: Context, mediaId: String, title: String, artist: String, durationSec: Int?): CanvasArtwork? {
-    CanvasArtworkPlaybackCache.get(mediaId)?.let { return it }
     if (CanvasBackend.providers.isEmpty()) return null
+    val sources = canvasSources(context).takeIf { it.isNotEmpty() } ?: return null
+    CanvasArtworkPlaybackCache.get(mediaId, sources)?.let { return it }
     val (cleanTitle, cleanArtist) = withContext(Dispatchers.Default) { normalizeCanvasSongTitle(title) to normalizeCanvasArtistName(artist) }
     if (cleanTitle.length < 2 || cleanArtist.length < 2) return null
-    return findCanvas(context, cleanTitle, cleanArtist, durationSec = durationSec)?.also { CanvasArtworkPlaybackCache.put(mediaId, it) }
+    return findCanvas(context, cleanTitle, cleanArtist, durationSec = durationSec)?.also { CanvasArtworkPlaybackCache.put(mediaId, it, sources) }
 }
 
 internal fun normalizeCanvasSongTitle(raw: String): String {

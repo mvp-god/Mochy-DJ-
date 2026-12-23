@@ -91,6 +91,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     // it should be playing but is waiting on the network, so a loader shows
     var isStalled by mutableStateOf(false)
         private set
+    var expectsFrame by mutableStateOf(false)
+        private set
+    var frameRevision by mutableIntStateOf(0)
+        private set
 
     // the size playing right now by youtube's name for it, for "Auto · 720p"
     var playingLines by mutableIntStateOf(0)
@@ -140,8 +144,11 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var released = false
     private var selectionRevision = Long.MIN_VALUE
     private var frameNotBeforeMs = 0L
+    @Volatile private var frameEpoch = 0
+    private var attemptSongId: String? = null
     private var visualKey: VisualPlaybackKey? = null
     private var independentPlaying = false
+    private var endedRestartAttempted = false
 
     private fun saveVisualPosition() {
         val key = visualKey ?: return
@@ -164,11 +171,24 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun invalidateFrame() {
         frameNotBeforeMs = SystemClock.elapsedRealtime()
-        main.post { hasFrame = false }
+        val epoch = ++frameEpoch
+        main.post {
+            if (epoch == frameEpoch) {
+                hasFrame = false
+                frameRevision = epoch
+            }
+        }
     }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            // A healthy independent video repeats automatically. If a backend reports ENDED
+            // anyway, try a same-source loop once before the bounded refresh watchdog.
+            if (playbackState == Player.STATE_ENDED && visualKey != null && independentPlaying &&
+                owner != null && !endedRestartAttempted) {
+                endedRestartAttempted = true
+                player?.seekTo(0L)
+            }
             if (playbackState == Player.STATE_READY && seekStartedAt != 0L) {
                 // learn how long a seek takes on this connection, so the next one aims that far ahead
                 val took = SystemClock.elapsedRealtime() - seekStartedAt
@@ -204,9 +224,13 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
             // A late callback for a removed texture or previous source is not a valid new frame.
             if (output !== frameSurface || renderTimeMs < frameNotBeforeMs || released) return
+            val epoch = frameEpoch
+            endedRestartAttempted = false
             main.post {
-                hasFrame = true
-                failures = 0
+                if (epoch == frameEpoch) {
+                    hasFrame = true
+                    failures = 0
+                }
             }
         }
 
@@ -217,6 +241,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     // Called on the main thread by the driver/watchdog; the extra terminal count stops refreshes.
+    internal fun resetRecoveryForVisibleSession() {
+        failures = 0
+    }
+
     fun requestRecovery(onlyIfNoFailure: Boolean = false) {
         if (onlyIfNoFailure && failures != 0) return
         failures = VideoRecoveryPolicy.nextFailure(failures)
@@ -229,6 +257,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         startMs: Long,
         attemptRevision: Long = 0L,
         retry: Boolean = false,
+        songId: String = videoId,
         visualKey: VisualPlaybackKey? = null,
         playIndependent: Boolean = false,
     ) {
@@ -239,9 +268,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         val hadFrame = hasFrame
         handler.post {
             if (released) return@post
-            val newAttempt = selectionRevision != attemptRevision
+            val newAttempt = selectionRevision != attemptRevision || attemptSongId != songId
             if (newAttempt) {
                 selectionRevision = attemptRevision
+                attemptSongId = songId
                 main.post { failures = 0 }
             }
             val p = player ?: buildPlayer().also { player = it }
@@ -261,6 +291,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             VisualPlaybackDiagnostics.load(independent = visualKey != null, retry = retry,
                 restored = visualKey != null && visualPosition > 0L)
             this.streams = streams
+            endedRestartAttempted = false
             this.quality = quality
             this.autoCap = autoCap
             applyQuality(p)
@@ -270,6 +301,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 else VideoRecoveryPolicy.clamp(startMs, streams.durationMs)
             p.setMediaSource(mediaSourceFor(streams), start)
             p.prepare()
+            publishStall()
         }
     }
 
@@ -316,6 +348,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 invalidateFrame()
                 player?.playWhenReady = false
                 saveVisualPosition()
+                publishStall()
             }
         }
         surface?.release()
@@ -329,6 +362,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         frameSurface = surfaces[texture]
         surfaces[texture]?.let { player?.setVideoSurface(it) }
         if (visualKey != null) player?.let(::applyIndependentPlayback)
+        publishStall()
     }
 
     internal fun release() = handler.post {
@@ -483,8 +517,13 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun publishStall() {
         val p = player ?: return
-        val stalled = p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
-        main.post { isStalled = stalled }
+        val expected = p.playWhenReady && owner != null
+        val stalled = expected && (p.playbackState == Player.STATE_BUFFERING ||
+            p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED)
+        main.post {
+            expectsFrame = expected
+            isStalled = stalled
+        }
     }
 }
 
@@ -513,6 +552,7 @@ object YouTubeVideoSessions {
             idle
         }
         val entry = entries.getOrPut(videoId) { Entry(YouTubeVideoSession(context, videoId)) }
+        if (entry.users == 0) entry.session.resetRecoveryForVisibleSession()
         entry.pendingRelease?.let(main::removeCallbacks)
         entry.pendingRelease = null
         entry.users += 1

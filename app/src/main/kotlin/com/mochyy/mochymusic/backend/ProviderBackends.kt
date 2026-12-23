@@ -103,6 +103,7 @@ object CanvasBackend {
         preferredOrder: List<String> = emptyList(),
         allowSpotify: Boolean = false,
         storefront: String = "us",
+        excludedUrls: Set<String> = emptySet(),
     ): CanvasArtwork? = withContext(Dispatchers.IO) {
         if (OfflineMode.isOn || providers.isEmpty()) return@withContext null
         for (provider in providers) {
@@ -112,7 +113,15 @@ object CanvasBackend {
                 if (it is CancellationException) throw it
                 Timber.tag("CanvasBackend").w(it, "Canvas provider %s failed", provider.info.id)
             }.getOrNull()
-            if (found != null && !found.preferredAnimationUrl.isNullOrBlank()) return@withContext found
+            // After exhausted playback retries, ignore the failed URLs in a fresh authorized
+            // lookup. A different URL from this provider or the next provider can still play.
+            val playable = found?.let {
+                it.copy(
+                    animated = it.animated?.trim()?.takeIf { url -> url.isNotBlank() && url !in excludedUrls },
+                    videoUrl = it.videoUrl?.trim()?.takeIf { url -> url.isNotBlank() && url !in excludedUrls },
+                )
+            }
+            if (playable != null && !playable.preferredAnimationUrl.isNullOrBlank()) return@withContext playable
         }
         null
     }

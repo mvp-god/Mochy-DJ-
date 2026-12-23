@@ -6,7 +6,6 @@
     <string name="qore_cover_studio_mode">Fondo de Signature</string>
     <string name="qore_cover_studio_note">Muestra la carátula fija cuando los ajustes de movimiento, energía o datos limitan los fondos animados.</string>
     <string name="qore_cover_studio_zoom">Tamaño de la carátula</string>
-    <string name="hiqore_player34_terminal">Canvas terminal</string>
     <string name="qore_ambient_waves_title">Movimiento ambiental Qore</string>
     <string name="qore_ambient_waves">Ondas ambientales</string>
     <string name="qore_ambient_waves_desc">Un fondo compartido fuera del reproductor expandido. Sigue el entorno y los ajustes de movimiento.</string>

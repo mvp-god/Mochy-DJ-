@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // frames are read at this size for bars and edge colours: a 0.7% step per line, and cheap to copy
 private const val SampleSize = 144
@@ -91,7 +92,7 @@ fun DriveYouTubeVideo(
     val currentQuality by rememberUpdatedState(quality)
     val currentAutoCap by rememberUpdatedState(autoCap)
     val visualKey = if (independentVisual) VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision) else null
-    var streams by remember(video.videoId, video.selectionRevision) { mutableStateOf(video.streams) }
+    var streams by remember(video.songId, video.videoId, video.selectionRevision) { mutableStateOf(video.streams) }
     LaunchedEffect(video.streams, video.selectionRevision) { if (!video.streams.isExpired) streams = video.streams }
 
     fun target(songMs: Long): Long? {
@@ -100,10 +101,12 @@ fun DriveYouTubeVideo(
     }
 
     val syncLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, streams, video.selectionRevision, visualKey, syncLifecycle) {
+    LaunchedEffect(session, streams, video.songId, video.selectionRevision, visualKey, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (streams.isExpired) {
-                val fresh = CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+                val fresh = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
+                    CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+                }
                 if (fresh != null && !fresh.isExpired && fresh != streams) {
                     streams = fresh
                     return@repeatOnLifecycle
@@ -111,28 +114,30 @@ fun DriveYouTubeVideo(
             }
             session.load(streams, currentQuality, currentAutoCap,
                 if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-                video.selectionRevision, visualKey = visualKey, playIndependent = running)
+                video.selectionRevision, songId = video.songId, visualKey = visualKey, playIndependent = running)
         }
     }
     LaunchedEffect(session, quality, autoCap, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.setQuality(quality, autoCap) }
     }
 
-    LaunchedEffect(session, video.selectionRevision, visualKey, syncLifecycle) {
+    LaunchedEffect(session, video.songId, video.selectionRevision, visualKey, syncLifecycle) {
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // A recovered first frame cancels any pending backoff, and a failed lookup also consumes a retry.
-            snapshotFlow { session.failures }.collectLatest { count ->
-                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
-                delay(1_000L * count * count)
-                val refreshed = CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+            snapshotFlow { session.failures to running }.collectLatest { (count, active) ->
+                if (!active || count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
+                delay(VideoRecoveryPolicy.retryBackoffMs(count))
+                val refreshed = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
+                    CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+                }
                 if (refreshed != null && !refreshed.isExpired) {
                     streams = refreshed
                     // Explicit retry even when the backend returned the very same URL/source.
                     session.load(refreshed, currentQuality, currentAutoCap,
                         if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-                        video.selectionRevision, retry = true, visualKey = visualKey, playIndependent = running)
+                        video.selectionRevision, retry = true, songId = video.songId, visualKey = visualKey, playIndependent = running)
                 } else {
-                    session.requestRecovery()
+                    if (session.failures == count) session.requestRecovery()
                 }
             }
         }

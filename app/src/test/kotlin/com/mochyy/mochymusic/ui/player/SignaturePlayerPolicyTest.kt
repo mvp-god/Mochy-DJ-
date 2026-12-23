@@ -43,20 +43,14 @@ class SignaturePlayerPolicyTest {
         assertEquals(SignatureBackdropMode.AUTO, SignatureBackdropMode.stored("invalid"))
         assertEquals(SignatureBackdropMode.COVER, SignatureBackdropMode.stored("COVER"))
     }
-    @Test fun terminalNeverRequestsVideoOrCanvasButIsItsOwnMode() {
-        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.TERMINAL, true, false))
-        assertFalse(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.TERMINAL, true, false))
-        assertTrue(SignaturePlayerPolicy.terminalAllowed(SignatureBackdropMode.TERMINAL))
-        assertFalse(SignaturePlayerPolicy.terminalAllowed(SignatureBackdropMode.AUTO))
-        assertEquals(SignatureBackdropMode.TERMINAL, SignatureBackdropMode.stored("TERMINAL"))
+    @Test fun removedTerminalPreferenceMigratesToAutomatic() {
+        val mode = SignatureBackdropMode.stored("TERMINAL")
+        assertEquals(SignatureBackdropMode.AUTO, mode)
+        assertTrue(SignaturePlayerPolicy.videoAllowed(mode, true, false))
+        assertTrue(SignaturePlayerPolicy.canvasAllowed(mode, true, false))
     }
-    @Test fun terminalTextUsesOnlyRealFactsAndIsBounded() {
-        val lines = QoreTerminalText.lines("Song\nName", "Artist", "", true, false)
-        assertTrue(lines.none { it.contains('\n') })
-        assertTrue(lines.contains("source : local file"))
-        assertTrue(lines.contains("state  : paused"))
-        assertTrue(lines.none { it.startsWith("album") })
-        assertEquals("-", QoreTerminalText.clean("   "))
-        assertEquals(80, QoreTerminalText.clean("x".repeat(500)).length)
+    @Test fun selectorContainsOnlySupportedModesAndKeepsExplicitChoices() {
+        assertEquals(listOf("AUTO", "VIDEO", "CANVAS", "COVER"), SignatureBackdropMode.entries.map { it.name })
+        SignatureBackdropMode.entries.forEach { assertEquals(it, SignatureBackdropMode.stored(it.name)) }
     }
 }

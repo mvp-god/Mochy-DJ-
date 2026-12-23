@@ -3,6 +3,19 @@ package com.mochyy.mochymusic.ui.player.video
 /** Small, deterministic limits shared by the video driver and the video session. */
 internal object VideoRecoveryPolicy {
     const val MaxRefreshes = 3
+    const val LookupTimeoutMs = 10_000L
+    private const val FrameTimeoutMs = 15_000L
+
+    fun exhausted(failures: Int): Boolean = failures > MaxRefreshes
+    fun retryBackoffMs(failures: Int): Long = 1_000L * failures * failures
+
+    // Every refresh gets its own resolver and first-frame window, not the original load's timer.
+    fun recoveryWaitMs(failures: Int): Long =
+        if (failures == 0) FrameTimeoutMs
+        else retryBackoffMs(failures) + LookupTimeoutMs + FrameTimeoutMs
+
+    fun shouldRecover(expectsFrame: Boolean, hasFrame: Boolean, stalled: Boolean): Boolean =
+        expectsFrame && (!hasFrame || stalled)
     private const val EndToleranceMs = 250L
 
     fun clamp(positionMs: Long, durationMs: Long): Long =
