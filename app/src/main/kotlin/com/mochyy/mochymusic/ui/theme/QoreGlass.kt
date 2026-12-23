@@ -165,6 +165,20 @@ internal object QoreGlassPolicy {
     fun surfaceOpticsAllowed(lightweight: Boolean, moduleGlass: Boolean): Boolean =
         !lightweight || moduleGlass
 
+    // Only one layer owns a rim. Explicit Look modules retain their decision;
+    // native/flat Qore chrome already paints one and must not get another hairline.
+    fun chromeLegacyOutline(moduleOutline: Boolean?, qoreOwnsRim: Boolean): Boolean =
+        moduleOutline ?: !qoreOwnsRim
+
+    fun signatureLensDemand(
+        visible: Boolean,
+        appearance: QoreAppearance,
+        areaEnabled: Boolean,
+        blurDisabled: Boolean,
+        api: Int,
+    ): Boolean = visible && areaEnabled && !blurDisabled &&
+        nativeOpticalActive(appearance, nativeGlass = true, api = api)
+
     fun areaFlag(appearance: QoreAppearance, area: QoreGlassArea): Boolean = when (area) {
         QoreGlassArea.Bars -> appearance.glassBars
         QoreGlassArea.Player -> appearance.glassPlayer
@@ -290,7 +304,7 @@ internal object QoreGlassPolicy {
         val tintAlpha = legibleTintAlpha(rawTint, area)
         val areaBlur = when (area) {
             QoreGlassArea.Overlays -> maxOf(baseBlur, 12f)
-            QoreGlassArea.Player -> maxOf(baseBlur, 6f)
+            QoreGlassArea.Player -> if (appearance.glassStyle == "clear" || appearance.glassStyle == "regular") baseBlur else maxOf(baseBlur, 6f)
             else -> baseBlur
         }
         val pillGlass = when (appearance.glassPillMode) {
@@ -492,7 +506,17 @@ internal fun Modifier.qoreNestedGlassWell(
     val rim = if (selected) tones.accent.copy(alpha = 0.52f)
         else if (amoled) Color(QoreAmoledTones.SecondaryBorder)
         else Color.White.copy(alpha = 0.12f)
-    return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
+    if (amoled) return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
+    // A cached directional highlight gives nested controls the same material language,
+    // without recording or refracting the parent glass again.
+    val sheen = remember(fill, selected, tones.accent) {
+        Brush.verticalGradient(listOf(
+            lerp(fill, Color.White.copy(alpha = if (selected) .24f else .15f), .55f),
+            fill,
+            lerp(fill, tones.accent.copy(alpha = .045f), .35f),
+        ))
+    }
+    return clip(shape).background(sheen, shape).border(BorderStroke(1.dp, rim), shape)
 }
 
 /** Keep custom sheet chrome intact; native rows share the parent glass without a new capture. */

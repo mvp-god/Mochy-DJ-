@@ -79,7 +79,6 @@ import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.glitchJitterDp
 import com.mochyy.mochymusic.ui.theme.lookFade
 import com.mochyy.mochymusic.ui.theme.stepProgress
-import com.mochyy.mochymusic.ui.theme.squarable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
@@ -131,7 +130,6 @@ private const val PillEdgeFadeEnd = 0.08f
 
 /** The collapsed sheet, the mini player: its corners; how tall it is and how far in from each side are the MiniPillFrame's. */
 private val PillCornerRadius = 20.dp
-private val PillShape by squarable { RoundedCornerShape(PillCornerRadius) }
 
 private val PillTiltSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -329,12 +327,22 @@ fun BottomSheet(
             // where the mini player sits across the screen, and whether the wide bar's glass already lies under it
             val pillFrame = LocalMiniPillFrame.current
             // a look's glass that draws its own edge leaves mochy's hairline and shadow off the mini player
-            val moduleGlass = rememberChromeModuleGlass()
+            val moduleGlass = rememberChromeModuleGlass(pureBlack = pureBlack)
+            val legacyChromeOutline = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.chromeLegacyOutline(
+                moduleGlass?.outline,
+                com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars) &&
+                    !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
+            )
             val currentPillFrame by androidx.compose.runtime.rememberUpdatedState(pillFrame)
             // in the wide bar the pill is a stadium like the bar round it, so it lifts out of it cleanly
+            val chromeAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+            val useQoreChrome = com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars)
+            val customMiniCorner = moduleGlass?.uniforms?.get("miniCorner")?.takeIf { it.isFinite() && it > 0f }
             val pillCorner = when {
                 LookShapes.square -> 0.dp
                 pillFrame.merged -> pillFrame.height / 2
+                customMiniCorner != null -> minOf(customMiniCorner.dp, pillFrame.height / 2)
+                useQoreChrome && !chromeAppearance.glassMiniRounded -> pillFrame.height / 2
                 else -> PillCornerRadius
             }
 
@@ -374,7 +382,7 @@ fun BottomSheet(
             ) {
 
                 // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
-                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
+                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame, pillCorner)
 
                 Box(
                     modifier = Modifier
@@ -397,7 +405,7 @@ fun BottomSheet(
                             val p = state.progress.coerceIn(0f, 1f)
                             // the pill's hairline fades out as it opens (it used to drop in one frame at 5%); the wide bar draws its own round both halves
                             val edge = 1f - p / PillEdgeFadeEnd
-                            if (edge > 0f && !pillFrame.merged && moduleGlass?.outline != false) {
+                            if (edge > 0f && !pillFrame.merged && legacyChromeOutline) {
                                 val left = androidx.compose.ui.unit.lerp(pillFrame.start, 0.dp, p).toPx()
                                 val right = androidx.compose.ui.unit.lerp(pillFrame.end, 0.dp, p).toPx()
                                 drawChromeOutline(
@@ -753,7 +761,7 @@ fun BottomSheet(
 
 // its own function, so showing or hiding when dismissed recomposes only this while keeping the shadow node mounted across drags
 @Composable
-private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, pillFrame: MiniPillFrame) {
+private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, pillFrame: MiniPillFrame, pillCorner: Dp) {
     val showPillShadow by remember(state) {
         derivedStateOf { !state.isDismissed }
     }
@@ -777,7 +785,7 @@ private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, p
                     .padding(start = pillFrame.start, end = pillFrame.end)
                     .fillMaxWidth()
                     .height(pillFrame.height)
-                    .dropShadow(PillShape, ChromeShadow)
+                    .dropShadow(RoundedCornerShape(pillCorner), ChromeShadow)
             )
         }
     }

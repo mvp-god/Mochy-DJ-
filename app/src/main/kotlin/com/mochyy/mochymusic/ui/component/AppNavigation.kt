@@ -226,6 +226,11 @@ fun AppNavigationBar(
     val tabCount = navigationItems.size
     val pill = rememberNavPill(selectedIndex)
     val moduleGlass = rememberChromeModuleGlass(pureBlack = pureBlack)
+    val legacyChromeOutline = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.chromeLegacyOutline(
+        moduleGlass?.outline,
+        com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars) &&
+            !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
+    )
     val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
     val navCornerDp = (moduleGlass?.uniforms?.get("navCorner") ?: 0f).takeIf { it > 0f }
         ?: if (qoreGlassEnabled() && appearance.glassNavRounded) 20f else null
@@ -255,7 +260,7 @@ fun AppNavigationBar(
                 .drawWithContent {
                     drawContent()
                     val outlineR = navCornerDp?.dp?.toPx() ?: (size.height / 2f)
-                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = outlineR)
+                    if (legacyChromeOutline) drawChromeOutline(Offset.Zero, size, cornerRadius = outlineR)
                 }
         ) {
             FrostedChromeGlass(

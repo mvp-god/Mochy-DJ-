@@ -41,6 +41,39 @@ class QoreGlassEngineTest {
         wholeApp = wholeApp,
     )
 
+    @Test fun chromeRimHasExactlyOneOwner() {
+        assertFalse(QoreGlassPolicy.chromeLegacyOutline(null, qoreOwnsRim = true))
+        assertTrue(QoreGlassPolicy.chromeLegacyOutline(null, qoreOwnsRim = false))
+        assertTrue(QoreGlassPolicy.chromeLegacyOutline(true, qoreOwnsRim = true))
+        assertFalse(QoreGlassPolicy.chromeLegacyOutline(false, qoreOwnsRim = false))
+    }
+
+    @Test fun signatureLensReadIsVisibleAndFollowsNativeThermalMaterial() {
+        val normal = QoreAppearance()
+        fun demand(appearance: QoreAppearance, visible: Boolean = true, enabled: Boolean = true,
+                   blurDisabled: Boolean = false, api: Int = 33) =
+            QoreGlassPolicy.signatureLensDemand(visible, appearance, enabled, blurDisabled, api)
+        assertTrue(demand(normal))
+        assertFalse(demand(normal, visible = false))
+        assertFalse(demand(normal, enabled = false))
+        assertFalse(demand(normal, blurDisabled = true))
+        assertFalse(demand(normal, api = 32))
+        assertFalse(demand(normal.copy(profile = "economy")))
+        assertFalse(demand(normal.copy(mode = "amoled")))
+        assertFalse(demand(normal.copy(glassStyle = "classic")))
+        assertFalse(demand(normal.copy(glassBlur = false)))
+    }
+
+    @Test fun clearPlayerLensKeepsSmallBlurWhileExplicitFrostRemainsFrosted() {
+        val clear = QoreGlassPolicy.opticalConfig(QoreAppearance(glassStyle = "clear"), QoreGlassArea.Player)
+        val regular = QoreGlassPolicy.opticalConfig(QoreAppearance(glassStyle = "regular"), QoreGlassArea.Player)
+        val frost = QoreGlassPolicy.opticalConfig(QoreAppearance(glassStyle = "frosted"), QoreGlassArea.Player)
+        assertTrue(clear.blurDp < regular.blurDp)
+        assertTrue(regular.blurDp < frost.blurDp)
+        assertTrue(regular.depthDp > 0f)
+        assertEquals(0f, frost.depthDp, 0f)
+    }
+
     @Test fun repeatedPageCardsAvoidOpticalShadersUnlessExplicitModuleOwnsMaterial() {
         assertFalse(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = true, moduleGlass = false))
         assertTrue(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = false, moduleGlass = false))

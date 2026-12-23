@@ -165,7 +165,12 @@ fun WideBarBackground(
     val glassState = LocalGlassState.current ?: remember { GlassState() }
     val accentWash = rememberChromeAccentWash()
     // a look's glass that draws its own edge leaves mochy's hairline and shadow out
-    val moduleGlass = rememberChromeModuleGlass()
+    val moduleGlass = rememberChromeModuleGlass(pureBlack = pureBlack)
+    val legacyChromeOutline = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.chromeLegacyOutline(
+        moduleGlass?.outline,
+        com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars) &&
+            !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
+    )
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
@@ -181,7 +186,7 @@ fun WideBarBackground(
                 .clip(NavBarShape)
                 .drawWithContent {
                     drawContent()
-                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                    if (legacyChromeOutline) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
                 },
         ) {
             FrostedChromeGlass(

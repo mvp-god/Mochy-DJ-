@@ -382,6 +382,16 @@ private fun PlayerSheet(
     val isTurntable = playerStyle == com.mochyy.mochymusic.constants.PlayerStyle.TURNTABLE
     val isFlagship = playerStyle == PlayerStyle.FLAGSHIP
     val signaturePortrait = isFlagship && !landscapeWindow && !onTv
+    val transportAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val (transportBlurOff) = rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
+    val transportLensEnabled = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.signatureLensDemand(
+        visible = signaturePortrait,
+        appearance = transportAppearance,
+        areaEnabled = com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(QoreGlassArea.Player, respectGlobal = false),
+        blurDisabled = transportBlurOff || com.mochyy.mochymusic.ui.theme.LookTheme.noBlur || pureBlack,
+        api = android.os.Build.VERSION.SDK_INT,
+    )
+    val signatureMediaGlass = com.mochyy.mochymusic.LocalPlayerMediaGlassState.current
     // Signature uses the cover as its own visual layer. Keep the saved preference for other
     // layouts, but map the former full-bleed cover to the portrait artwork card.
     val shownCoverStyle = when {
@@ -1029,6 +1039,10 @@ private fun PlayerSheet(
                     frostedCover = isFlagship,
                     signatureMediaBackdrop = signaturePortrait,
                     mediaGlassNeeded = {
+                        // The transport and modal share the same media-only capture. Never
+                        // record an interactive foreground or maintain a second glass root.
+                        (transportLensEnabled && !studioEngaged && !lyricsMounted &&
+                            transition.page == PlayerPage.NONE && controlsHiddenState.value < .999f) ||
                         showActionMenu || showSongDetails || showStreamInfo || showPlaybackSpeed ||
                             showDeviceOutput || showLyricsSource || showAddToPlaylist || showLyricsOffset ||
                             showLyricsTranslation || showLyricsEditor || showSongEdit || showVideoQuality ||
@@ -1778,24 +1792,44 @@ private fun PlayerSheet(
                 if (isFlagship) {
                     // the queue flag flips as its page opens; read here it recomposes the row alone
                     com.mochyy.mochymusic.ui.utils.OwnScope {
-                    val transportGlass = if (signaturePortrait && !lyricsMounted && !studioEngaged) {
-                        val shape = RoundedCornerShape(40.dp)
-                        Modifier
+                    val transportUsesGlass = signaturePortrait && !lyricsMounted && !studioEngaged
+                    val transportShape = RoundedCornerShape(40.dp)
+                    val fallback = Color.White.copy(alpha = 0.10f)
+                    if (transportUsesGlass && transportLensEnabled && transition.page == PlayerPage.NONE) {
+                        Box(transportModifier.padding(horizontal = 14.dp).clip(transportShape)) {
+                            com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox(
+                                state = signatureMediaGlass,
+                                area = QoreGlassArea.Player,
+                                cornerRadiusDp = 40f,
+                                fallbackColor = fallback,
+                                modifier = Modifier.matchParentSize(),
+                                respectGlobal = false,
+                            )
+                            // The optical layer only samples media behind this row; the
+                            // touch targets and icons never pass through the RenderEffect.
+                            FlagshipTransportRow(
+                                layout = transportLayout,
+                                queueOpen = showQueue,
+                                onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
+                            )
+                        }
+                    } else {
+                        val transportGlass = if (transportUsesGlass) Modifier
                             .padding(horizontal = 14.dp)
                             .qoreGlassSurface(
-                                shape = shape,
-                                fallback = Color.White.copy(alpha = 0.10f),
+                                shape = transportShape,
+                                fallback = fallback,
                                 respectGlobal = false,
                                 area = QoreGlassArea.Player,
                                 cornerRadiusDp = 40f,
-                            )
-                    } else Modifier
-                    FlagshipTransportRow(
-                        layout = transportLayout,
-                        queueOpen = showQueue,
-                        onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
-                        modifier = transportModifier.then(transportGlass),
-                    )
+                            ) else Modifier
+                        FlagshipTransportRow(
+                            layout = transportLayout,
+                            queueOpen = showQueue,
+                            onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
+                            modifier = transportModifier.then(transportGlass),
+                        )
+                    }
                     }
                 } else {
                     PlayerTransportRow(modifier = transportModifier, flagshipGlyph = isTurntable)

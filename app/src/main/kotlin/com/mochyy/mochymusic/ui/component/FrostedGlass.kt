@@ -187,7 +187,7 @@ fun FrostedChromeGlass(
     )
     Box(
         modifier = modifier
-            .then(if (!custom || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
+            .then(if (!custom || moduleGlass?.outline == true || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
                 val strength = appearance.intensity
                 val inset = 1.dp.toPx()
                 val sheen = Brush.verticalGradient(
@@ -210,8 +210,13 @@ fun FrostedChromeGlass(
                     (size.width - inset * 2f).coerceAtLeast(0f),
                     (size.height - inset * 2f).coerceAtLeast(0f),
                 )
+                val configuredCorner = when (surface) {
+                    ChromeSurface.NavBar -> if (appearance.glassNavRounded) 20.dp.toPx() else size.height / 2f
+                    ChromeSurface.MiniPlayer -> if (appearance.glassMiniRounded) 20.dp.toPx() else size.height / 2f
+                    else -> size.height / 2f
+                }
                 val corner = CornerRadius(if (LookShapes.square) 0f else
-                    (minOf(size.height, size.width) / 2f - inset).coerceAtLeast(0f))
+                    (minOf(configuredCorner, size.height / 2f, size.width / 2f) - inset).coerceAtLeast(0f))
                 val stroke = Stroke(inset)
                 onDrawWithContent {
                     drawContent()
@@ -251,7 +256,7 @@ private const val NativeQoreGlassId = "hiqore-native-glass"
 /**
  * Resolves the active glass definition for floating chrome:
  * 1) An installed Look module's glass when BottomBar is set to MODULE, or
- * 2) HiQore's native Liquid Glass 2.0 optical AGSL glass on Android 13+.
+ * 2) HiQore's native Liquid Glass optical AGSL glass on Android 13+.
  */
 @Composable
 internal fun rememberChromeModuleGlass(pureBlack: Boolean = false): ActiveGlass? {

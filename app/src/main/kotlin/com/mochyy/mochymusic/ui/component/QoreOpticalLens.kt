@@ -151,11 +151,20 @@ internal const val QoreBackdropGlassSource = """
 
         float2 offset = float2(0.0);
         float rimSpec = 0.0;
+        float shoulderSpec = 0.0;
+        float shoulderShade = 0.0;
         if (inset < max(bevelPx, rimLimit)) {
             float2 n = qoreBoxNormal(p, halfExt, r);
             if (rimSlope > 0.0 && frosted < 0.5 && depth > 0.0) {
                 float curve = pow(max(rimSlope, 0.0001), max(falloff, 1.0));
+                // A rounded shoulder instead of a narrow flat bevel. Still one
+                // background sample unless the user explicitly enables dispersion.
+                curve = mix(curve, rimSlope * rimSlope * (3.0 - 2.0 * rimSlope), 0.22);
                 offset = -n * (depth * density * curve);
+                float facing = lightMode > 0.5 ? -n.y : -0.70710678 * (n.x + n.y);
+                float shoulder = rimSlope * (1.0 - rimSlope) * 4.0;
+                shoulderSpec = max(facing, 0.0) * shoulder * min(highlight, 1.0);
+                shoulderShade = max(-facing, 0.0) * shoulder * min(highlight, 1.0);
             }
             rimSpec = qoreRimLight(p, halfExt, n, inset);
         }
@@ -222,6 +231,13 @@ internal const val QoreBackdropGlassSource = """
         if (dimming > 0.0) {
             body *= 1.0 - clamp(dimming, 0.0, 1.0);
         }
+        // Local contrast for white controls over brilliant video, not a fixed dark
+        // veil over the entire screen. Preserve normal/dark scenes and edge detail.
+        float controlLuma = dot(clamp(body, float3(0.0), float3(1.0)), lumaWeights);
+        float controlCap = 0.58;
+        body *= min(1.0, controlCap / max(controlLuma, controlCap));
+        body *= 1.0 - 0.10 * shoulderShade;
+        body = mix(body, float3(1.0), 0.12 * shoulderSpec);
 
         if (pillShown > 0.0 && pill.z > pill.x) {
             float liftGrow = pillLift * 3.0 * density;
