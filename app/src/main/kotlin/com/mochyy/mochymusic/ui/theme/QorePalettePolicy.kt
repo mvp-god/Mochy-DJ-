@@ -24,10 +24,16 @@ internal object QoreAmoledTones {
     const val SecondaryBorder = 0xFF454545
 }
 
-/** Bounded opacity and complexity for one draw-only global Aqua backdrop. */
+/** Bounded opacity and complexity for one global Aqua water texture. */
 internal object QoreAquaPolicy {
-    const val CellsPerFamily = 6
-    fun coreAlpha(strength: Float, amoled: Boolean): Float =
-        (if (amoled) .040f else .18f) *
-            if (strength.isFinite()) strength.coerceIn(0f, 1f) else 0f
+    const val TextureWidth = 384
+    const val TextureHeight = 684
+    const val TextureOverscan = 1.12f
+    const val DriftFraction = .035f
+
+    fun textureAlpha(strength: Float, amoled: Boolean, constrained: Boolean = false): Float {
+        val safe = if (strength.isFinite()) strength.coerceIn(0f, 1f) else 0f
+        val maximum = if (amoled) .04f else .30f
+        return maximum * safe * if (constrained) .65f else 1f
+    }
 }

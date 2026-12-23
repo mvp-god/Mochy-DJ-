@@ -71,18 +71,29 @@ class QorePalettePolicyTest {
     }
 
     @Test fun aquaIsBoundedAndFaintOnAmoled() {
-        assertEquals(6, QoreAquaPolicy.CellsPerFamily)
-        assertEquals(.18f, QoreAquaPolicy.coreAlpha(10f, false), .0001f)
-        assertEquals(.04f, QoreAquaPolicy.coreAlpha(1f, true), .0001f)
-        assertTrue(QoreAquaPolicy.coreAlpha(1f, true) < QoreAquaPolicy.coreAlpha(1f, false))
+        assertEquals(384 * 684, QoreAquaPolicy.TextureWidth * QoreAquaPolicy.TextureHeight)
+        assertEquals(.30f, QoreAquaPolicy.textureAlpha(10f, false), .0001f)
+        assertEquals(.04f, QoreAquaPolicy.textureAlpha(1f, true), .0001f)
+        assertTrue(QoreAquaPolicy.textureAlpha(1f, true) < QoreAquaPolicy.textureAlpha(1f, false))
     }
 
     @Test fun aquaIntensityIsLinearAndInvalidValuesFailClosed() {
-        assertEquals(.09f, QoreAquaPolicy.coreAlpha(.5f, false), .0001f)
-        assertEquals(.02f, QoreAquaPolicy.coreAlpha(.5f, true), .0001f)
-        assertEquals(0f, QoreAquaPolicy.coreAlpha(0f, false), 0f)
-        assertEquals(0f, QoreAquaPolicy.coreAlpha(-1f, false), 0f)
-        assertEquals(0f, QoreAquaPolicy.coreAlpha(Float.NaN, true), 0f)
+        assertEquals(.15f, QoreAquaPolicy.textureAlpha(.5f, false), .0001f)
+        assertEquals(.02f, QoreAquaPolicy.textureAlpha(.5f, true), .0001f)
+        assertEquals(0f, QoreAquaPolicy.textureAlpha(0f, false), 0f)
+        assertEquals(0f, QoreAquaPolicy.textureAlpha(-1f, false), 0f)
+        assertEquals(0f, QoreAquaPolicy.textureAlpha(Float.NaN, true), 0f)
+    }
+
+    @Test fun waterTextureCanRemainStaticDimmedUnderPressure() {
+        assertEquals(.195f, QoreAquaPolicy.textureAlpha(1f, false, true), .0001f)
+        assertEquals(.026f, QoreAquaPolicy.textureAlpha(1f, true, true), .0001f)
+        assertEquals(0f, QoreAquaPolicy.textureAlpha(0f, false, true), 0f)
+    }
+
+    @Test fun oneTextureHasBoundedMemoryAndOverscanCoversDrift() {
+        assertTrue(QoreAquaPolicy.TextureWidth * QoreAquaPolicy.TextureHeight * 4 < 1_100_000)
+        assertTrue((QoreAquaPolicy.TextureOverscan - 1f) / 2f > QoreAquaPolicy.DriftFraction)
     }
 
     private fun luminance(argb: Long): Double {

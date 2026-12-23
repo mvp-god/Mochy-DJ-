@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,12 +59,6 @@ fun PlaybackSettingsScreen(navController: NavController) {
     ) {
         SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
         SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
-        SettingsSection("Mochy DJ", listOf(
-            linkItem(key = "Locutor FM y Radio", title = "Locutor FM y Radio",
-                icon = painterResource(R.drawable.queue_music),
-                onClick = { navController.navigate(MochyDjSettingsRoute) })
-        ).matching(query))
         Spacer(Modifier.height(140.dp))
     }
 }
@@ -238,20 +231,3 @@ private fun failureItems(): List<SettingsItem> {
         ),
     )
 }
-
-// the sound side of playback lives in audio lab, these take people there
-@Composable
-private fun relatedItems(navController: NavController): List<SettingsItem> = listOf(
-    linkItem(
-        key = "Transition crossfade",
-        title = stringResource(R.string.transition_title),
-        icon = painterResource(R.drawable.linear_scale),
-        onClick = { navController.navigate("crossmix_settings") },
-    ),
-    linkItem(
-        key = "Audio Pass output usb dac",
-        title = stringResource(R.string.audiopass_hub_title),
-        icon = rememberVectorPainter(Icons.Rounded.GraphicEq),
-        onClick = { navController.navigate("audio_pass") },
-    ),
-)

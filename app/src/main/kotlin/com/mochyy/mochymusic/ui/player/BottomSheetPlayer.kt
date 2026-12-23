@@ -1517,7 +1517,21 @@ private fun PlayerSheet(
                             modifier = Modifier.height(96.dp).requiredWidth(screenWidth),
                         )
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
+                    // Signature places its synchronized line above the song information.
+                    // Reserve its slot even when a line is absent, so the title and controls
+                    // remain steady while lyrics load. Keep the prior total controls height.
+                    if (signaturePortrait && showInlineLyrics) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(76.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiLyricsOverlay(
+                                onOpen = { transition.open(PlayerPage.LYRICS) },
+                                modifier = Modifier.height(76.dp).requiredWidth(screenWidth),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(if (signaturePortrait) 12.dp else 20.dp))
 
                     Box(
                         modifier = Modifier
@@ -1582,20 +1596,7 @@ private fun PlayerSheet(
                         )
                     }
 
-                    // Leave the metadata immediately below the independent artwork. Reserve
-                    // a small lyric slot while eligible so a new line never moves the title.
-                    if (signaturePortrait && showInlineLyrics) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(76.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MochiLyricsOverlay(
-                                onOpen = { transition.open(PlayerPage.LYRICS) },
-                                modifier = Modifier.height(76.dp).requiredWidth(screenWidth),
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(if (signaturePortrait) 18.dp + SeekBarLift else 16.dp))
 
                     // chevron and like live here while the lyrics are up and the queue swaps like for shuffle and autoplay, the height tracks the transitions and sits in its own scope because the flag flips as a page opens
                     com.mochyy.mochymusic.ui.utils.OwnScope {
