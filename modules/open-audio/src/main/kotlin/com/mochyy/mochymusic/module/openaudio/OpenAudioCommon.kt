@@ -5,7 +5,7 @@ import com.mochyy.mochymusic.module.ModuleHost
 import kotlinx.serialization.json.*
 import java.net.URI
 import java.net.URLEncoder
-import kotlinx.coroutines.CancellationException
+import java.util.concurrent.CancellationException
 
 internal fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
