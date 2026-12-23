@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import com.mochyy.mochymusic.ui.theme.qoreSheetControl
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.unit.em
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
@@ -60,7 +61,6 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
-import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 
 // the small pieces the sheets are built from, taken from the reference mocks, no lines and no discs behind icons on purpose, all on the sheet's own greys and sized in dp with sp text so a large font scale pushes the layout out instead of clipping it
 
@@ -152,8 +152,7 @@ private fun SheetFieldBox(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ControlMinHeight)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MenuRowSurface)
+            .qoreSheetControl(RoundedCornerShape(18.dp), MenuRowSurface)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (leading != null) {
@@ -209,8 +208,7 @@ internal fun SheetPillButton(
             .fillMaxWidth()
             .heightIn(min = ControlMinHeight)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .clip(RoundedCornerShape(percent = 50))
-            .background(lerp(MenuRowSurface, Color.White, 0.22f))
+            .qoreSheetControl(RoundedCornerShape(percent = 50), lerp(MenuRowSurface, Color.White, 0.22f), selected = true)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -250,8 +248,7 @@ internal fun SheetOptionRow(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .clip(RoundedCornerShape(16.dp))
-            .background(MenuRowSurface)
+            .qoreSheetControl(RoundedCornerShape(16.dp), MenuRowSurface)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -481,11 +478,7 @@ internal fun SheetActionCard(
             .fillMaxHeight()
             .heightIn(min = ActionCardMinHeight)
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .then(Modifier.qoreNestedGlassWell(
-                shape = cardShape,
-                fallback = MenuRowSurface,
-                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
-            ))
+            .qoreSheetControl(cardShape, MenuRowSurface)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -555,8 +548,7 @@ internal fun SheetSearchLauncher(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ControlMinHeight)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MenuRowSurface)
+            .qoreSheetControl(RoundedCornerShape(18.dp), MenuRowSurface)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = RemoteFocus,

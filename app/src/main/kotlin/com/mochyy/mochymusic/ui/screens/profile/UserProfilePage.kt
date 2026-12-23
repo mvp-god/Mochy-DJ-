@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.profile
 
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -261,8 +264,7 @@ private fun EditProfilePill(onClick: () -> Unit, modifier: Modifier = Modifier) 
             color = Color.White,
         ),
         modifier = modifier
-            .clip(CircleShape)
-            .background(PillGrey)
+            .qoreNestedGlassWell(CircleShape, PillGrey, QoreGlassArea.Cards)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 8.dp),
     )
@@ -300,8 +302,7 @@ private fun ListensCard(total: ListenTotal, width: Dp, onClick: () -> Unit, modi
     Column(
         modifier = modifier
             .width(width)
-            .clip(RoundedCornerShape(18.dp))
-            .background(ListensCardGrey)
+            .qoreGlassSurface(RoundedCornerShape(18.dp), ListensCardGrey, cornerRadiusDp = 18f, lightweight = true)
             .clickable(onClick = onClick)
             .padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {

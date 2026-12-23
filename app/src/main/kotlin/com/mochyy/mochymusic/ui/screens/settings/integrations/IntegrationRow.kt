@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.ui.screens.settings.integrations
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,8 +60,7 @@ internal fun IntegrationRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(CardShape)
-            .background(CardColor)
+            .qoreGlassSurface(CardShape, CardColor, lightweight = true)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {

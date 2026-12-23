@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -189,8 +190,7 @@ internal fun FontSection(state: FontSectionState) {
         modifier = Modifier
             .fillMaxWidth()
             .pressBounce(interaction, pressedScale = 0.98f)
-            .clip(CardShape)
-            .background(LabColors.Card)
+            .qoreGlassSurface(CardShape, LabColors.Card, lightweight = true)
             .clickable(
                 interactionSource = interaction,
                 indication = RemoteFocus,

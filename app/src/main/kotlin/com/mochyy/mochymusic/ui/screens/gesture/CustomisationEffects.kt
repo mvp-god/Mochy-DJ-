@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -129,8 +132,7 @@ internal fun BlurSection(modifier: Modifier = Modifier) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(PillShape)
-                        .background(LabColors.Row)
+                        .qoreNestedGlassWell(PillShape, LabColors.Row, QoreGlassArea.Cards)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
                     Text(stringResource(R.string.appearance_blur_quality), style = PillTextStyle, color = Color.White)
@@ -358,8 +360,7 @@ private fun EffectCard(
         modifier = modifier
             .fillMaxWidth()
             .height(StyleCardHeight)
-            .clip(CardShape)
-            .background(LabColors.Card),
+            .qoreGlassSurface(CardShape, LabColors.Card, lightweight = true),
     ) {
         PreviewFrame(
             modifier = Modifier.align(Alignment.BottomEnd),
@@ -401,8 +402,7 @@ private fun PillSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boo
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(PillShape)
-            .background(LabColors.Row)
+            .qoreNestedGlassWell(PillShape, LabColors.Row, QoreGlassArea.Cards)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     ) {

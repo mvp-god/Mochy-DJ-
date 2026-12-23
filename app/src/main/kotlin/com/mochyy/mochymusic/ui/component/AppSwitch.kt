@@ -58,6 +58,7 @@ fun AppSwitch(
         targetValue = when {
             line != null -> line.copy(alpha = if (checked) 0.18f * alpha else 0f)
             checked -> checkedTint.copy(alpha = alpha)
+            nativeTint -> Color.White.copy(alpha = .075f * alpha)
             else -> Grey.copy(alpha = 0f)
         },
         animationSpec = animSpec,
@@ -68,6 +69,8 @@ fun AppSwitch(
         targetValue = when {
             line != null -> line.copy(alpha = alpha)
             checked && !enabled -> Grey.copy(alpha = 0f)
+            nativeTint && checked -> MaterialTheme.colorScheme.primary.copy(alpha = .55f * alpha)
+            nativeTint -> Color.White.copy(alpha = .22f * alpha)
             else -> Grey.copy(alpha = 0.45f * alpha)
         },
         animationSpec = animSpec,

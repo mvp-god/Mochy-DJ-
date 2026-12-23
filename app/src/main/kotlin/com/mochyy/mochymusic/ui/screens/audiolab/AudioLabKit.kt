@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.audiolab
 
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -126,13 +129,10 @@ fun LabCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
-    val border = LookTheme.border
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(LabColors.Card)
-            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .qoreGlassSurface(shape, LabColors.Card, cornerRadiusDp = 26f, lightweight = true)
             .padding(padding),
         content = content,
     )
@@ -292,8 +292,7 @@ fun LabPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(LabColors.Row)
+            .qoreNestedGlassWell(RoundedCornerShape(18.dp), LabColors.Row, QoreGlassArea.Cards)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         content = content,
@@ -388,8 +387,7 @@ private fun LabChipPill(chip: LabChip, selected: Boolean, onSelect: (String) -> 
     Row(
         modifier = Modifier
             .height(38.dp)
-            .clip(RoundedCornerShape(19.dp))
-            .background(bg)
+            .then(if (selected) Modifier.clip(RoundedCornerShape(19.dp)).background(bg) else Modifier.qoreNestedGlassWell(RoundedCornerShape(19.dp), bg, QoreGlassArea.Cards))
             .then(
                 if (onLongPress != null) Modifier.combinedClickableCompat(
                     interaction, onClick = { onSelect(chip.key) }, onLongClick = { onLongPress(chip.key) },
@@ -429,8 +427,7 @@ fun LabSegmented(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(height / 2))
-            .background(LabColors.Card)
+            .qoreNestedGlassWell(RoundedCornerShape(height / 2), LabColors.Card, QoreGlassArea.Cards)
             .then(if (bordered) Modifier.border(1.dp, LabColors.StageLine, RoundedCornerShape(height / 2)) else Modifier)
             .padding(4.dp),
     ) {
@@ -598,8 +595,7 @@ fun LabSelect(
         modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoView)
-            .clip(LabSelectShape)
-            .background(LabSelectColor)
+            .qoreNestedGlassWell(LabSelectShape, LabSelectColor, QoreGlassArea.Cards, selected = open)
             .border(1.dp, edge, LabSelectShape),
     ) {
         Row(
@@ -663,8 +659,7 @@ private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(LabSelectRowHeight)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (picked) LabColors.Row else Color.Transparent)
+            .then(if (picked) Modifier.qoreNestedGlassWell(RoundedCornerShape(10.dp), LabColors.Row, QoreGlassArea.Cards, selected = true) else Modifier.clip(RoundedCornerShape(10.dp)))
             .selectable(selected = picked, role = Role.RadioButton, onClick = onClick)
             .padding(start = 10.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

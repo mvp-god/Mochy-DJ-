@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.audiolab
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import android.os.Build
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -222,6 +225,12 @@ private fun LabBackdrop(scroll: ScrollState, headerHeight: Int, content: @Compos
                     null
                 }
             }
+            // The now-transparent body must not reveal the header's text/art behind it.
+            .then(if (ambientHost) Modifier.drawWithContent {
+                clipRect(bottom = (headerHeight - scroll.value).toFloat().coerceIn(0f, size.height)) {
+                    this@drawWithContent.drawContent()
+                }
+            } else Modifier)
             .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(PageBackdrop))
             .then(if (ambientHost) Modifier else Modifier.dotGrid()),
         content = content,
@@ -248,8 +257,7 @@ fun LabGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
-            .background(Color(0xFF1A1A1C))
+            .qoreGlassSurface(RoundedCornerShape(30.dp), Color(0xFF1A1A1C), cornerRadiusDp = 30f, lightweight = true)
             .padding(12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         content = content,

@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.screens.settings.modules
 
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -126,8 +128,7 @@ private fun OptionList(options: List<StreamOption>, picked: String, onPick: (Str
                 modifier = Modifier
                     .padding(bottom = 6.dp)
                     .fillMaxWidth()
-                    .clip(RowShape)
-                    .background(if (lit) Color.White else PageCardColor)
+                    .then(if (lit) Modifier.clip(RowShape).background(Color.White) else Modifier.qoreNestedGlassWell(RowShape, PageCardColor, QoreGlassArea.Cards))
                     .clickable { onPick(option.id) }
                     .padding(horizontal = 18.dp, vertical = 11.dp),
             ) {
@@ -203,8 +204,7 @@ private fun TextField(field: ModuleField, saved: String, onSave: (String) -> Uni
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RowShape)
-            .background(PageCardColor)
+            .qoreNestedGlassWell(RowShape, PageCardColor, QoreGlassArea.Cards)
             .padding(horizontal = 18.dp, vertical = 12.dp),
     ) {
         if (text.isEmpty()) {

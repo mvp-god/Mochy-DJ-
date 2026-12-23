@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -135,8 +136,7 @@ fun CoverRoundingSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(RoundingCardHeight)
-                .clip(CardShape)
-                .background(LabColors.Card),
+                .qoreGlassSurface(CardShape, LabColors.Card, lightweight = true),
         ) {
             RoundingSwatch(radiusPx = radiusPx, modifier = Modifier.matchParentSize())
             CardTitle(
@@ -215,8 +215,7 @@ internal fun CustomiseSliderCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(SliderCardShape)
-            .background(LabColors.Card)
+            .qoreGlassSurface(SliderCardShape, LabColors.Card, lightweight = true)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .padding(start = CardTextInset, end = CardTextInset, top = 16.dp, bottom = 12.dp),
     ) {
@@ -405,8 +404,7 @@ private fun StyleCard(
             .pressBounce(interaction, pressedScale = 0.97f)
             .fillMaxWidth()
             .height(StyleCardHeight)
-            .clip(CardShape)
-            .background(LabColors.Card)
+            .qoreGlassSurface(CardShape, LabColors.Card, lightweight = true)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick),
     ) {
         PreviewFrame(modifier = Modifier.align(Alignment.BottomEnd), content = preview)

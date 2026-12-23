@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import com.mochyy.mochymusic.ui.component.BlurEffectCache
 import com.mochyy.mochymusic.ui.component.rememberDeviceTilt
 import androidx.activity.compose.BackHandler
@@ -627,6 +629,11 @@ fun ProfileScreen(navController: NavController) {
                                 }
                             }
                             .then(if (landscape) Modifier.clipEndRounded(cornerPx) else Modifier)
+                            .then(if (ambientHost && !landscape && stage == HeaderStage.Collapsed) Modifier.drawWithContent {
+                                clipRect(bottom = (collapsedH - scrollState.value).coerceIn(0f, size.height)) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            } else Modifier)
                             .drawBehind {
                                 // Expanded recap retains its designed story backdrop.
                                 val base = if (ambientHost) Color.Transparent else HeaderSurfaceDark

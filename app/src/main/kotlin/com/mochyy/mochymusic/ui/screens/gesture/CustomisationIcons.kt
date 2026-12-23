@@ -1,5 +1,6 @@
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,7 @@ import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 @Composable
 internal fun IconsSection() {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(CardShape).background(LabColors.Card)
+        modifier = Modifier.fillMaxWidth().qoreGlassSurface(CardShape, LabColors.Card, lightweight = true)
             .padding(CardTextInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

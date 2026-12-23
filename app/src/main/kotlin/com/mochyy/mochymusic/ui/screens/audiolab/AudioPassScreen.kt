@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.audiolab
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -416,8 +417,7 @@ private fun PillButton(text: String, enabled: Boolean = true, onClick: () -> Uni
 private fun OptionTile(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
-            .background(LabColors.Card)
+            .qoreGlassSurface(RoundedCornerShape(26.dp), LabColors.Card, cornerRadiusDp = 26f, lightweight = true)
             .clickable { onChange(!checked) }
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {

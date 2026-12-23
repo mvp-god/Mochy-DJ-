@@ -41,6 +41,13 @@ class QoreGlassEngineTest {
         wholeApp = wholeApp,
     )
 
+    @Test fun repeatedPageCardsAvoidOpticalShadersUnlessExplicitModuleOwnsMaterial() {
+        assertFalse(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = true, moduleGlass = false))
+        assertTrue(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = false, moduleGlass = false))
+        assertTrue(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = true, moduleGlass = true))
+        assertTrue(QoreGlassPolicy.surfaceOpticsAllowed(lightweight = false, moduleGlass = true))
+    }
+
     @Test fun nativeOpticalActiveSupportsBalancedAndImmersiveOnApi33ExceptClassicOrEconomy() {
         val balanced = QoreAppearance(profile = "balanced", glassStyle = "regular")
         val immersive = balanced.copy(profile = "immersive", glassStyle = "clear")

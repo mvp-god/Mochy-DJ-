@@ -102,4 +102,5 @@
     <string name="link_setting_studio_for_videos">Reproducir versión de estudio de videos musicales</string>
     <string name="link_setting_data_saver">Ahorro de datos</string>
     <string name="link_setting_player_style">Aspecto del reproductor</string>
+    <string name="remote_menu_song_details">Detalles de la canción</string>
 </resources>

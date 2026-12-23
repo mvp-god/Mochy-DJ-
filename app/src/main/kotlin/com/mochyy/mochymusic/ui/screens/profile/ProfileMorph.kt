@@ -322,11 +322,12 @@ private fun ProfileBackHandler(state: ProfileMorphState) {
 /** Black, then the dots a beat behind it, so the Mochy page's own dots never sit on top of these. */
 @Composable
 private fun ProfileBackdrop(state: ProfileMorphState) {
+    val ambientHost = com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind { drawRect(Color.Black, alpha = state.backdrop.value) }
-            .recapDots(color = { ProfileDots }, alpha = { state.backdrop.value * state.backdrop.value }),
+            .drawBehind { drawRect(Color.Black, alpha = state.backdrop.value * if (ambientHost) .12f else 1f) }
+            .then(if (ambientHost) Modifier else Modifier.recapDots(color = { ProfileDots }, alpha = { state.backdrop.value * state.backdrop.value })),
     )
 }
 

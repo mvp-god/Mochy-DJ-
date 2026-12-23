@@ -160,6 +160,11 @@ internal object QoreGlassPolicy {
     fun enabled(appearance: QoreAppearance, respectGlobal: Boolean, lookOverride: Boolean): Boolean =
         appearance.glassEnabled && (!respectGlobal || appearance.global) && !lookOverride
 
+    // Repeated page surfaces can use the cached glass gradient instead of allocating an
+    // optical shader per card. An explicit module retains its existing material.
+    fun surfaceOpticsAllowed(lightweight: Boolean, moduleGlass: Boolean): Boolean =
+        !lightweight || moduleGlass
+
     fun areaFlag(appearance: QoreAppearance, area: QoreGlassArea): Boolean = when (area) {
         QoreGlassArea.Bars -> appearance.glassBars
         QoreGlassArea.Player -> appearance.glassPlayer
@@ -490,6 +495,12 @@ internal fun Modifier.qoreNestedGlassWell(
     return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
 }
 
+/** Keep custom sheet chrome intact; native rows share the parent glass without a new capture. */
+@Composable
+internal fun Modifier.qoreSheetControl(shape: Shape, fallback: Color, selected: Boolean = false): Modifier =
+    if (ActiveSkin.sheet != null) clip(shape).background(fallback, shape)
+    else qoreNestedGlassWell(shape, fallback, QoreGlassArea.Overlays, selected)
+
 /**
  * Draws HiQore Liquid Glass 2.0 (or an installed global glass module's optical material)
  * strictly behind the component's content so foreground text and icons remain crisp.
@@ -503,6 +514,7 @@ fun Modifier.qoreGlassSurface(
     respectGlobal: Boolean = true,
     area: QoreGlassArea = QoreGlassArea.Cards,
     cornerRadiusDp: Float = 20f,
+    lightweight: Boolean = false,
 ): Modifier {
     if (!qoreAreaGlassEnabled(area, respectGlobal)) {
         val border = LookTheme.border
@@ -529,7 +541,8 @@ fun Modifier.qoreGlassSurface(
         else if (appearance.mode == "amoled") Color(QoreAmoledTones.Container)
         else lerp(tones.surface, Color.Black, appearance.shade * .26f)
     }
-    if (Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
+    if (QoreGlassPolicy.surfaceOpticsAllowed(lightweight, moduleGlass != null) &&
+        Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
         (moduleGlass != null || (appearance.glassBlur && appearance.glassStyle != "classic"))
     ) {
         return clip(shape).qoreNativeOpticalSurface(

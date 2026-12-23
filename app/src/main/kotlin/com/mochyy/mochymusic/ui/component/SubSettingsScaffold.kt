@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -213,8 +215,7 @@ fun SubSettingsScaffold(
                 modifier = Modifier
                     .padding(top = HeaderTopPadding)
                     .size(BackButtonSize)
-                    .clip(CircleShape)
-                    .lookFill(Color(0xFF2C2C2E), CircleShape)
+                    .qoreNestedGlassWell(CircleShape, Color(0xFF2C2C2E), QoreGlassArea.Cards)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
@@ -313,8 +314,7 @@ fun SubSettingsScaffold(
                         shape = CircleShape
                         clip = true
                     }
-                    .background(LookTheme.cardFill(Color(0xFF2C2C2E)))
-                    .then(LookTheme.border?.let { Modifier.border(it) } ?: Modifier)
+                    .qoreNestedGlassWell(CircleShape, Color(0xFF2C2C2E), QoreGlassArea.Cards)
             ) {
                 if (!iconTappable && !searchOverlayVisible) {
                     Box(
@@ -387,8 +387,7 @@ fun SubSettingsSearchBar(
             modifier = modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clip(barShape)
-                .lookFill(Color(0xFF1C1C1E), barShape)
+                .qoreNestedGlassWell(barShape, Color(0xFF1C1C1E), QoreGlassArea.Cards)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.CenterStart
         ) {

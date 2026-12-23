@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings.modules
 
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,8 +59,7 @@ internal fun PageCard(modifier: Modifier = Modifier, padding: Int = 16, content:
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(PageCardShape)
-            .background(PageCardColor)
+            .qoreGlassSurface(PageCardShape, PageCardColor, lightweight = true)
             .padding(padding.dp),
         content = content,
     )

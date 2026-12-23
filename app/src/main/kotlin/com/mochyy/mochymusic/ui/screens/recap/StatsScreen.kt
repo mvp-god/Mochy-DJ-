@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.recap
 
+import com.mochyy.mochymusic.ui.theme.QoreGlassArea
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
+import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -250,8 +253,7 @@ fun StatsScreen(navController: NavController) {
                         modifier =
                             Modifier
                                 .padding(start = PagePadding, top = 4.dp, bottom = 14.dp)
-                                .clip(CircleShape)
-                                .background(ChipBg)
+                                .qoreNestedGlassWell(CircleShape, ChipBg, QoreGlassArea.Cards)
                                 .clickable {
                                     val open = !allOpen
                                     CardKeys.forEach { expanded[it] = open }
@@ -443,8 +445,7 @@ private fun StatsCardBox(
             Modifier
                 .padding(horizontal = PagePadding, vertical = 7.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(StatsCard)
+                .qoreGlassSurface(RoundedCornerShape(22.dp), StatsCard, cornerRadiusDp = 22f, lightweight = true)
                 .then(if (expandKey != null && expanded != null) Modifier.clickable { expanded[expandKey] = !open } else Modifier)
                 .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
     ) {
@@ -457,8 +458,7 @@ private fun StatsCardBox(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .size(26.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(ChipBg),
+                            .qoreNestedGlassWell(RoundedCornerShape(7.dp), ChipBg, QoreGlassArea.Cards),
                     contentAlignment = Alignment.Center,
                 ) { Chevron(open = open, size = 18) }
             }
@@ -990,8 +990,7 @@ private fun RowScope.HabitTile(
         modifier =
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1A1A1A))
+                .qoreNestedGlassWell(RoundedCornerShape(14.dp), Color(0xFF1A1A1A), QoreGlassArea.Cards)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(label, style = statsText(12f, FontWeight.SemiBold, StatsInkMuted, 0f))
