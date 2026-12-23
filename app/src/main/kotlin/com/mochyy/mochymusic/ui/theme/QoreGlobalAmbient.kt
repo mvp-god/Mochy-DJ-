@@ -40,6 +40,8 @@ internal fun qoreAmbientPageColor(fallback: Color): Color =
 internal object QoreAmbientPolicy {
     const val PaletteTransitionMs = 3000L
     private const val TwoPi = 6.2831855f
+    // Twice the prior travel speed, same draw/update budget and bounded displacement.
+    internal const val AquaPeriodMs = 10_000f
 
     data class Plan(val frameIntervalMs: Long, val waveStrength: Float, val waveSpeed: Float) {
         val animated get() = frameIntervalMs > 0L
@@ -70,7 +72,7 @@ internal object QoreAmbientPolicy {
 
     fun nextPhase(phase: Float, elapsedMs: Long, speed: Float, maximumStepMs: Long): Float {
         val elapsed = elapsedMs.coerceIn(0L, maximumStepMs.coerceAtLeast(0L))
-        val rate = qoreUnit(speed, QoreDefaultWaveSpeed) * (TwoPi / 20_000f)
+        val rate = qoreUnit(speed, QoreDefaultWaveSpeed) * (TwoPi / AquaPeriodMs)
         return ((phase + elapsed * rate) % TwoPi + TwoPi) % TwoPi
     }
 

@@ -136,7 +136,7 @@ fun OnlineSearchScreen(
         contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
         modifier = Modifier
             .fillMaxSize()
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background))
     ) {
         // an empty field shows what was opened from search lately, like spotify's recent searches
         if (query.isEmpty()) {

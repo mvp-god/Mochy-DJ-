@@ -99,6 +99,16 @@ class QoreAmbientPolicyTest {
         assertTrue(QoreAmbientPolicy.nextPhase(6.28f, 200, 1f, 200) in 0f..6.283186f)
     }
 
+    @Test fun aquaMovesTwiceAsFastWithoutChangingTheTicker() {
+        val fast = QoreAmbientPolicy.nextPhase(0f, 1000, 1f, 1000)
+        val half = QoreAmbientPolicy.nextPhase(0f, 1000, .5f, 1000)
+        assertEquals(0.62831855f, fast, .00001f)
+        assertEquals(fast / 2f, half, .00001f)
+        assertEquals(84L, plan(QoreAppearance(waveSpeed = 1f)).frameIntervalMs)
+        assertEquals(167L, plan(QoreAppearance(waveSpeed = 1f), thermal = 1).frameIntervalMs)
+        assertFalse(plan(QoreAppearance(waveSpeed = 1f), thermal = 2).animated)
+    }
+
     @Test fun paletteCrossfadeIsThreeSecondsAndClamped() {
         assertEquals(3000L, QoreAmbientPolicy.PaletteTransitionMs)
         assertEquals(0f, QoreAmbientPolicy.fraction(-10), 0f)

@@ -118,7 +118,7 @@ fun LocalSearchScreen(
             .asPaddingValues(),
         modifier = Modifier
             .fillMaxSize()
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background))
             .let { base ->
                 if (isLandscape) {
                     base.windowInsetsPadding(
@@ -131,7 +131,7 @@ fun LocalSearchScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+                    .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background))
             ) {
                 ChipsRow(
                     chips = listOf(

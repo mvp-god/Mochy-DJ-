@@ -472,6 +472,7 @@ fun ProfileScreen(navController: NavController) {
 
     // the Mochy page, and over it the profile page when the card has been tapped
     val pageColor = qoreAmbientPageColor(Color.Black)
+    val ambientHost = com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost.current
     Box(modifier = Modifier.fillMaxSize().background(pageColor)) {
         BoxWithConstraints(
             modifier = Modifier
@@ -626,9 +627,13 @@ fun ProfileScreen(navController: NavController) {
                                 }
                             }
                             .then(if (landscape) Modifier.clipEndRounded(cornerPx) else Modifier)
-                            .drawBehind { drawRect(lerp(HeaderSurfaceDark, StoryDark, expand)) }
+                            .drawBehind {
+                                // Expanded recap retains its designed story backdrop.
+                                val base = if (ambientHost) Color.Transparent else HeaderSurfaceDark
+                                drawRect(lerp(base, StoryDark, expand))
+                            }
                             .giantText(giant, time, measurer, centerY = { windowHeight / 2f - rootOnScreen.y })
-                            .recapDots(color = { lerp(HeaderSurfaceDots, StoryDots, expand) }),
+                            .recapDots(color = { lerp(if (ambientHost) Color.Transparent else HeaderSurfaceDots, StoryDots, expand) }),
                     ) {
                         // the card: tilts with the finger, drifts a little on its own, flips to the barcode
                         val showBack by remember { derivedStateOf { flip.value >= 0.5f } }
@@ -840,12 +845,12 @@ fun ProfileScreen(navController: NavController) {
                     val sheetModifier = if (landscape) {
                         Modifier
                             .fillMaxWidth()
-                            .background(Color.Black)
+                            .background(pageColor)
                     } else {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = SheetCornerDp, topEnd = SheetCornerDp))
-                            .background(Color.Black)
+                            .background(pageColor)
                     }
                     Column(
                         modifier = sheetModifier

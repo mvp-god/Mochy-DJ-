@@ -116,7 +116,7 @@ fun AudioLabPage(
         modifier = modifier
             .fillMaxSize()
             // what shows round the backdrop's edges as it shrinks back
-            .background(Color.Black),
+            .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(Color.Black)),
     ) {
         val wide = maxWidth > ContentMaxWidth + SideMargin * 2
         // on a tablet the title lines up with the sheet's content, not the screen's edge
@@ -163,7 +163,7 @@ fun AudioLabPage(
                                     // black to the bottom even when there's little on the page
                                     .heightIn(min = viewport - headerDp + SheetCorner)
                                     // drawn round, never clipped: a two-corner clip is a path, and compose drops every touch past 8192 px down a path
-                                    .background(SheetColor, SheetShape),
+                                    .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(SheetColor), SheetShape),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Column(
@@ -202,6 +202,7 @@ private val LabBackdropShapes = Array(LabBackdropMaxStep + 1) { step ->
 /** the dotted backdrop with title and picture as one layer, it shrinks, rounds, dims and blurs as the sheet slides over it, blur only on android 12+ */
 @Composable
 private fun LabBackdrop(scroll: ScrollState, headerHeight: Int, content: @Composable BoxScope.() -> Unit) {
+    val ambientHost = com.mochyy.mochymusic.ui.theme.LocalQoreAmbientHost.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -221,8 +222,8 @@ private fun LabBackdrop(scroll: ScrollState, headerHeight: Int, content: @Compos
                     null
                 }
             }
-            .background(PageBackdrop)
-            .dotGrid(),
+            .background(com.mochyy.mochymusic.ui.theme.qoreAmbientPageColor(PageBackdrop))
+            .then(if (ambientHost) Modifier else Modifier.dotGrid()),
         content = content,
     )
 }
