@@ -480,9 +480,13 @@ internal fun Modifier.qoreNestedGlassWell(
     val seed = if (appearance.mode == "dynamic") qoreGlassArtworkSeed(area) else Color.Unspecified
     val tones = remember(appearance.mode, seed) { appearance.colors(seed) }
     val alpha = QoreGlassPolicy.nestedWellAlpha(appearance, selected)
-    val fill = if (selected) lerp(Color.White, tones.accent, 0.28f).copy(alpha = alpha)
+    val amoled = appearance.mode == "amoled"
+    val fill = if (amoled) Color(if (selected) QoreAmoledTones.Highest else QoreAmoledTones.High)
+        else if (selected) lerp(Color.White, tones.accent, 0.28f).copy(alpha = alpha)
         else Color.White.copy(alpha = alpha)
-    val rim = if (selected) tones.accent.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.12f)
+    val rim = if (selected) tones.accent.copy(alpha = 0.52f)
+        else if (amoled) Color(QoreAmoledTones.SecondaryBorder)
+        else Color.White.copy(alpha = 0.12f)
     return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
 }
 
@@ -520,8 +524,10 @@ fun Modifier.qoreGlassSurface(
             QoreGlassPolicy.opticalConfig(appearance, area, lowQuality)
         }
     }
-    val foundation = remember(tones, appearance.shade, moduleGlass) {
-        if (moduleGlass != null) Color(0xFF131313) else lerp(tones.surface, Color.Black, appearance.shade * .26f)
+    val foundation = remember(tones, appearance.shade, moduleGlass, appearance.mode) {
+        if (moduleGlass != null) Color(0xFF131313)
+        else if (appearance.mode == "amoled") Color(QoreAmoledTones.Container)
+        else lerp(tones.surface, Color.Black, appearance.shade * .26f)
     }
     if (Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
         (moduleGlass != null || (appearance.glassBlur && appearance.glassStyle != "classic"))
@@ -534,8 +540,9 @@ fun Modifier.qoreGlassSurface(
             accentTone = tones.accent,
         )
     }
-    val top = remember(tones, tokens, foundation, appearance.intensity, config.veil) {
-        lerp(foundation, tones.glow, (tokens.glowMix * appearance.intensity + config.veil * 0.25f).coerceIn(0f, 0.65f))
+    val top = remember(tones, tokens, foundation, appearance.intensity, config.veil, appearance.mode, moduleGlass) {
+        if (appearance.mode == "amoled" && moduleGlass == null) Color(QoreAmoledTones.High)
+        else lerp(foundation, tones.glow, (tokens.glowMix * appearance.intensity + config.veil * 0.25f).coerceIn(0f, 0.65f))
     }
     val fillAlpha = if (appearance.economy || appearance.mode == "amoled") 1f else config.tintAlpha.coerceIn(0.72f, 1f)
     val fill = remember(top, foundation, fillAlpha, config.glow, config.glowShape) {
@@ -548,10 +555,15 @@ fun Modifier.qoreGlassSurface(
         )
     }
     val rimStrength = (config.highlight * config.rimThick).coerceIn(0f, 1.5f)
-    val edgeAlpha = if (appearance.economy) tokens.edgeAlpha else (0.18f * rimStrength).coerceIn(0f, 0.56f)
+    val edgeAlpha = if (appearance.mode == "amoled" && moduleGlass == null) (0.32f * QoreGlassPolicy.edgeMultiplier(appearance)).coerceIn(0f, .48f)
+        else if (appearance.economy) tokens.edgeAlpha else (0.18f * rimStrength).coerceIn(0f, 0.56f)
     val accentAlpha = if (appearance.economy) tokens.accentEdge else (0.14f * rimStrength * (0.5f + config.rimVivid)).coerceIn(0f, 0.48f)
-    val edge = remember(tones, edgeAlpha, accentAlpha, config.lightMode, config.rimReach) {
-        if (config.lightMode > 0.5f) {
+    val nativeAmoled = appearance.mode == "amoled" && moduleGlass == null
+    val edge = remember(tones, edgeAlpha, accentAlpha, config.lightMode, config.rimReach, nativeAmoled) {
+        if (nativeAmoled) {
+            val edgeColor = Color.White.copy(alpha = edgeAlpha)
+            Brush.linearGradient(listOf(edgeColor, edgeColor))
+        } else if (config.lightMode > 0.5f) {
             Brush.verticalGradient(
                 listOf(
                     Color.White.copy(alpha = edgeAlpha),

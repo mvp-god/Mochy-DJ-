@@ -461,8 +461,25 @@ fun MorphingCover(
     val songIsVideo = currentMetadata?.id == trackInfo.mediaId && currentMetadata?.isVideoSong == true
     val trackIsVideo = !disableVideoAutoplay && songIsVideo
     val signatureBackdrop = signatureMediaBackdrop && !alternateStyle
+    val playerMediaGlass = com.mochyy.mochymusic.LocalPlayerMediaGlassState.current
+    val mediaCaptureEnabled = com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled()
+    val lastMediaCapture = remember(trackInfo.mediaId) { longArrayOf(Long.MIN_VALUE) }
+    DisposableEffect(playerMediaGlass, trackInfo.mediaId, signatureBackdrop) {
+        playerMediaGlass?.discard()
+        onDispose { playerMediaGlass?.discard() }
+    }
+    val keepLegacyBackdrop by remember(signatureBackdrop, editMode) {
+        derivedStateOf { !SignaturePresentationPolicy.mediaOnlyBackdrop(signatureBackdrop, editMode, progressProvider(), lyricsProgressProvider()) }
+    }
+    val showForegroundArt by remember(signatureBackdrop, editMode) {
+        derivedStateOf { SignaturePresentationPolicy.foregroundArtAlpha(signatureBackdrop, editMode, progressProvider(), lyricsProgressProvider()) > .001f }
+    }
     val (storedBackdropMode, setBackdropMode) = rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name)
     val signatureMode = SignatureBackdropMode.stored(storedBackdropMode)
+    LaunchedEffect(signatureMode) {
+        playerMediaGlass?.discard()
+        lastMediaCapture[0] = Long.MIN_VALUE
+    }
     LaunchedEffect(storedBackdropMode) {
         if (storedBackdropMode == "TERMINAL") setBackdropMode(SignatureBackdropMode.AUTO.name)
     }
@@ -754,7 +771,7 @@ fun MorphingCover(
         // the moving cover's blurred copy and mirror are drawn behind it zoomed the same, so they meet the sharp one exactly
         val coverMagnify = remember { { animatedPauseScale } }
 
-        SheetBackdrop(
+        if (keepLegacyBackdrop) SheetBackdrop(
             progressProvider = progressProvider,
             endpointsPx = endpointsPx,
             trackInfo = trackInfo,
@@ -818,7 +835,18 @@ fun MorphingCover(
                         val opening = ((progressProvider() - .58f) / .40f).coerceIn(0f, 1f)
                         alpha = opening * (1f - lyricsProgressProvider()).coerceIn(0f, 1f)
                         clip = true
-                    },
+                    }.then(
+                        if (playerMediaGlass != null) Modifier.glassRoot(playerMediaGlass, isActive = {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            SignaturePresentationPolicy.canCaptureMedia(
+                                visible = videoForeground && progressProvider() >= .95f && lyricsProgressProvider() <= .02f,
+                                enabled = mediaCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
+                                obscured = appObscured.value,
+                                now = now,
+                                last = lastMediaCapture[0],
+                            ).also { if (it) lastMediaCapture[0] = now }
+                        }) else Modifier
+                    ).background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface),
                 ) {
                     // Same cached picture request as the independent foreground cover.
                     if (trackInfo.thumbnailUrl != null) {
@@ -883,7 +911,7 @@ fun MorphingCover(
         }
 
         // the cover mirrored under itself, blurred and fading into the moving backdrop, and without blur the cover fades its own bottom so a mirror right under it left a hard line
-        if (isEdgeToEdge && coverBlur && !alternateStyle && trackInfo.thumbnailUrl != null) {
+        if (!signatureBackdrop && isEdgeToEdge && coverBlur && !alternateStyle && trackInfo.thumbnailUrl != null) {
             // a video plays over the cover with a reflection of its own, and the editor lifts the cover away
             val reflectionKept = animateFloatAsState(
                 targetValue = if (isVideoActive || editMode) 0f else 1f,
@@ -919,7 +947,7 @@ fun MorphingCover(
         }
 
         // the new flagship's colour fade at the bottom, over the blurred mirror: each song's own, sliding with its cover
-        if (frostedCover && isEdgeToEdge && !alternateStyle && ambient != null) {
+        if (!signatureBackdrop && frostedCover && isEdgeToEdge && !alternateStyle && ambient != null) {
             CoverVeil(
                 carousel = carousel,
                 playingUrl = trackInfo.thumbnailUrl,
@@ -1059,6 +1087,11 @@ fun MorphingCover(
                     )
             ) {
 
+                // Retain the gesture/layout target, but don't compose a second frontal image
+                // once Signature's media slot fills the portrait. Lyrics and studio stay intact.
+                if (showForegroundArt) Box(Modifier.fillMaxSize().graphicsLayer {
+                    alpha = SignaturePresentationPolicy.foregroundArtAlpha(signatureBackdrop, editMode, progressProvider(), lyricsProgressProvider())
+                }) {
                 // what the new flagship's sharp cover fades into: only visible once the sharp cover's bottom fade starts past halfway open
                 if (frostedCover && isEdgeToEdge && coverBlur) {
                     val showBlurredUnder by remember { derivedStateOf { progressProvider() > 0.48f } }
@@ -1243,6 +1276,8 @@ fun MorphingCover(
                     }
                 }
 
+                } // foreground artwork
+
                 // isolated so crossing the 0.9 expansion threshold never recomposes all of morphing cover
                 if (onLongPressCover != null || onDoubleTapCover != null || onTapCover != null) {
                     com.mochyy.mochymusic.ui.utils.OwnScope {
@@ -1258,7 +1293,7 @@ fun MorphingCover(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(
-                                        if (isDiscStyle) {
+                                        if (isDiscStyle && showForegroundArt) {
                                             // shared with the record under it, or this layer swallowed every touch and the turntable's arm could never be grabbed
                                             Modifier.pointerInputSharedWithSiblings(isDiscStyle) {
                                                 // a record isn't the background so holding it opens nothing, and a touch beside it is left for the player's own hold

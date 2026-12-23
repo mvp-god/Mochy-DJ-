@@ -60,6 +60,7 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 
 // the small pieces the sheets are built from, taken from the reference mocks, no lines and no discs behind icons on purpose, all on the sheet's own greys and sized in dp with sp text so a large font scale pushes the layout out instead of clipping it
 
@@ -473,7 +474,6 @@ internal fun SheetActionCard(
     enabled: Boolean = true,
 ) {
     val cardShape = RoundedCornerShape(18.dp)
-    val cardBorder = com.mochyy.mochymusic.ui.theme.LookTheme.border
     val cardInk = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
@@ -481,9 +481,11 @@ internal fun SheetActionCard(
             .fillMaxHeight()
             .heightIn(min = ActionCardMinHeight)
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .clip(cardShape)
-            .background(MenuRowSurface)
-            .then(if (cardBorder != null) Modifier.border(cardBorder, cardShape) else Modifier)
+            .then(Modifier.qoreNestedGlassWell(
+                shape = cardShape,
+                fallback = MenuRowSurface,
+                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+            ))
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },

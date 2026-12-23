@@ -83,6 +83,7 @@ import com.mochyy.mochymusic.playback.ExoDownloadService
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.component.SheetActionCard
 import com.mochyy.mochymusic.ui.component.SheetActionCardRow
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import com.mochyy.mochymusic.ui.component.SheetDownloadCard
 import com.mochyy.mochymusic.ui.component.SheetHeaderGap
 import com.mochyy.mochymusic.ui.component.SheetIcon
@@ -927,8 +928,11 @@ private fun DeviceVolumeRow() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MenuRowSurface)
+            .qoreNestedGlassWell(
+                shape = RoundedCornerShape(16.dp),
+                fallback = MenuRowSurface,
+                area = com.mochyy.mochymusic.ui.theme.QoreGlassArea.Overlays,
+            )
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

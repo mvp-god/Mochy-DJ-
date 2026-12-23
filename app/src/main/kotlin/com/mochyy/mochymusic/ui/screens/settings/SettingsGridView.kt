@@ -7,14 +7,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,21 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -67,14 +52,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.navigation.NavBackStackEntry
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.ui.component.SettingsHighlight
 import com.mochyy.mochymusic.ui.component.containerTransformSource
-import com.mochyy.mochymusic.ui.component.rememberResourcePainter
-import com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute
-import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationsRoute
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsGridPages
-import com.mochyy.mochymusic.ui.screens.settings.modules.ModulesRoute
-import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
@@ -82,9 +61,6 @@ import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreMotionActive
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 internal val SettingsGridCardCornerRadius = 20.dp
 private val SettingsGridCardShape by squarable { RoundedCornerShape(SettingsGridCardCornerRadius) }
@@ -142,184 +118,87 @@ internal object SettingsGridTransition {
 }
 
 @Composable
-internal fun SettingsGridContent(
-    recommendations: List<RecommendedSetting>,
+internal fun SettingsHubContent(
+    gridMode: Boolean,
     selected: String?,
     enableExpandTransform: Boolean,
     open: (String) -> Unit,
     openFromGridCard: (String) -> Unit,
+    openFullPage: (String) -> Unit,
+    showUpdates: () -> Unit,
+    showAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp),
     ) {
-        // Recommendations
-        if (recommendations.isNotEmpty()) {
+        SettingsHubGroups.forEach { group ->
             SettingsGridSectionTitle(
-                text = stringResource(R.string.settings_grid_section_recommendations),
-                topPadding = 2.dp,
+                text = stringResource(group.titleRes),
+                topPadding = if (group == SettingsHubGroups.first()) 2.dp else 22.dp,
             )
-            GridRecommendationsCard(
-                recommendations = recommendations,
-                open = open,
-            )
-        }
-
-        // Audio Stuff
-        SettingsGridSectionTitle(
-            text = stringResource(R.string.settings_grid_section_audio),
-            topPadding = if (recommendations.isNotEmpty()) 22.dp else 2.dp,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-        ) {
-            SettingsGridCard(
-                title = stringResource(R.string.settings_audio_lab_category),
-                iconRes = R.drawable.equalizer,
-                selected = selected == "audio_lab",
-                transformKey = if (enableExpandTransform) settingsCardTransformKey("audio_lab") else null,
-                onClick = { openFromGridCard("audio_lab") },
-                modifier = Modifier.weight(1f),
-                artwork = { AudioLabCardArtwork() },
-            )
-            SettingsGridCard(
-                title = stringResource(R.string.settings_playback_category),
-                iconRes = R.drawable.play,
-                selected = selected == PlaybackSettingsRoute,
-                transformKey = if (enableExpandTransform) settingsCardTransformKey(PlaybackSettingsRoute) else null,
-                onClick = { openFromGridCard(PlaybackSettingsRoute) },
-                modifier = Modifier.weight(1f),
-                artwork = { PlaybackCardArtwork() },
-            )
-        }
-
-        Spacer(Modifier.height(SettingsGridGap))
-        SettingsGridCard(
-            title = "Lyra · Asistente musical",
-            iconRes = R.drawable.lyra_wave,
-            selected = selected == MochyDjSettingsRoute,
-            transformKey = if (enableExpandTransform) settingsCardTransformKey(MochyDjSettingsRoute) else null,
-            onClick = { openFromGridCard(MochyDjSettingsRoute) },
-            modifier = Modifier.fillMaxWidth(),
-            artwork = { PlaybackCardArtwork() },
-        )
-
-        // App Behaviour and looks
-        SettingsGridSectionTitle(
-            text = stringResource(R.string.settings_grid_section_behaviour_looks),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
-            SettingsGridCard(
-                title = stringResource(R.string.settings_customisation_category),
-                iconRes = R.drawable.palette,
-                selected = selected == "customisation_settings",
-                transformKey = if (enableExpandTransform) settingsCardTransformKey("customisation_settings") else null,
-                onClick = { openFromGridCard("customisation_settings") },
-                modifier = Modifier.fillMaxWidth(),
-                artwork = { CustomisationsCardArtwork() },
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-            ) {
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_now_playing),
-                    iconRes = R.drawable.lyrics,
-                    selected = selected == NowPlayingSettingsRoute,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(NowPlayingSettingsRoute) else null,
-                    onClick = { openFromGridCard(NowPlayingSettingsRoute) },
-                    modifier = Modifier.fillMaxWidth(),
-                    artwork = { NowPlayingCardArtwork() },
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-            ) {
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_app_behaviour),
-                    iconRes = R.drawable.settings,
-                    selected = selected == "general_settings",
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey("general_settings") else null,
-                    onClick = { openFromGridCard("general_settings") },
-                    modifier = Modifier.weight(1f),
-                    artwork = { AppBehaviourCardArtwork() },
-                )
-                SettingsGridCard(
-                    title = stringResource(R.string.security_settings),
-                    iconRes = R.drawable.security,
-                    selected = selected == SecuritySettingsRoute,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(SecuritySettingsRoute) else null,
-                    onClick = { openFromGridCard(SecuritySettingsRoute) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { SecurityCardArtwork() },
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
+                // The existing Appearance panel already has its own disclosure and real settings.
+                if (group.items.any { it.action == SettingsHubAction.QORE_PANEL }) {
+                    QoreAppearancePanel(Modifier.fillMaxWidth())
+                }
+                val items = group.items.filter { item ->
+                    item.action != SettingsHubAction.QORE_PANEL &&
+                        (item.id != "module_store" || com.mochyy.mochymusic.modules.browser.ModuleFeed.FeedUrl.isNotBlank())
+                }
+                val onItem: (SettingsHubItem) -> Unit = { item ->
+                    when (item.action) {
+                        SettingsHubAction.PAGE -> item.route?.let { if (gridMode) openFromGridCard(it) else open(it) }
+                        SettingsHubAction.FULL_PAGE -> item.route?.let(openFullPage)
+                        SettingsHubAction.DEVICE_SHEET -> item.route?.let(open)
+                        SettingsHubAction.UPDATE_SHEET -> showUpdates()
+                        SettingsHubAction.ABOUT_SHEET -> showAbout()
+                        SettingsHubAction.QORE_PANEL -> Unit
+                    }
+                }
+                if (gridMode) {
+                    items.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
+                        ) {
+                            pair.forEach { item ->
+                                SettingsGridCard(
+                                    title = stringResource(item.titleRes),
+                                    iconRes = item.iconRes,
+                                    selected = item.route != null && selected == item.route,
+                                    transformKey = if (enableExpandTransform && item.action == SettingsHubAction.PAGE)
+                                        item.route?.let(::settingsCardTransformKey) else null,
+                                    onClick = { onItem(item) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items.forEach { item ->
+                        CategoryBubble(
+                            title = stringResource(item.titleRes),
+                            iconRes = item.iconRes,
+                            selected = item.route != null && selected == item.route,
+                            onClick = { onItem(item) },
+                        )
+                    }
+                }
+                // Do not replace externally contributed settings pages with static placeholders.
+                if (group.id == "modules") {
+                    if (gridMode) {
+                        ModuleSettingsGridPages(
+                            open = openFromGridCard,
+                            selected = selected,
+                            enableExpandTransform = enableExpandTransform,
+                        )
+                    } else {
+                        com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsPages(open = open, selected = selected)
+                    }
+                }
             }
         }
-
-        // Integrations & module
-        SettingsGridSectionTitle(
-            text = stringResource(R.string.settings_grid_section_integrations_module),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SettingsGridGap),
-            ) {
-                SettingsGridCard(
-                    title = stringResource(R.string.integrations),
-                    iconRes = R.drawable.integration,
-                    selected = selected == IntegrationsRoute,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(IntegrationsRoute) else null,
-                    onClick = { openFromGridCard(IntegrationsRoute) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { IntegrationsCardArtwork() },
-                )
-                SettingsGridCard(
-                    title = stringResource(R.string.settings_modules_category),
-                    iconRes = R.drawable.library_add,
-                    selected = selected == ModulesRoute,
-                    transformKey = if (enableExpandTransform) settingsCardTransformKey(ModulesRoute) else null,
-                    onClick = { openFromGridCard(ModulesRoute) },
-                    modifier = Modifier.weight(1f),
-                    artwork = { ModuleManagerCardArtwork() },
-                )
-            }
-
-            // Device integration opens as an overlay sheet, so it does not use a page container transform
-            SettingsGridCard(
-                title = stringResource(R.string.devices_title),
-                iconRes = R.drawable.cast_connected,
-                selected = false,
-                transformKey = null,
-                onClick = { open(DeviceIntegrationRoute) },
-                modifier = Modifier.fillMaxWidth(),
-                artwork = { DeviceIntegrationCardArtwork() },
-            )
-
-            ModuleSettingsGridPages(
-                open = openFromGridCard,
-                selected = selected,
-                enableExpandTransform = enableExpandTransform,
-            )
-        }
-
-        // App usage
-        SettingsGridSectionTitle(
-            text = stringResource(R.string.settings_grid_section_app_usage),
-        )
-        SettingsGridCard(
-            title = stringResource(R.string.settings_storage_manager),
-            iconRes = R.drawable.storage,
-            selected = selected == StorageRoute,
-            transformKey = if (enableExpandTransform) settingsCardTransformKey(StorageRoute) else null,
-            onClick = { openFromGridCard(StorageRoute) },
-            modifier = Modifier.fillMaxWidth(),
-            artwork = { StorageCardArtwork() },
-        )
     }
 }
 
@@ -340,72 +219,6 @@ private fun SettingsGridSectionTitle(
 }
 
 @Composable
-private fun GridRecommendationsCard(
-    recommendations: List<RecommendedSetting>,
-    open: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .qoreGlassSurface(SettingsGridCardShape, SettingsGridCardColor,
-                cornerRadiusDp = SettingsGridCardCornerRadius.value),
-    ) {
-        recommendations.forEachIndexed { index, recommendation ->
-            if (index > 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .height(0.8.dp)
-                        .background(Color.White.copy(alpha = 0.08f)),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        recommendation.highlight?.let { SettingsHighlight.pending = it }
-                        open(recommendation.route)
-                    }
-                    .padding(horizontal = 18.dp, vertical = 15.dp),
-            ) {
-                Icon(
-                    painter = recommendation.icon(),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.height(7.dp))
-                Text(
-                    text = stringResource(recommendation.titleRes),
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(
-                        R.string.settings_grid_crumb,
-                        stringResource(recommendation.pageRes).lowercase(),
-                    ),
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
-                    color = Color.White.copy(alpha = 0.55f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SettingsGridCard(
     title: String,
     @DrawableRes iconRes: Int,
@@ -413,7 +226,6 @@ internal fun SettingsGridCard(
     transformKey: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    artwork: @Composable BoxScope.() -> Unit,
 ) {
     val bgColor = if (selected) SettingsGridCardSelectedColor else SettingsGridCardColor
     val nativeGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
@@ -445,7 +257,6 @@ internal fun SettingsGridCard(
             )
             .clickable(onClick = onClick),
     ) {
-        artwork()
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -465,7 +276,7 @@ internal fun SettingsGridCard(
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
                 color = Color.White.copy(alpha = 0.94f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -585,452 +396,4 @@ internal fun SettingsViewSwitcher(
             }
         }
     }
-}
-
-// --- Cached decorative vector artworks (zero per-frame allocations) ---
-
-@Composable
-private fun BoxScope.AudioLabCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val barColor = Color(0xFF42623B)
-                val barW = 16.dp.toPx()
-                val corner = CornerRadius(barW / 2f, barW / 2f)
-                val gap = 22.dp.toPx()
-                val baseX = size.width * 0.72f
-                val pivot = Offset(size.width * 0.78f, size.height * 0.28f)
-                onDrawBehind {
-                    rotate(degrees = 20f, pivot = pivot) {
-                        // left shorter bar
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(baseX - gap, -22.dp.toPx()),
-                            size = Size(barW, 72.dp.toPx()),
-                            cornerRadius = corner,
-                        )
-                        // center longest bar
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(baseX, -24.dp.toPx()),
-                            size = Size(barW, 102.dp.toPx()),
-                            cornerRadius = corner,
-                        )
-                        // right medium bar
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(baseX + gap, -18.dp.toPx()),
-                            size = Size(barW, 74.dp.toPx()),
-                            cornerRadius = corner,
-                        )
-                    }
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.PlaybackCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF342E42)
-                val w = size.width
-                val h = size.height
-                val p1 = Offset(w * 0.62f, h * 0.30f)
-                val p2 = Offset(w * 1.10f, h * 0.34f)
-                val p3 = Offset(w * 0.80f, h * 1.12f)
-                val path = roundedTrianglePath(p1, p2, p3, radius = 14.dp.toPx())
-                onDrawBehind {
-                    drawPath(path, color = color)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.CustomisationsCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val discColor = Color(0xFF23252C)
-                val topWashColor = Color(0xFF243B27)
-                val redDot = Color(0xFF7B4145)
-                val greenDot = Color(0xFF396C3B)
-                val blueDot = Color(0xFF34357A)
-                val w = size.width
-                val h = size.height
-                val discCenter = Offset(w * 0.84f, h * 0.34f)
-                val discRadius = h * 0.86f
-                val washCenter = Offset(w * 0.90f, h * 0.06f)
-                val washRadius = h * 0.42f
-                val dotR = 11.5.dp.toPx()
-                val redPos = Offset(w * 0.72f, h * 0.35f)
-                val greenPos = Offset(w * 0.80f, h * 0.62f)
-                val bluePos = Offset(w * 0.91f, h * 0.65f)
-                onDrawBehind {
-                    drawCircle(color = discColor, radius = discRadius, center = discCenter)
-                    drawCircle(color = topWashColor, radius = washRadius, center = washCenter)
-                    drawCircle(color = redDot, radius = dotR, center = redPos)
-                    drawCircle(color = greenDot, radius = dotR, center = greenPos)
-                    drawCircle(color = blueDot, radius = dotR, center = bluePos)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.NowPlayingCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF1A5056)
-                val boxSize = 84.dp.toPx()
-                val radius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
-                val topLeft = Offset(size.width * 0.62f, -20.dp.toPx())
-                val pivot = Offset(topLeft.x + boxSize / 2f, topLeft.y + boxSize / 2f)
-                onDrawBehind {
-                    rotate(degrees = 12f, pivot = pivot) {
-                        drawRoundRect(
-                            color = color,
-                            topLeft = topLeft,
-                            size = Size(boxSize, boxSize),
-                            cornerRadius = radius,
-                        )
-                    }
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.AppManagerCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF1F5424)
-                val stroke = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val w = size.width
-                val h = size.height
-                val path = Path().apply {
-                    // thick chevron pointing toward center-left with diagonal stem matching the mockup
-                    moveTo(w * 0.78f, -10.dp.toPx())
-                    lineTo(w * 0.70f, h * 0.32f)
-                    lineTo(w * 1.06f, h * 0.44f)
-                    moveTo(w * 0.72f, h * 0.30f)
-                    lineTo(w * 1.08f, -6.dp.toPx())
-                }
-                onDrawBehind {
-                    drawPath(path, color = color, style = stroke)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.AppBehaviourCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF33394E)
-                val center = Offset(size.width * 0.88f, size.height * 0.16f)
-                val outerR = 46.dp.toPx()
-                val innerR = 35.dp.toPx()
-                val holeR = 16.dp.toPx()
-                val teeth = 8
-                val gearPath = Path().apply {
-                    val step = (2.0 * PI / teeth).toFloat()
-                    for (i in 0 until teeth) {
-                        val a0 = i * step
-                        val a1 = a0 + step * 0.18f
-                        val a2 = a0 + step * 0.48f
-                        val a3 = a0 + step * 0.66f
-                        val p0 = Offset(center.x + innerR * cos(a0), center.y + innerR * sin(a0))
-                        val p1 = Offset(center.x + outerR * cos(a1), center.y + outerR * sin(a1))
-                        val p2 = Offset(center.x + outerR * cos(a2), center.y + outerR * sin(a2))
-                        val p3 = Offset(center.x + innerR * cos(a3), center.y + innerR * sin(a3))
-                        if (i == 0) moveTo(p0.x, p0.y) else lineTo(p0.x, p0.y)
-                        lineTo(p1.x, p1.y)
-                        lineTo(p2.x, p2.y)
-                        lineTo(p3.x, p3.y)
-                    }
-                    close()
-                }
-                onDrawBehind {
-                    drawPath(gearPath, color = color)
-                    drawCircle(color = SettingsGridCardColor, radius = holeR, center = center)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.SecurityCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val shieldColor = Color(0xFF5A3F21)
-                val cx = size.width * 0.84f
-                val cy = size.height * 0.72f
-                val sw = 44.dp.toPx()
-                val sh = 50.dp.toPx()
-                val shieldPath = Path().apply {
-                    moveTo(cx, cy - sh)
-                    cubicTo(cx + sw * 0.55f, cy - sh * 0.85f, cx + sw, cy - sh * 0.68f, cx + sw, cy - sh * 0.52f)
-                    lineTo(cx + sw, cy + sh * 0.10f)
-                    cubicTo(cx + sw, cy + sh * 0.62f, cx + sw * 0.45f, cy + sh * 0.90f, cx, cy + sh * 1.06f)
-                    cubicTo(cx - sw * 0.45f, cy + sh * 0.90f, cx - sw, cy + sh * 0.62f, cx - sw, cy + sh * 0.10f)
-                    lineTo(cx - sw, cy - sh * 0.52f)
-                    cubicTo(cx - sw, cy - sh * 0.68f, cx - sw * 0.55f, cy - sh * 0.85f, cx, cy - sh)
-                    close()
-                }
-                val lockW = 28.dp.toPx()
-                val lockH = 22.dp.toPx()
-                val lockTopLeft = Offset(cx - lockW / 2f, cy - 3.dp.toPx())
-                val lockCorner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-                val shackleR = 9.dp.toPx()
-                val shackleStroke = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
-                val shackleRect = Rect(
-                    left = cx - shackleR,
-                    top = lockTopLeft.y - shackleR * 1.15f,
-                    right = cx + shackleR,
-                    bottom = lockTopLeft.y + shackleR * 0.85f,
-                )
-                val shacklePath = Path().apply {
-                    arcTo(shackleRect, startAngleDegrees = 180f, sweepAngleDegrees = 180f, forceMoveTo = true)
-                    lineTo(shackleRect.right, lockTopLeft.y + 3.dp.toPx())
-                    moveTo(shackleRect.left, shackleRect.center.y)
-                    lineTo(shackleRect.left, lockTopLeft.y + 3.dp.toPx())
-                }
-                onDrawBehind {
-                    rotate(degrees = -12f, pivot = Offset(cx, cy)) {
-                        drawPath(shieldPath, color = shieldColor)
-                        drawPath(shacklePath, color = SettingsGridCardColor, style = shackleStroke)
-                        drawRoundRect(
-                            color = SettingsGridCardColor,
-                            topLeft = lockTopLeft,
-                            size = Size(lockW, lockH),
-                            cornerRadius = lockCorner,
-                        )
-                        // keyhole dot
-                        drawCircle(
-                            color = shieldColor,
-                            radius = 2.8.dp.toPx(),
-                            center = Offset(cx, lockTopLeft.y + lockH * 0.48f),
-                        )
-                    }
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.IntegrationsCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF414E34)
-                val stroke = Stroke(width = 6.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val cx = size.width * 0.78f
-                val cy = size.height * 0.25f
-                val ringR = 20.dp.toPx()
-                val dotR = 7.dp.toPx()
-                val stemPath = Path().apply {
-                    // top stem
-                    moveTo(cx, cy - ringR)
-                    lineTo(cx + 3.dp.toPx(), -14.dp.toPx())
-                    // upper-left branch
-                    moveTo(cx - 14.dp.toPx(), -6.dp.toPx())
-                    lineTo(cx - 14.dp.toPx(), 12.dp.toPx())
-                    // right branch
-                    moveTo(cx + ringR, cy - 3.dp.toPx())
-                    lineTo(size.width + 12.dp.toPx(), cy - 10.dp.toPx())
-                }
-                onDrawBehind {
-                    drawCircle(color = color, radius = ringR, center = Offset(cx, cy), style = stroke)
-                    drawCircle(color = color, radius = dotR, center = Offset(cx, cy))
-                    drawPath(stemPath, color = color, style = stroke)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.ModuleManagerCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val color = Color(0xFF474952)
-                val cx = size.width * 0.74f
-                val cy = size.height * 0.26f
-                val r = 21.dp.toPx()
-                val dx = r * 0.88f
-                val dy = r * 0.50f
-                val topFace = Path().apply {
-                    moveTo(cx, cy - r)
-                    lineTo(cx + dx, cy - dy)
-                    lineTo(cx, cy)
-                    lineTo(cx - dx, cy - dy)
-                    close()
-                }
-                val leftFace = Path().apply {
-                    moveTo(cx - dx, cy - dy)
-                    lineTo(cx, cy)
-                    lineTo(cx, cy + r)
-                    lineTo(cx - dx, cy + dy)
-                    close()
-                }
-                val rightFace = Path().apply {
-                    moveTo(cx + dx, cy - dy)
-                    lineTo(cx, cy)
-                    lineTo(cx, cy + r)
-                    lineTo(cx + dx, cy + dy)
-                    close()
-                }
-                val seamStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val arcStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                val arcRect = Rect(
-                    left = cx - 44.dp.toPx(),
-                    top = cy - 42.dp.toPx(),
-                    right = cx + 44.dp.toPx(),
-                    bottom = cy + 44.dp.toPx(),
-                )
-                onDrawBehind {
-                    drawArc(
-                        color = color.copy(alpha = 0.75f),
-                        startAngle = -70f,
-                        sweepAngle = 125f,
-                        useCenter = false,
-                        topLeft = arcRect.topLeft,
-                        size = arcRect.size,
-                        style = arcStroke,
-                    )
-                    drawLine(
-                        color = color.copy(alpha = 0.75f),
-                        start = Offset(cx - 22.dp.toPx(), -10.dp.toPx()),
-                        end = Offset(cx - 8.dp.toPx(), cy - 16.dp.toPx()),
-                        strokeWidth = 5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawPath(topFace, color = color)
-                    drawPath(leftFace, color = color)
-                    drawPath(rightFace, color = color)
-                    // crisp seams separating cube faces
-                    drawLine(SettingsGridCardColor, Offset(cx - dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
-                    drawLine(SettingsGridCardColor, Offset(cx + dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
-                    drawLine(SettingsGridCardColor, Offset(cx, cy), Offset(cx, cy + r), strokeWidth = seamStroke.width)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.DeviceIntegrationCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val frameFill = Color(0xFF1E1E21)
-                val frameBorder = Color(0xFF39393E)
-                val frontFill = Color(0xFF3D3D42)
-                val w = size.width
-                val h = size.height
-                val radius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                val backTopLeft = Offset(w * 0.54f, -14.dp.toPx())
-                val backSize = Size(w * 0.28f, h * 0.66f)
-                val frontTopLeft = Offset(w * 0.85f, h * 0.34f)
-                val frontSize = Size(w * 0.22f, h * 0.82f)
-                val borderStroke = Stroke(width = 1.6.dp.toPx())
-                onDrawBehind {
-                    drawRoundRect(color = frameFill, topLeft = backTopLeft, size = backSize, cornerRadius = radius)
-                    drawRoundRect(
-                        color = frameBorder,
-                        topLeft = backTopLeft,
-                        size = backSize,
-                        cornerRadius = radius,
-                        style = borderStroke,
-                    )
-                    drawRoundRect(color = frontFill, topLeft = frontTopLeft, size = frontSize, cornerRadius = radius)
-                }
-            },
-    )
-}
-
-@Composable
-private fun BoxScope.StorageCardArtwork() {
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawWithCache {
-                val slabColor = Color(0xFF617188)
-                val topSlabColor = Color(0xFF56657A)
-                val w = size.width
-                val h = size.height
-                val slabW = 104.dp.toPx()
-                val slabH = 18.dp.toPx()
-                val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-                val startX = w - 76.dp.toPx()
-                val pivot = Offset(w * 0.86f, h * 0.50f)
-                val dotR = 2.4.dp.toPx()
-                onDrawBehind {
-                    rotate(degrees = 12f, pivot = pivot) {
-                        // top trapezoidal/angled server cap peeking from top edge
-                        drawRoundRect(
-                            color = topSlabColor,
-                            topLeft = Offset(startX + 4.dp.toPx(), -10.dp.toPx()),
-                            size = Size(slabW, 24.dp.toPx()),
-                            cornerRadius = corner,
-                        )
-                        // 3 stacked drive layers
-                        for (i in 0..2) {
-                            val y = 20.dp.toPx() + i * 24.dp.toPx()
-                            drawRoundRect(
-                                color = slabColor,
-                                topLeft = Offset(startX, y),
-                                size = Size(slabW, slabH),
-                                cornerRadius = corner,
-                            )
-                            // subtle drive status dot on the right side
-                            drawCircle(
-                                color = SettingsGridCardColor,
-                                radius = dotR,
-                                center = Offset(startX + 64.dp.toPx(), y + slabH / 2f),
-                            )
-                        }
-                    }
-                }
-            },
-    )
-}
-
-private fun roundedTrianglePath(a: Offset, b: Offset, c: Offset, radius: Float): Path {
-    val pts = listOf(a, b, c)
-    return Path().apply {
-        for (i in 0..2) {
-            val prev = pts[(i + 2) % 3]
-            val curr = pts[i]
-            val next = pts[(i + 1) % 3]
-            val toPrev = (prev - curr).normalized()
-            val toNext = (next - curr).normalized()
-            val start = curr + toPrev * radius
-            val end = curr + toNext * radius
-            if (i == 0) moveTo(start.x, start.y) else lineTo(start.x, start.y)
-            quadraticTo(curr.x, curr.y, end.x, end.y)
-        }
-        close()
-    }
-}
-
-private fun Offset.normalized(): Offset {
-    val len = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
-    return if (len > 0.001f) Offset(x / len, y / len) else Offset.Zero
 }

@@ -109,7 +109,7 @@ fun MochyTheme(
                 primaryContainer = tones.glow,
                 onPrimaryContainer = Color.White,
                 secondary = tones.gold,
-                onSecondary = Color.Black,
+                onSecondary = if (tones.gold.luminance() >= .179f) Color.Black else Color.White,
                 surface = tones.surface,
                 background = tones.surface,
                 surfaceVariant = tones.glow,
@@ -124,7 +124,9 @@ fun MochyTheme(
                 outlineVariant = Color.White.copy(alpha = (.17f * edge).coerceIn(.12f, .35f))
             )
         } else baseColorScheme
-        (if (darkTheme && pureBlack) branded.pureBlack(true) else branded).withLook(look)
+        val blackNative = darkTheme && effectiveQore.mode == "amoled" &&
+            (effectiveQore.global || pureBlack)
+        (if (blackNative) branded.withAmoledContainers(edge) else branded).withLook(look)
     }
 
     val resolvedFonts = AppFonts.resolvedFonts()
@@ -155,13 +157,14 @@ fun MochyTheme(
 }
 
 fun Bitmap.extractThemeColor(): Color {
-    val colorsToPopulation = Palette.from(this)
-        .maximumColorCount(8)
+    val swatches = Palette.from(this)
+        .clearFilters() // retain white, black and neutral backgrounds as real cover colors
+        .resizeBitmapArea(112 * 112)
+        .maximumColorCount(16)
         .generate()
         .swatches
-        .associate { it.rgb to it.population }
-    val rankedColors = Score.score(colorsToPopulation)
-    return Color(rankedColors.first())
+        .map { QorePalettePolicy.Swatch(it.rgb, it.population) }
+    return Color(QorePalettePolicy.dominant(swatches, DefaultThemeColor.toArgb()))
 }
 
 fun Bitmap.extractGradientColors(): List<Color> {
@@ -233,6 +236,27 @@ private fun ColorScheme.withLook(look: ActiveTheme?): ColorScheme {
         outlineVariant = if (pureOutline) edge else soft,
     )
 }
+
+private fun ColorScheme.withAmoledContainers(edge: Float): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceTint = Color.Black,
+    surfaceVariant = Color(QoreAmoledTones.High),
+    primaryContainer = Color(QoreAmoledTones.High),
+    secondaryContainer = Color(QoreAmoledTones.Container),
+    tertiaryContainer = Color(QoreAmoledTones.Container),
+    onPrimaryContainer = Color.White,
+    onSecondaryContainer = Color.White,
+    onTertiaryContainer = Color.White,
+    onSurfaceVariant = Color(0xFFE0E0E0),
+    surfaceContainerLowest = Color(QoreAmoledTones.Lowest),
+    surfaceContainerLow = Color(QoreAmoledTones.Low),
+    surfaceContainer = Color(QoreAmoledTones.Container),
+    surfaceContainerHigh = Color(QoreAmoledTones.High),
+    surfaceContainerHighest = Color(QoreAmoledTones.Highest),
+    outline = Color(QoreAmoledTones.Border).copy(alpha = (.8f * edge).coerceIn(.45f, 1f)),
+    outlineVariant = Color(QoreAmoledTones.SecondaryBorder).copy(alpha = (.85f * edge).coerceIn(.60f, 1f)),
+)
 
 fun ColorScheme.pureBlack(apply: Boolean) =
     if (apply) copy(

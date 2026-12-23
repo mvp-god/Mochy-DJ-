@@ -940,6 +940,9 @@ val DiscLabelContentKey = stringPreferencesKey("discLabelContent")
 
 val SeekBarStyleKey = stringPreferencesKey("seekBarStyle")
 
+// Signature portrait starts at Qore Flow; keep the legacy global choice for other presentations.
+val SignatureSeekBarStyleKey = stringPreferencesKey("signatureSeekBarStyle")
+
 val ButtonStyleKey = stringPreferencesKey("buttonStyle")
 
 val PlayerCoverStyleKey = stringPreferencesKey("playerCoverStyle")

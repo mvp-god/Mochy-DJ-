@@ -315,6 +315,7 @@ class MainActivity : ComponentActivity() {
     private var introPlays = false
     private var rootGlassState: GlassState? = null
     private var ambientRootGlassState: GlassState? = null
+    private var playerOverlayGlassState: GlassState? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -389,6 +390,7 @@ class MainActivity : ComponentActivity() {
         // drop the recorded backdrop display list and idle video players while the window is hidden
         rootGlassState?.discard()
         ambientRootGlassState?.discard()
+        playerOverlayGlassState?.discard()
         com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.releaseIdle()
         if (!isChangingConfigurations) (application as? App)?.let { com.mochyy.mochymusic.utils.AppMemory.onWindowHidden(it, it.applicationScope) }
         unbindService(serviceConnection)
@@ -411,6 +413,8 @@ class MainActivity : ComponentActivity() {
         rootGlassState = null
         ambientRootGlassState?.discard()
         ambientRootGlassState = null
+        playerOverlayGlassState?.discard()
+        playerOverlayGlassState = null
         // the service outlives us, so take our listener off its player or a recreate leaves the old one firing
         com.mochyy.mochymusic.link.LinkPlayer.release(playerConnection)
         playerConnection?.dispose()
@@ -588,7 +592,7 @@ class MainActivity : ComponentActivity() {
         }
         // Share one thumbnail extraction. Selecting Qore Dynamic must work independently
         // of the older player-artwork preference; do not change the player's saved choice.
-        val themeColor = if (enableDynamicTheme) artworkSeed else selectedThemeColor
+        val themeColor = if (enableDynamicTheme || wantsAmbientArtwork) artworkSeed else selectedThemeColor
         val ambientArtworkColor = if (wantsAmbientArtwork) artworkSeed else themeColor
         LaunchedEffect(playerConnection, wantsArtwork, selectedThemeColor) {
             val connection = playerConnection
@@ -678,6 +682,8 @@ class MainActivity : ComponentActivity() {
                 val rootMaxWidth = maxWidth
                 val glassState = remember { GlassState().also { rootGlassState = it } }
                 val ambientGlassState = remember { GlassState().also { ambientRootGlassState = it } }
+                // Home's glass freezes while the player opens. Overlay sheets must never sample it then.
+                val playerMediaGlass = remember { GlassState().also { playerOverlayGlassState = it } }
                 val qoreCaptureEnabled = com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled()
                 val hideAppChrome = remember { mutableStateOf(false) }
                 val detailAccentState = remember { com.mochyy.mochymusic.ui.theme.DetailAccentState() }
@@ -1029,6 +1035,13 @@ class MainActivity : ComponentActivity() {
                 }
 
 
+                val overlayUsesPlayer by remember(playerBottomSheetState) {
+                    derivedStateOf { com.mochyy.mochymusic.ui.player.SignaturePresentationPolicy.usePlayerOverlay(playerBottomSheetState.progress) }
+                }
+                LaunchedEffect(overlayUsesPlayer, visualForeground, qoreCaptureEnabled) {
+                    if (!overlayUsesPlayer || !visualForeground || !qoreCaptureEnabled) playerMediaGlass.discard()
+                }
+
                 CompositionLocalProvider(
                     LocalDatabase provides database,
                     LocalContentColor provides (com.mochyy.mochymusic.modules.skin.ActiveSkin.theme?.color { ink }
@@ -1038,7 +1051,8 @@ class MainActivity : ComponentActivity() {
                     LocalPlayerConnection provides playerConnection,
                     LocalGlassState provides glassState,
                     LocalAmbientGlassState provides ambientGlassState,
-                    LocalOverlayGlassState provides glassState,
+                    LocalPlayerMediaGlassState provides playerMediaGlass,
+                    LocalOverlayGlassState provides (if (overlayUsesPlayer) playerMediaGlass else glassState),
                     LocalHideAppChrome provides hideAppChrome,
                     com.mochyy.mochymusic.ui.theme.LocalDetailAccentState provides detailAccentState,
                     LocalArtworkColor provides themeColor,
@@ -1897,6 +1911,7 @@ val LocalPlayerConnection = staticCompositionLocalOf<PlayerConnection?> { error(
 val LocalGlassState = staticCompositionLocalOf<GlassState?> { null }
 val LocalAmbientGlassState = staticCompositionLocalOf<GlassState?> { null }
 val LocalOverlayGlassState = staticCompositionLocalOf<GlassState?> { null }
+val LocalPlayerMediaGlassState = staticCompositionLocalOf<GlassState?> { null }
 
 // true while the app's screens are entirely covered by the fully open player, endless animations wait it out instead of drawing frames nobody can see, only provided around the app's screens
 val LocalAppContentObscured = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { AppContentNeverObscured }

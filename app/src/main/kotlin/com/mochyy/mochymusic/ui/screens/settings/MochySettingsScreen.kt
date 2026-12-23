@@ -2,7 +2,6 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
-import com.mochyy.mochymusic.ui.screens.settings.devspace.DevPlaygroundRoute
 import com.mochyy.mochymusic.ui.screens.update.rememberUpdateState
 import com.mochyy.mochymusic.ui.screens.update.showAboutSheet
 import com.mochyy.mochymusic.ui.screens.update.showUpdateSheet
@@ -43,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
@@ -65,7 +63,6 @@ import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.screens.devices.showDeviceIntegration
-import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationsRoute
 import com.mochyy.mochymusic.constants.ProfilePicUriKey
 import com.mochyy.mochymusic.constants.SettingsGridViewKey
 import com.mochyy.mochymusic.ui.component.GlassState
@@ -96,7 +93,6 @@ internal val IconBgColor = Color(0xFF333338)
 fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null) {
     val focusManager = LocalFocusManager.current
     val motionEnabled = qoreMotionActive()
-    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     val sheets = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
     val updateState by rememberUpdateState()
     val openDevSpace: (Int) -> Unit = { personIndex ->
@@ -343,15 +339,6 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         )
                         return@Column
                     }
-                    QoreAppearancePanel(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        CategoryBubble(
-                            title = stringResource(R.string.hiqore_listening_stats),
-                            iconRes = R.drawable.stats,
-                            selected = selected == ListeningProfileRoute,
-                            onClick = { navController.navigate(ListeningProfileRoute) },
-                        )
-                    }
                     AnimatedContent(
                         targetState = isGridView,
                         transitionSpec = {
@@ -361,153 +348,18 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         },
                         label = "settingsViewMode",
                     ) { gridMode ->
-                        if (gridMode) {
-                            SettingsGridContent(
-                                recommendations = emptyList(),
-                                selected = selected,
-                                enableExpandTransform = pane == null && motionEnabled,
-                                open = open,
-                                openFromGridCard = openFromGridCard,
-                            )
-                        } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                // Separate Bubble Pills for Categories (No outlines, individually bubble-wrapped)
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    // in the order of the design: sound first, then how the app acts and looks, then the rest
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_audio_lab_category),
-                                        iconRes = R.drawable.equalizer,
-                                        selected = selected == "audio_lab",
-                                        onClick = { open("audio_lab") }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_playback_category),
-                                        iconRes = R.drawable.play,
-                                        selected = selected == PlaybackSettingsRoute,
-                                        onClick = { open(PlaybackSettingsRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = "Lyra · Asistente musical",
-                                        iconRes = R.drawable.lyra_wave,
-                                        selected = selected == MochyDjSettingsRoute,
-                                        onClick = { open(MochyDjSettingsRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_now_playing),
-                                        iconRes = R.drawable.lyrics,
-                                        selected = selected == NowPlayingSettingsRoute,
-                                        onClick = { open(NowPlayingSettingsRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_app_behaviour),
-                                        iconRes = R.drawable.settings,
-                                        selected = selected == "general_settings",
-                                        onClick = { open("general_settings") }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_customisation_category),
-                                        iconRes = R.drawable.palette,
-                                        selected = selected == "customisation_settings",
-                                        onClick = { open("customisation_settings") }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.storage),
-                                        iconRes = R.drawable.storage,
-                                        selected = selected == "storage_settings",
-                                        onClick = { open("storage_settings") }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.security_settings),
-                                        iconRes = R.drawable.security,
-                                        selected = selected == SecuritySettingsRoute,
-                                        onClick = { open(SecuritySettingsRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.integrations),
-                                        iconRes = R.drawable.integration,
-                                        selected = selected == IntegrationsRoute,
-                                        onClick = { open(IntegrationsRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.devices_title),
-                                        iconRes = R.drawable.cast_connected,
-                                        selected = false,
-                                        onClick = { open(com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute) }
-                                    )
-
-                                    CategoryBubble(
-                                        title = stringResource(R.string.settings_modules_category),
-                                        iconRes = R.drawable.library_add,
-                                        selected = selected == "modules",
-                                        onClick = { open("modules") }
-                                    )
-
-                                    // pages the modules that are on bring to settings, right under modules
-                                    com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsPages(open = open, selected = selected)
-                                }
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CategoryBubble(
-                            title = stringResource(R.string.advanced),
-                            iconRes = R.drawable.settings,
-                            selected = advancedExpanded,
-                            onClick = { advancedExpanded = !advancedExpanded },
-                        )
-                        AnimatedVisibility(
-                            visible = advancedExpanded,
-                            enter = if (motionEnabled) fadeIn(tween(180)) else EnterTransition.None,
-                            exit = if (motionEnabled) fadeOut(tween(120)) else ExitTransition.None,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                CategoryBubble(
-                                    title = stringResource(R.string.app_manager),
-                                    iconRes = R.drawable.network_node,
-                                    selected = selected == com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute,
-                                    onClick = { open(com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute) },
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.hiqore_developer_settings),
-                                    iconRes = R.drawable.settings,
-                                    selected = selected == "experimental_settings",
-                                    onClick = { open("experimental_settings") },
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.hiqore_developer_playground),
-                                    iconRes = R.drawable.settings,
-                                    selected = selected == DevPlaygroundRoute,
-                                    onClick = { open(DevPlaygroundRoute) },
-                                )
-                            }
-                        }
-                        CategoryBubble(
-                            title = stringResource(R.string.hiqore_updates_title),
-                            iconRes = R.drawable.update,
-                            onClick = { sheets.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
-                        )
-                        CategoryBubble(
-                            title = stringResource(R.string.hiqore_about_app),
-                            iconRes = R.drawable.info,
-                            onClick = { sheets.showAboutSheet(onOpenDevSpace = openDevSpace) },
+                        SettingsHubContent(
+                            gridMode = gridMode,
+                            selected = selected,
+                            enableExpandTransform = pane == null && motionEnabled,
+                            open = open,
+                            openFromGridCard = openFromGridCard,
+                            openFullPage = { route ->
+                                SettingsGridTransition.clearPending()
+                                navController.navigate(route) { launchSingleTop = true }
+                            },
+                            showUpdates = { sheets.showUpdateSheet(updateState, onOpenDevSpace = openDevSpace) },
+                            showAbout = { sheets.showAboutSheet(onOpenDevSpace = openDevSpace) },
                         )
                     }
                     SettingsViewSwitcher(

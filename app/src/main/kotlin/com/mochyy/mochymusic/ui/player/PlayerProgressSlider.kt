@@ -70,6 +70,8 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.PlayerHorizontalPadding
 import com.mochyy.mochymusic.ui.component.SeekBarExpandSpring
+import com.mochyy.mochymusic.ui.theme.colors
+import androidx.lifecycle.compose.currentStateAsState
 import com.mochyy.mochymusic.utils.makeTimeString
 import com.mochyy.mochymusic.ui.utils.rubberBand
 import kotlinx.coroutines.delay
@@ -93,6 +95,7 @@ fun PlayerProgressSlider(
     endTimeModifier: Modifier = Modifier,
     /** Horizontal inset for the track and timestamps; defaults to portrait's [PlayerHorizontalPadding]. */
     horizontalPadding: androidx.compose.ui.unit.Dp = PlayerHorizontalPadding,
+    signatureFlow: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val endTimestamp by com.mochyy.mochymusic.utils.rememberEnumPreference(
@@ -150,20 +153,28 @@ fun PlayerProgressSlider(
     }
     val transport = playerConnection.uiState.transportState.collectAsState()
     val transportState = transport.value
-    val seekBarStyle by com.mochyy.mochymusic.utils.rememberEnumPreference(
-        com.mochyy.mochymusic.constants.SeekBarStyleKey,
-        com.mochyy.mochymusic.ui.component.SeekBarStyle.DEFAULT,
-    )
+    val seekBarStyle by rememberPresentationSeekBarStyle(signatureFlow)
 
     // the material 3 bars follow the artwork palette while the plain and default bars stay white so they keep working over any cover
     val artworkColor = com.mochyy.mochymusic.LocalArtworkColor.current
     val isM3Bar = seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.M3_EXPRESSIVE ||
         seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.M3_EXPRESSIVE_LINE
-    val barActiveColor = if (isM3Bar) {
+    val qore = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+    val flowStyle = seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.QORE_FLOW
+    val barActiveColor = if (flowStyle) {
+        qore.colors(artworkColor).accent
+    } else if (isM3Bar) {
         com.mochyy.mochymusic.ui.theme.ArtworkPalette.from(artworkColor).accent
     } else {
         Color.White
     }
+
+    val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
+    val visible = active && lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && !obscured.value
+    val waveMotion = qore.motion && com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
+        com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f
+    val flowRunning = SignaturePresentationPolicy.flowClock(visible, transportState.isPlaying, waveMotion, qore.economy)
 
     val failureProgress = rememberStreamFailureProgress()
     val failureLabel by rememberStreamFailureLabel(failureProgress)
@@ -237,10 +248,10 @@ fun PlayerProgressSlider(
                     fractionProvider = { fill.fraction },
                     activeColor = barActiveColor,
                     inactiveColor = Color.White.copy(alpha = 0.24f),
-                    animateWave = transportState.isPlaying,
+                    animateWave = if (flowStyle) flowRunning else transportState.isPlaying,
                     active = held,
-                    loading = showBuffering,
-                    clockRunning = active,
+                    loading = showBuffering && (!flowStyle || (visible && waveMotion && !qore.economy)),
+                    clockRunning = if (flowStyle) visible && waveMotion && !qore.economy && (transportState.isPlaying || showBuffering) else active,
                     expandProvider = { expand.value },
                 )
             },
@@ -296,6 +307,17 @@ fun PlayerProgressSlider(
         )
     }
 }
+
+// Playback and Studio must read/write exactly the same presentation-specific preference.
+// A saved legacy M3/Plain style remains untouched and still applies outside Signature portrait.
+@Composable
+internal fun rememberPresentationSeekBarStyle(signaturePortrait: Boolean) =
+    com.mochyy.mochymusic.utils.rememberEnumPreference(
+        if (signaturePortrait) com.mochyy.mochymusic.constants.SignatureSeekBarStyleKey
+        else com.mochyy.mochymusic.constants.SeekBarStyleKey,
+        if (signaturePortrait) com.mochyy.mochymusic.ui.component.SeekBarStyle.QORE_FLOW
+        else com.mochyy.mochymusic.ui.component.SeekBarStyle.DEFAULT,
+    )
 
 // the bar at rest with the user's own bar style, for setup's tutorial, where nothing is playing to read a position from
 @Composable

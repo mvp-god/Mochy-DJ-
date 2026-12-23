@@ -162,7 +162,8 @@ fun FrostedChromeGlass(
     val tokens = remember(appearance.mode, appearance.profile, appearance.glassOpacity, appearance.glassEdge, appearance.glassBlur) {
         QoreGlassPolicy.tokens(appearance)
     }
-    val color = if (black) Color.Black else GlassChromeColor
+    val color = if (black && custom) Color(com.mochyy.mochymusic.ui.theme.QoreAmoledTones.Container)
+        else if (black) Color.Black else GlassChromeColor
     val animate = custom && !black && qoreMotionActive()
     val colorDuration = QoreMotionPolicy.colorMillis(appearance)
     val specularTint by animateColorAsState(
@@ -226,7 +227,7 @@ fun FrostedChromeGlass(
             }
     ) {
         if (!nativeGlass) {
-            val foundation = if (black) Color.Black else lerp(tones.surface, Color.Black, appearance.shade * .25f)
+            val foundation = if (black) color else lerp(tones.surface, Color.Black, appearance.shade * .25f)
             Box(Modifier.fillMaxSize().background(foundation))
         } else {
             GlassPillBackground(

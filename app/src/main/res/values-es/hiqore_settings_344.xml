@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_settings_group_account">Cuenta, perfil y Recap</string>
+    <string name="qore_settings_group_audio">Audio, Hi-Fi y reproducción</string>
+    <string name="qore_settings_group_lyra">Lyra</string>
+    <string name="qore_settings_group_appearance">Apariencia y Qore</string>
+    <string name="qore_settings_group_player">Reproductor, vídeo, Canvas y letras</string>
+    <string name="qore_settings_group_library">Biblioteca, fuentes y descubrimiento</string>
+    <string name="qore_settings_group_storage">Almacenamiento, descargas y rendimiento</string>
+    <string name="qore_settings_group_devices">Dispositivos e integraciones</string>
+    <string name="qore_settings_group_modules">Módulos y tienda</string>
+    <string name="qore_settings_group_privacy">Seguridad y privacidad</string>
+    <string name="qore_settings_group_advanced">Avanzado, diagnóstico y actualizaciones</string>
+    <string name="qore_settings_profile_recap">Perfil y Recap</string>
+    <string name="qore_settings_youtube_account">Cuenta de YouTube y sincronización</string>
+    <string name="qore_settings_lyra">Lyra · Asistente musical</string>
+</resources>

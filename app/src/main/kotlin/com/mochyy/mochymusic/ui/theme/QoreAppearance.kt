@@ -200,7 +200,7 @@ fun rememberQoreAppearance(): QoreAppearance {
 internal data class QoreColors(val surface: Color, val glow: Color, val accent: Color, val gold: Color)
 internal fun QoreAppearance.colors(seed: Color): QoreColors = when (mode) {
     "dynamic" -> ArtworkPalette.from(seed).let {
-        QoreColors(it.surface, it.container, it.accent, Color(0xFFE9BE50))
+        QoreColors(it.surface, it.container, it.accent, lerp(it.accent, Color.White, .18f))
     }
     "amoled" -> QoreColors(Color.Black, Color.Black, Color(0xFFB7F322), Color(0xFFE9BE50))
     "cinema" -> QoreColors(Color(0xFF0A111B), Color(0xFF234B47), Color(0xFF9DE7B2), Color(0xFFE9BE50))

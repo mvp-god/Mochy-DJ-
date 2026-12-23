@@ -36,6 +36,7 @@ enum class SeekBarStyle(val displayName: String, @StringRes val labelRes: Int) {
     M3_EXPRESSIVE("Material 3 Expressive 1", R.string.pc_seek_m3_expressive_1),
     M3_EXPRESSIVE_LINE("Material 3 Expressive slider 2", R.string.pc_seek_m3_expressive_2),
     PLAIN("plain", R.string.pc_seek_plain),
+    QORE_FLOW("Qore Flow", R.string.qore_flow_seek_style),
 }
 
 private const val WaveSpeedMillis = 1400
@@ -94,7 +95,7 @@ fun SeekBarTrack(
     // how far the bar has opened under the finger, 0 to 1; without it the bar springs open on its own while active
     expandProvider: (() -> Float)? = null,
 ) {
-    val wavy = style == SeekBarStyle.M3_EXPRESSIVE || style == SeekBarStyle.M3_EXPRESSIVE_LINE
+    val wavy = style == SeekBarStyle.M3_EXPRESSIVE || style == SeekBarStyle.M3_EXPRESSIVE_LINE || style == SeekBarStyle.QORE_FLOW
     val ownExpand = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = SeekBarExpandSpring,
@@ -135,7 +136,7 @@ fun SeekBarTrack(
     // fixed room for the fully open bar (and its spring's overshoot), so opening it only redraws and never moves anything
     val height: Dp = when (style) {
         SeekBarStyle.DEFAULT -> 16.dp
-        SeekBarStyle.M3_EXPRESSIVE, SeekBarStyle.M3_EXPRESSIVE_LINE -> 20.dp
+        SeekBarStyle.M3_EXPRESSIVE, SeekBarStyle.M3_EXPRESSIVE_LINE, SeekBarStyle.QORE_FLOW -> 20.dp
         SeekBarStyle.PLAIN -> 16.dp
     }
 
@@ -165,6 +166,16 @@ fun SeekBarTrack(
                 activeColor = activeColor,
                 inactiveColor = inactiveColor,
                 thumb = ThumbShape.ROUND,
+            )
+            SeekBarStyle.QORE_FLOW -> drawWavyTrack(
+                cache = waveCache,
+                fraction = f,
+                open = open,
+                phase = phase,
+                waveScale = waveScale,
+                activeColor = activeColor,
+                inactiveColor = inactiveColor,
+                thumb = ThumbShape.FLOW,
             )
             SeekBarStyle.M3_EXPRESSIVE_LINE -> drawWavyTrack(
                 cache = waveCache,
@@ -216,7 +227,7 @@ private fun DrawScope.drawLoadingSweep(progress: Float, color: Color, alpha: Flo
     )
 }
 
-private enum class ThumbShape { ROUND, LINE }
+private enum class ThumbShape { ROUND, LINE, FLOW }
 
 // one spring for the bar opening under the finger and everything that moves with it
 val SeekBarExpandSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 520f)
@@ -345,17 +356,20 @@ private fun DrawScope.drawWavyTrack(
     thumb: ThumbShape,
 ) {
     val y = size.height / 2f
-    val stroke = heldStroke(open).toPx()
-    val wavelength = WaveLength.toPx()
-    val amplitude = WaveAmplitude.toPx() * waveScale
+    val flow = thumb == ThumbShape.FLOW
+    val stroke = if (flow) (3f + open).dp.toPx() else heldStroke(open).toPx()
+    val wavelength = if (flow) 38.dp.toPx() else WaveLength.toPx()
+    val amplitude = (if (flow) 2.6.dp.toPx() else WaveAmplitude.toPx()) * waveScale
 
     val thumbGap = when (thumb) {
         ThumbShape.ROUND -> 9.dp.toPx()
         ThumbShape.LINE -> 7.dp.toPx()
+        ThumbShape.FLOW -> 6.dp.toPx()
     }
     val startX = when (thumb) {
         ThumbShape.ROUND -> 9.dp.toPx()
         ThumbShape.LINE -> 3.dp.toPx()
+        ThumbShape.FLOW -> 6.dp.toPx()
     }.coerceAtMost(size.width * 0.5f)
     val endX = (size.width - thumbGap).coerceAtLeast(startX)
     val usable = (endX - startX).coerceAtLeast(0f)
@@ -418,6 +432,11 @@ private fun DrawScope.drawWavyTrack(
 
     when (thumb) {
         ThumbShape.ROUND -> drawCircle(color = activeColor, radius = (7f + 2f * open).dp.toPx(), center = Offset(x, y))
+        ThumbShape.FLOW -> {
+            drawCircle(color = activeColor.copy(alpha = .18f), radius = (6f + open).dp.toPx(), center = Offset(x, y))
+            drawCircle(color = activeColor.copy(alpha = .35f), radius = (4.5f + open).dp.toPx(), center = Offset(x, y))
+            drawCircle(color = activeColor, radius = (3f + open).dp.toPx(), center = Offset(x, y))
+        }
         ThumbShape.LINE -> drawLine(
             color = activeColor,
             start = Offset(x, y - size.height / 2.4f),

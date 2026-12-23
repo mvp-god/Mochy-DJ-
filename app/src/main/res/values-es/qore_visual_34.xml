@@ -6,11 +6,11 @@
     <string name="qore_cover_studio_mode">Fondo de Signature</string>
     <string name="qore_cover_studio_note">Muestra la carátula fija cuando los ajustes de movimiento, energía o datos limitan los fondos animados.</string>
     <string name="qore_cover_studio_zoom">Tamaño de la carátula</string>
-    <string name="qore_ambient_waves_title">Movimiento ambiental Qore</string>
-    <string name="qore_ambient_waves">Ondas ambientales</string>
-    <string name="qore_ambient_waves_desc">Un fondo compartido fuera del reproductor expandido. Sigue el entorno y los ajustes de movimiento.</string>
-    <string name="qore_ambient_wave_intensity">Intensidad de las ondas</string>
-    <string name="qore_ambient_wave_speed">Velocidad de las ondas</string>
+    <string name="qore_ambient_waves_title">Qore Aqua</string>
+    <string name="qore_ambient_waves">Reflejos de agua</string>
+    <string name="qore_ambient_waves_desc">Reflejos suaves de luz como en el agua en el fondo compartido, fuera del reproductor expandido. Respeta los ajustes de movimiento y energía.</string>
+    <string name="qore_ambient_wave_intensity">Intensidad de Aqua</string>
+    <string name="qore_ambient_wave_speed">Velocidad de Aqua</string>
     <string name="qore_ambient_thermal_early">Protección térmica anticipada</string>
     <string name="qore_ambient_thermal_desc">Reduce las actualizaciones con calor leve. El calor moderado y el ahorro de batería siempre detienen las ondas.</string>
 </resources>

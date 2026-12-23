@@ -1747,6 +1747,7 @@ private fun PlayerSheet(
                         com.mochyy.mochymusic.ui.utils.OwnScope {
                         PlayerProgressSlider(
                             active = sheetShowing,
+                            signatureFlow = signaturePortrait,
                             onSeekBarPlaced = { if (!studio.editing) studioAnchors.capture(studioAnchors.seekBar, it) },
                             onEndTimePlaced = { if (!studio.editing) studioAnchors.capture(studioAnchors.endTime, it) },
                             seekBarModifier = Modifier.studioPiece(studioPieces, com.mochyy.mochymusic.ui.player.studio.StudioPieces.SEEK_BAR),
@@ -2129,10 +2130,7 @@ private fun PlayerSheet(
                 }
             }
             val backgroundStyles = remember { PlayerBackgroundStyle.entries.toList() }
-            var seekBarStyle by rememberEnumPreference(
-                com.mochyy.mochymusic.constants.SeekBarStyleKey,
-                com.mochyy.mochymusic.ui.component.SeekBarStyle.DEFAULT,
-            )
+            var seekBarStyle by rememberPresentationSeekBarStyle(signaturePortrait)
             var buttonStyle by rememberEnumPreference(
                 com.mochyy.mochymusic.constants.ButtonStyleKey,
                 com.mochyy.mochymusic.ui.component.ButtonStyle.DEFAULT,

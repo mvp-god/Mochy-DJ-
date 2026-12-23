@@ -266,6 +266,14 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Local network & Tailscale", "Security & privacy", SecuritySettingsRoute, "local network lan tailscale nas home server navidrome self hosted module", R.string.module_local_network),
     SettingsEntry("Allow unverified script modules", "Security & privacy", SecuritySettingsRoute, "unverified unsigned script code module bypass signing key sideload third party apk", R.string.security_allow_unverified),
 
+    // Direct entry points exposed by the unified hub. Keep all legacy search entries and
+    // highlights below so saved/native routes and existing search terms remain available.
+    SettingsEntry("Profile & Recap", "Account", ListeningProfileRoute, "perfil recap resumen account cuenta", R.string.qore_settings_profile_recap, R.string.qore_settings_group_account),
+    SettingsEntry("Listening stats", "Account", "stats", "listening statistics estadísticas listening history escucha", R.string.stats, R.string.qore_settings_group_account),
+    SettingsEntry("Import library", "Library", com.mochyy.mochymusic.ui.screens.settings.importsync.ImportSyncRoute, "import sync transfer playlists importar sincronizar", R.string.experimental_import_sync_title, R.string.qore_settings_group_library),
+    SettingsEntry("Module Store", "Modules", ModuleBrowserRoute, "modules store plugins tienda módulos", R.string.settings_module_store, R.string.qore_settings_group_modules),
+    SettingsEntry("Playback diagnostic report", "Advanced", "playback_diagnostics", "playback diagnostics logs diagnóstico rendimiento", R.string.playback_diagnostics_title, R.string.qore_settings_group_advanced),
+
     // Experimental & devices
     SettingsEntry("Device integration", "Import & sync", DeviceIntegrationRoute, "tv television android tv google tv phone tablet car head unit pair link sync stream downloads big screen remote control devices"),
     SettingsEntry("Import & sync", "Experimental", "experimental_settings", "import spotify apple music deezer tidal tunemymusic csv youtube sync export backup transfer"),
