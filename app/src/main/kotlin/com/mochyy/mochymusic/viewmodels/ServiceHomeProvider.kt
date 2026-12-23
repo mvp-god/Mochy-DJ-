@@ -21,6 +21,7 @@ import com.mochyy.mochymusic.module.IntegrationArtist
 import com.mochyy.mochymusic.module.IntegrationCapability
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.module.ServiceIntegrationModule
 import com.mochyy.mochymusic.module.catalog.CatalogAlbumRef
 import com.mochyy.mochymusic.module.catalog.CatalogArtistRef
@@ -69,7 +70,7 @@ object ServiceHomeProvider {
         serviceId: String,
         matcher: TrackMatcher?,
     ): SongItem {
-        val matched = if (matcher != null && CatalogBackend.isAvailable.value) {
+        val matched = if (matcher != null && CatalogBackend.isAvailable.value && !ExperimentalAudioSources.isSource(serviceId)) {
             runCatching { matcher.match(track.toImportedTrack()) }.getOrNull()
         } else {
             null

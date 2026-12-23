@@ -78,6 +78,8 @@ class CrossmixAnalysisRepository(
 
     suspend fun analyze(item: MediaItem, wholeTrack: Boolean, forEditor: Boolean = false,
                         onPartial: ((TrackAnalysis) -> Unit)? = null): TrackAnalysis? {
+        // Experimental catalog streams are direct playback only: no secondary analysis fetch.
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)) return null
         val id = identity(item) ?: return null
         val requestKey = "${id.mediaId}|${id.source}"
         // A whole request can join an already running head without opening another decoder.

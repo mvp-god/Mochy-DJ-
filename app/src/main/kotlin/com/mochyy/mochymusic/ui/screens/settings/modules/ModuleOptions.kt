@@ -80,7 +80,8 @@ internal fun ModuleOptions(
         OptionList(choice.options, picked) { onPick(choice.id, it) }
         Spacer(Modifier.height(16.dp))
     }
-    entry.fields.forEach { field ->
+    entry.fields.forEach { originalField ->
+        val field = builtInModuleField(entry, originalField)
         val value = entry.values[field.id] ?: field.default
         val range = entry.ranges[field.id]
         if (range != null) {

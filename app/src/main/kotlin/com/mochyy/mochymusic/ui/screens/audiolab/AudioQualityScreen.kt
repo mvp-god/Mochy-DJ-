@@ -111,7 +111,8 @@ fun AudioQualityScreen(
     val metered = remember { (context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered == true }
 
     val usable = { id: String ->
-        if (id == SourceModules.YouTubeId) youTubeOn
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(id)) false
+        else if (id == SourceModules.YouTubeId) youTubeOn
         else entries.any { it.module.info.id == id && it.enabled && it.account is AccountState.SignedIn }
     }
     // a module that's switched off isn't part of this page at all, only youtube and the modules that are on show up

@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.viewmodels
 
 import com.mochyy.mochymusic.module.IntegrationTrack
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
@@ -43,5 +44,6 @@ internal object ProviderSearchPolicy {
     }
 
     fun directPersonalLibrary(source: String, id: String?, configured: Boolean, signedIn: Boolean): Boolean =
-        source == "navidrome" && configured && signedIn && !id.isNullOrBlank() && id.length <= 250
+        configured && signedIn && ((source == "navidrome" && !id.isNullOrBlank() && id.length <= 250) ||
+            ExperimentalAudioSources.validTrackId(source, id))
 }

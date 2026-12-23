@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -94,6 +95,7 @@ fun FlagshipTransportRow(
     onQueue: () -> Unit = {},
     // tighter sizing for compact landscape columns so buttons never collide
     compact: Boolean = false,
+    signatureCompact: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val transportState by playerConnection.uiState.transportState.collectAsState()
@@ -115,10 +117,23 @@ fun FlagshipTransportRow(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         // scale down cleanly on narrow landscape columns so adjacent buttons never overlap
-        val unit = (maxWidth / DesignWidth).coerceIn(if (compact) 0.14.dp else 0.18.dp, 0.42.dp)
+        val unit = if (signatureCompact) {
+            // Keep normal glyph size even with the narrower capsule, but let
+            // glyphs scale down when the five targets themselves must shrink.
+            maxWidth.coerceAtMost(240.dp) * (350f / 240f / DesignWidth)
+        } else {
+            (maxWidth / DesignWidth).coerceIn(if (compact) 0.14.dp else 0.18.dp, 0.42.dp)
+        }
         val threeTouch = minOf(if (compact) 50.dp else ButtonTouch, maxWidth * 0.27f).coerceAtLeast(36.dp)
-        val fiveSkipTouch = minOf(if (compact) 42.dp else TenSkipTouch, maxWidth * 0.145f).coerceAtLeast(32.dp)
-        val fiveOuterTouch = minOf(if (compact) 40.dp else 56.dp, maxWidth * 0.145f).coerceAtLeast(32.dp)
+        val signatureSizes = if (signatureCompact) SignatureTransportGeometry.sizes(maxWidth.value) else null
+        val density = LocalDensity.current
+        // Pixel-floor compact touch sizes so a very narrow column cannot round
+        // five adjacent targets beyond the available row width.
+        fun compactTouch(size: Float): Dp = with(density) {
+            kotlin.math.floor(size.dp.toPx()).toInt().toDp()
+        }
+        val fiveSkipTouch = signatureSizes?.outer?.let { compactTouch(it) } ?: minOf(if (compact) 42.dp else TenSkipTouch, maxWidth * 0.145f).coerceAtLeast(32.dp)
+        val fiveOuterTouch = signatureSizes?.outer?.let { compactTouch(it) } ?: minOf(if (compact) 40.dp else 56.dp, maxWidth * 0.145f).coerceAtLeast(32.dp)
         when (layout) {
             FlagshipTransportLayout.THREE -> {
                 SlotRow(ThreeCentres) {
@@ -150,9 +165,10 @@ fun FlagshipTransportRow(
             }
             FlagshipTransportLayout.TEN_SECONDS, FlagshipTransportLayout.QUEUE_REPEAT -> {
                 val skipUnit = unit
-                val circle = (unit * TenCircle).coerceAtMost(maxWidth * 0.19f)
+                val circle = signatureSizes?.let { (it.play - 8f).coerceAtLeast(0f).dp }
+                    ?: (unit * TenCircle).coerceAtMost(maxWidth * 0.19f)
                 val playPad = minOf(if (compact) 6.dp else 14.dp, maxWidth * 0.025f)
-                SlotRow(TenCentres) {
+                SlotRow(TenCentres, signatureCompact = signatureCompact) {
                     if (layout == FlagshipTransportLayout.TEN_SECONDS) {
                         TenSecondsButton(
                             forward = false,
@@ -185,7 +201,7 @@ fun FlagshipTransportRow(
                     PlayButton(
                         shapes = shapes, unit = unit,
                         playing = transportState.isPlaying, ended = ended,
-                        circle = true, circleSize = circle, onClick = onPlayPause, touch = circle + playPad,
+                        circle = true, circleSize = circle, onClick = onPlayPause, touch = signatureSizes?.play?.let { compactTouch(it) } ?: (circle + playPad),
                     )
                     SkipButton(
                         shapes = shapes, unit = skipUnit, backwards = false,
@@ -231,15 +247,19 @@ fun FlagshipTransportRow(
 
 // each child centred on its share of the width, all on one centre line
 @Composable
-private fun SlotRow(centres: FloatArray, content: @Composable () -> Unit) {
+private fun SlotRow(centres: FloatArray, signatureCompact: Boolean = false, content: @Composable () -> Unit) {
     Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = measurables.map { it.measure(loose) }
         val height = placeables.maxOfOrNull { it.height } ?: 0
         val width = constraints.maxWidth
+        val compactPositions = if (signatureCompact) SignatureTransportGeometry.positions(
+            width, placeables.map { it.width }, 6.dp.roundToPx(),
+        ) else null
         layout(width, height) {
             placeables.forEachIndexed { i, p ->
-                val x = (width * centres.getOrElse(i) { 0.5f } - p.width / 2f).roundToInt()
+                val x = compactPositions?.get(i)
+                    ?: (width * centres.getOrElse(i) { 0.5f } - p.width / 2f).roundToInt()
                 p.place(x, (height - p.height) / 2)
             }
         }

@@ -143,6 +143,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.mochyy.mochymusic.constants.HideExplicitKey
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.constants.HideVideoSongsKey
 import com.mochyy.mochymusic.constants.HistoryDuration
 import com.mochyy.mochymusic.constants.MediaSessionConstants.CommandToggleLike
@@ -2656,6 +2657,7 @@ class MusicService :
                 }
             }
         }
+        if (ExperimentalAudioSources.isMediaId(mediaId)) return
         if (!database.hasRelatedSongs(mediaId)) {
             val relatedEndpoint =
                 CatalogBackend.next(WatchEndpoint(videoId = mediaId)).getOrNull()?.relatedEndpoint
@@ -4791,6 +4793,20 @@ class MusicService :
             .build()
     }
 
+    // Public experimental catalogs are streaming-only: bypass both audio caches,
+    // share the existing pool, require HTTPS and use the module's public DNS guard.
+    private val publicAudioStreamingClient: OkHttpClient by lazy {
+        streamHttpClient.newBuilder()
+            .dns(com.mochyy.mochymusic.modules.security.ModuleUrlGuard.SafeModuleDns)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps || !com.mochyy.mochymusic.modules.security.ModuleUrlGuard.isSafeRemoteUrl(url.toString()))
+                    throw java.io.IOException("Experimental audio endpoint is not safe")
+                chain.proceed(chain.request())
+            }.build()
+    }
+
     private fun createCacheDataSource(): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
@@ -5018,7 +5034,8 @@ class MusicService :
 
     private fun createDataSourceFactory(): DataSource.Factory {
         // songs already on the phone are read straight from their file; only what comes over the network goes through the caches
-        val upstream = LocalBypassDataSource.Factory(DefaultDataSource.Factory(this), createCacheDataSource())
+        val upstream = LocalBypassDataSource.Factory(DefaultDataSource.Factory(this), createCacheDataSource(),
+            OkHttpDataSource.Factory(publicAudioStreamingClient))
         return ResolvingDataSource.Factory(upstream) { dataSpec ->
             // a stream a module or backend resolved to a real url has no media id, so its fetched as it is
             val mediaId = dataSpec.key ?: run {
@@ -5027,6 +5044,10 @@ class MusicService :
                 error("No media id")
             }
 
+            // Bare experimental IDs are not YouTube keys. Only the resolved, provider-keyed
+            // progressive stream can enter the dedicated uncached streaming path.
+            if (ExperimentalAudioSources.isMediaId(mediaId))
+                throw com.mochyy.mochymusic.playback.custom.NoProviderException("Experimental stream must be resolved by its source")
             // dash segments are keyed by their own url, not the song's, so they're fetched as they are or the segment url went to youtube as a video id
             if (isResolvedUrlCacheKey(mediaId)) {
                 if (com.mochyy.mochymusic.utils.OfflineMode.isOn) throw com.mochyy.mochymusic.backend.OfflineModeException()
@@ -5257,7 +5278,7 @@ class MusicService :
     // a song that failed from one provider starts again from the next one where it left off, youtube's own failures only come here after their recoveries are spent
     private fun forceFallBack(mediaId: String, includeYouTube: Boolean = false, announce: Boolean = true): Boolean {
         // A personal-library ID belongs to that server, not a catalog video ID.
-        if (mediaId.startsWith("svc:navidrome:")) return false
+        if (mediaId.startsWith("svc:navidrome:") || ExperimentalAudioSources.isMediaId(mediaId)) return false
         val failed = resolvedSourceIds[mediaId] ?: return false
         if (failed == com.mochyy.mochymusic.modules.SourceModules.YouTubeId &&
             (!includeYouTube || !dataStore.get(ForcePlaybackKey, false))
@@ -5268,7 +5289,7 @@ class MusicService :
         val skip = failedSources.getOrPut(mediaId) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
         if (!skip.add(failed)) return false
         failedSourcesAt.putIfAbsent(mediaId, System.currentTimeMillis())
-        val next = sourceModules.order.value.firstOrNull { it !in skip && sourceModules.isUsable(it) } ?: return false
+        val next = sourceModules.order.value.firstOrNull { it !in skip && !ExperimentalAudioSources.isSource(it) && sourceModules.isUsable(it) } ?: return false
         Timber.tag(TAG).i("Force playback: $mediaId failed from $failed, trying $next")
         android.util.Log.i("SourceModules", "Force playback: ${sourceModules.nameOf(failed)} failed on $mediaId, trying ${sourceModules.nameOf(next)}")
         resolvedStreamSources.remove(mediaId)
@@ -5308,7 +5329,7 @@ class MusicService :
                     },
                     fetcherAction = { mediaId ->
                         val forced = forcedRoutes.containsKey(mediaId)
-                        ((if (forced) null else deviceStream(mediaItem)) ?: routeStream(mediaId)).also { stream ->
+                        ((if (forced || ExperimentalAudioSources.isMediaId(mediaId)) null else deviceStream(mediaItem)) ?: routeStream(mediaId)).also { stream ->
                             if (stream != null) playingStreams[mediaId] = stream else playingStreams.remove(mediaId)
                         }
                     },
@@ -6041,6 +6062,7 @@ class MusicService :
         val currentId = player.currentMediaItem?.mediaId
         val nextIdx = player.nextMediaItemIndex
         val nextId = if (nextIdx != C.INDEX_UNSET) player.getMediaItemAt(nextIdx).mediaId else null
+        if (currentId?.let(ExperimentalAudioSources::isMediaId) == true || nextId?.let(ExperimentalAudioSources::isMediaId) == true) return
         // If this pair has a custom Mix It transition, CrossmixDirector owns it exclusively
         if (audioProfile.value.allowNativeCrossmix && activePlaylistMixItEnabled && currentId != null && nextId != null &&
             activePlaylistTransitions.containsKey(currentId to nextId)
@@ -6169,14 +6191,16 @@ class MusicService :
     private fun startCrossfade(durationMs: Long = crossfadeDuration.toLong()) {
         if (!audioProfile.value.allowTransitions || isCrossfading || crossmixDirector.isTransitioning) return
         val targetIndex = player.nextMediaItemIndex
-        if (targetIndex == C.INDEX_UNSET) return
+        if (targetIndex == C.INDEX_UNSET || player.currentMediaItem?.mediaId?.let(ExperimentalAudioSources::isMediaId) == true ||
+            ExperimentalAudioSources.isMediaId(player.getMediaItemAt(targetIndex).mediaId)) return
         crossfadeTo(targetIndex, durationMs)
     }
 
     // "blend skips" can cross over right now: it's on, a song is really playing, and nothing else is mixing or casting; crossmix still gets the song endings
     private fun canBlendSkip(): Boolean =
         audioProfile.value.allowTransitions && skipBlend && !isCrossfading && !crossmixDirector.isTransitioning &&
-            castConnectionHandler?.isCasting?.value != true && player.isPlaying
+            castConnectionHandler?.isCasting?.value != true && player.isPlaying &&
+            player.currentMediaItem?.mediaId?.let(ExperimentalAudioSources::isMediaId) != true
 
     // the blend lasts as long as the fade's Length slider says, not a fixed second and a half
     private fun blendLengthMs(): Long = transport.lengthMs.toLong().coerceAtLeast(SkipBlendMinMs)
@@ -6191,7 +6215,7 @@ class MusicService :
             !player.hasNextMediaItem() -> return false
             else -> player.nextMediaItemIndex
         }
-        if (target == C.INDEX_UNSET) return false
+        if (target == C.INDEX_UNSET || ExperimentalAudioSources.isMediaId(player.getMediaItemAt(target).mediaId)) return false
         crossfadeTriggerJob?.cancel()
         crossfadeTo(target, blendLengthMs(), skipCurve = true)
         return true
@@ -6200,6 +6224,7 @@ class MusicService :
     // a song tapped in the queue or swiped back to blends in the same way; it may not be fetched ahead, so the old song plays on until it starts
     private fun blendJump(index: Int): Boolean {
         if (!canBlendSkip() || index == C.INDEX_UNSET || index >= player.mediaItemCount || index == player.currentMediaItemIndex) return false
+        if (ExperimentalAudioSources.isMediaId(player.getMediaItemAt(index).mediaId)) return false
         crossfadeTriggerJob?.cancel()
         crossfadeTo(index, blendLengthMs(), skipCurve = true)
         return true
@@ -6207,7 +6232,7 @@ class MusicService :
 
     // a song picked from a list: one the queue starts with crosses over at once, the rest of its queue loading in behind it
     private fun blendIntoQueue(queue: Queue): Boolean {
-        if (!canBlendSkip()) return false
+        if (!canBlendSkip() || queue.firstSongId?.let(ExperimentalAudioSources::isMediaId) == true) return false
         crossfadeTriggerJob?.cancel()
         // read before the players swap, so the user's queue comes across in the order it was in
         val manual = upcomingManualItems()
@@ -6222,7 +6247,7 @@ class MusicService :
     // the next song always gets its first seconds fetched ahead so a skip starts at once, and "blend skips" adds the one before and more coming up
     // No new provider or alternate access path. Use the existing player and source stack.
     private fun externalSourceFirst(): Boolean {
-        val first = sourceModules.order.value.firstOrNull { sourceModules.isEnabled(it) }
+        val first = sourceModules.order.value.firstOrNull { !ExperimentalAudioSources.isSource(it) && sourceModules.isEnabled(it) }
         return first != null && first != com.mochyy.mochymusic.modules.SourceModules.YouTubeId
     }
 
@@ -6405,6 +6430,7 @@ class MusicService :
 
     // reads a song's first bytes through the player's own data source, which keeps them in the player's cache
     private suspend fun warmStart(mediaId: String) {
+        if (ExperimentalAudioSources.isMediaId(mediaId)) return
         currentCoroutineContext().ensureActive()
         if (playerCache.isCached(mediaId, 0, PrefetchBytes)) return
         val source = createDataSourceFactory().createDataSource()
@@ -6736,12 +6762,32 @@ class MusicService :
 
     // the first provider in the order that is on, hasn't failed on this song and has it, null hands it to the backend and none left throws
     private suspend fun routeStream(mediaId: String): com.mochyy.mochymusic.playback.custom.CustomStreamResult? {
+        // Experimental tracks never use offline/cached substitutes or unknown explicit content.
+        if (ExperimentalAudioSources.isMediaId(mediaId) &&
+            (com.mochyy.mochymusic.utils.OfflineMode.isOn || dataStore.get(HideExplicitKey, false)))
+            throw com.mochyy.mochymusic.playback.custom.NoProviderException("Experimental streaming unavailable in offline or explicit-filter mode")
         // offline no provider is asked, the song plays if cached and is skipped if not
         if (com.mochyy.mochymusic.utils.OfflineMode.isOn) return null
         // streaming unplugged in app manager: a song kept on the phone still plays from its copy, anything else is skipped with the reason
         if (!mediaId.startsWith("LOCAL_") && !com.mochyy.mochymusic.modules.graph.AppRoutes.isLive(com.mochyy.mochymusic.modules.graph.Slot.Stream)) {
-            if (isFullyDownloaded(mediaId) || isFullyCached(mediaId)) return null
+            if (!ExperimentalAudioSources.isMediaId(mediaId) && (isFullyDownloaded(mediaId) || isFullyCached(mediaId))) return null
             throw com.mochyy.mochymusic.playback.custom.NoProviderException("streaming is unplugged in App Manager")
+        }
+        // Explicit experimental recordings are resolved only by their own source and
+        // matched ID. No cross-provider title guessing, cache reuse, or YouTube fallback.
+        ExperimentalAudioSources.sourceOfMediaId(mediaId)?.let { sourceId ->
+            val trackId = ExperimentalAudioSources.trackId(sourceId, mediaId)
+            val module = sourceModules.module(sourceId)
+            if (trackId != null && module != null && sourceModules.isUsableForStream(sourceId)) {
+                val query = trackQueryOf(mediaId)
+                val stream = if (query != null) withTimeoutOrNull(5000L) {
+                    resolveWith(module, mediaId, query.copy(videoId = mediaId))
+                } else null
+                if (stream != null && stream.matched.id == trackId &&
+                    stream.format == com.mochyy.mochymusic.module.StreamFormat.Progressive && stream.drm == null)
+                    return moduleStream(mediaId, module, stream)
+            }
+            throw com.mochyy.mochymusic.playback.custom.NoProviderException("Selected experimental recording is unavailable")
         }
         // Explicitly selected tracks from the user's own Navidrome library
         // keep their original service identity instead of going through YouTube.
@@ -7186,6 +7232,10 @@ class MusicService :
         }
 
         override fun crossmixBlocker(hasCustomTransition: Boolean): String? {
+            val nextIndex = player.nextMediaItemIndex
+            if (player.currentMediaItem?.mediaId?.let(ExperimentalAudioSources::isMediaId) == true ||
+                (nextIndex in 0 until player.mediaItemCount && ExperimentalAudioSources.isMediaId(player.getMediaItemAt(nextIndex).mediaId)))
+                return "Experimental source: direct playback only"
             if (!audioProfile.value.allowNativeCrossmix) return "CrossMix is suspended by the Qore audio profile"
             when {
                 isCrossfading -> return "A plain crossfade is running"

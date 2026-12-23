@@ -9,7 +9,6 @@ import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.module.catalog.CatalogItem
 import com.mochyy.mochymusic.module.catalog.SearchFilter
 import com.mochyy.mochymusic.module.catalog.SongItem
-import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.module.catalog.filterExplicit
 import com.mochyy.mochymusic.module.catalog.filterVideoSongs
 import com.mochyy.mochymusic.module.catalog.MediaUrlParser
@@ -20,6 +19,7 @@ import com.mochyy.mochymusic.db.entities.SearchHistory
 import com.mochyy.mochymusic.importer.ImportMatches
 import com.mochyy.mochymusic.importer.ImportSource
 import com.mochyy.mochymusic.importer.TrackMatcher
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
@@ -56,36 +56,9 @@ constructor(
                     // Never show the previous query's results while the new lookup is pending.
                     _viewState.value = SearchSuggestionViewState(isLoading = query.isNotBlank())
                     if (query.isBlank()) {
-                        // If Home hasn't populated the user recommendation cache yet, lazily warm it from the active pack
-                        if (UserRecommendationsCache.songs.value.isEmpty() &&
-                            !com.mochyy.mochymusic.utils.OfflineMode.isOn &&
-                            CatalogBackend.isAvailable.value
-                        ) {
-                            viewModelScope.launch(Dispatchers.IO) {
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                                val homeSongs = CatalogBackend.home().getOrNull()?.sections
-                                    ?.filterNot { it.isSpeedDial }
-                                    ?.flatMap { it.items.filterIsInstance<SongItem>() }
-                                    ?.distinctBy { it.id }
-                                    ?.filterExplicit(hideExplicit)
-                                    ?.filterVideoSongs(hideVideoSongs)
-                                    ?.take(12)
-                                    .orEmpty()
-                                if (homeSongs.isNotEmpty() && UserRecommendationsCache.songs.value.isEmpty()) {
-                                    UserRecommendationsCache.songs.value = homeSongs
-                                }
-                            }
-                        }
-                        combine(
-                            database.searchHistory(),
-                            UserRecommendationsCache.songs,
-                        ) { history, userRecs ->
-                            SearchSuggestionViewState(
-                                history = history,
-                                recommendedSongs = userRecs.take(8),
-                                isLoading = false,
-                            )
+                        // Blank search is history only. Home owns its recommendations.
+                        database.searchHistory().map { history ->
+                            SearchSuggestionViewState(history = history, isLoading = false)
                         }
                     } else {
                         val activeService = if (!com.mochyy.mochymusic.utils.OfflineMode.isOn) {
@@ -94,9 +67,12 @@ constructor(
 
                         if (activeService != null) {
                             // Active service module (Spotify, Apple Music, etc.) directly powers live search suggestions
+                            val experimental = ExperimentalAudioSources.isSource(activeService.serviceId)
+                            // Experimental providers do not guarantee explicit-content metadata.
+                            val hideUnverified = experimental && context.dataStore.get(HideExplicitKey, false)
                             delay(180)
                             val searchRes = withContext(Dispatchers.IO) {
-                                runCatching { activeService.search(query, limit = 8) }.getOrNull()
+                                if (hideUnverified) null else runCatching { activeService.search(query, limit = 8) }.getOrNull()
                             }
                             val queries = buildList {
                                 searchRes?.artists?.take(3)?.forEach { add(it.name) }
@@ -110,12 +86,14 @@ constructor(
                                 ServiceIds.NAVIDROME -> ImportSource.NAVIDROME
                                 else -> ImportSource.OTHER
                             }
-                            val matcher = if (CatalogBackend.isAvailable.value) {
+                            val matcher = if (!experimental && CatalogBackend.isAvailable.value) {
                                 TrackMatcher(ImportMatches.get(context), importSource)
                             } else null
                             val matchedItems = withContext(Dispatchers.IO) {
                                 try {
-                                    searchRes?.tracks?.take(4)?.map { track ->
+                                    searchRes?.tracks
+                                        ?.filter { !experimental || ExperimentalAudioSources.validTrackId(activeService.serviceId, it.id) }
+                                        ?.take(4)?.map { track ->
                                         ServiceHomeProvider.toPlayableSongItem(track, activeService.serviceId, matcher)
                                     }.orEmpty().distinctBy { it.id }
                                 } finally {
@@ -187,7 +165,7 @@ constructor(
 
                             val allMatchedSongs = CatalogSearchQuality.suggestions(query, suggestedSongs + extraSongMatches)
                             val topMatches = allMatchedSongs.filter { CatalogSearchQuality.credible(query, it) }.take(3)
-                            // Home recommendations belong only to an empty search field.
+                            // Keep additional matches for this query, not generic Home recommendations.
                             val recSongs = (allMatchedSongs + rawItems.filterIsInstance<SongItem>())
                                 .distinctBy { it.id }.filter { candidate ->
                                     topMatches.none { it.id == candidate.id } &&

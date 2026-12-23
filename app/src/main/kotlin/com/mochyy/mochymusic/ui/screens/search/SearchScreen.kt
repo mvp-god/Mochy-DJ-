@@ -530,6 +530,16 @@ internal fun SearchActiveContent(
             }
         }
     }
+    val playSong: (SongItem) -> Unit = { song ->
+        when {
+            com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(song.id) ->
+                playerConnection?.playQueue(
+                    ListQueue(title = song.title, items = listOf(song.toMediaItem()), restrictAutoplay = true),
+                )
+            offlineMode -> playFromLibrary(song)
+            else -> playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+        }
+    }
     val catalogAvailable by com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.collectAsState()
     val localOnly = offlineMode || !catalogAvailable
     val bottomInset = LocalPlayerAwareWindowInsets.current
@@ -544,7 +554,7 @@ internal fun SearchActiveContent(
             bottom = bottomInset + 24.dp,
         ),
     ) {
-        if (query.isEmpty()) {
+        if (query.isBlank()) {
             if (state.history.isNotEmpty()) {
                 item(key = "history_header") {
                     SearchSectionHeader(title = stringResource(R.string.search_history))
@@ -568,28 +578,6 @@ internal fun SearchActiveContent(
                     )
                 }
             }
-            if (state.recommendedSongs.isNotEmpty()) {
-                item(key = "empty_recs_header") {
-                    if (state.history.isNotEmpty()) Spacer(modifier = Modifier.height(10.dp))
-                    SearchSectionHeader(title = stringResource(R.string.search_recommended_for_you))
-                }
-                items(
-                    items = state.recommendedSongs,
-                    key = { "empty_rec_${it.id}" },
-                    contentType = { "ytItem" },
-                ) { song ->
-                    SuggestionResultRow(
-                        item = song,
-                        onClick = {
-                            if (offlineMode) {
-                                playFromLibrary(song)
-                            } else {
-                                playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                            }
-                        },
-                    )
-                }
-            }
         } else {
             if (state.topMatches.isNotEmpty()) {
                 item(key = "top_matches_header") {
@@ -602,13 +590,7 @@ internal fun SearchActiveContent(
                 ) { song ->
                     TopMatchSongPill(
                         song = song,
-                        onClick = {
-                            if (offlineMode) {
-                                playFromLibrary(song)
-                            } else {
-                                playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                            }
-                        },
+                        onClick = { playSong(song) },
                     )
                 }
             }
@@ -616,7 +598,7 @@ internal fun SearchActiveContent(
             if (state.recommendedSongs.isNotEmpty()) {
                 item(key = "song_recs_header") {
                     Spacer(modifier = Modifier.height(10.dp))
-                    SearchSectionHeader(title = stringResource(R.string.search_recommended_songs))
+                    SearchSectionHeader(title = stringResource(R.string.search_more_results))
                 }
                 items(
                     items = state.recommendedSongs,
@@ -625,13 +607,7 @@ internal fun SearchActiveContent(
                 ) { song ->
                     SuggestionResultRow(
                         item = song,
-                        onClick = {
-                            if (offlineMode) {
-                                playFromLibrary(song)
-                            } else {
-                                playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                            }
-                        },
+                        onClick = { playSong(song) },
                     )
                 }
             }
@@ -671,11 +647,7 @@ internal fun SearchActiveContent(
                         item = item,
                         onClick = {
                             when (item) {
-                                is SongItem -> if (offlineMode) {
-                                    playFromLibrary(item)
-                                } else {
-                                    playerConnection?.playQueue(YouTubeQueue.radio(item.toMediaMetadata()))
-                                }
+                                is SongItem -> playSong(item)
 
                                 is AlbumItem -> navController.navigate("album/${item.id}")
                                 is ArtistItem -> navController.navigate("artist/${item.id}")

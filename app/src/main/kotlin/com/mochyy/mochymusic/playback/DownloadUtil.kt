@@ -146,6 +146,10 @@ constructor(
         ) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
 
+            // Experimental catalog access is streaming-only; never replace a provider ID with a different download.
+            if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(mediaId))
+                throw java.io.IOException("Experimental source supports streaming only; download unavailable")
+
             // an imported file has no online copy: looking it up by name downloaded some other recording under its id
             if (mediaId.startsWith("LOCAL_")) throw java.io.IOException("$mediaId is a file on this phone, there's nothing to download")
 

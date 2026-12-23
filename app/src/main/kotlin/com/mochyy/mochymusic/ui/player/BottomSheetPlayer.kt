@@ -100,6 +100,7 @@ import com.mochyy.mochymusic.ui.player.flagship.FlagshipLandscape
 import com.mochyy.mochymusic.ui.player.flagship.FlagshipPillLook
 import com.mochyy.mochymusic.ui.player.flagship.FlagshipPillMorphSurface
 import com.mochyy.mochymusic.ui.player.flagship.FlagshipTransportRow
+import com.mochyy.mochymusic.ui.player.flagship.SignatureTransportGeometry
 import com.mochyy.mochymusic.ui.player.flagship.ControlsShade
 import com.mochyy.mochymusic.ui.player.flagship.CoverFrost
 import com.mochyy.mochymusic.ui.player.flagship.flagshipBarFootprint
@@ -1480,6 +1481,12 @@ private fun PlayerSheet(
             val gapAboveButtons = transportSpacer + SeekBarLift + controlsDrawShift
             val gapBelowButtons = transportGap.coerceAtLeast(0.dp)
             val buttonsLift = (gapAboveButtons - gapBelowButtons) / 2f
+            // Keep the seek/metadata column anchored: transfer part of the spacer
+            // beneath the row instead of moving the entire control column upward.
+            val compactSignatureTransport = signaturePortrait && !lyricsMounted && !studioEngaged
+            val compactTransportLift = if (compactSignatureTransport) {
+                SignatureTransportGeometry.lift(transportSpacer.value, (gapAboveButtons - buttonsLift).value).dp
+            } else 0.dp
             // how far the editor's hold may move the controls, and pull the card taller
             androidx.compose.runtime.SideEffect {
                 layoutTweaks.setLimits(
@@ -1495,7 +1502,7 @@ private fun PlayerSheet(
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
-                    .padding(bottom = belowControls + transportGap.coerceAtLeast(0.dp))
+                    .padding(bottom = belowControls + transportGap.coerceAtLeast(0.dp) + compactTransportLift)
                     // where the editor's hold put them; only placed, so a drag never recomposes
                     .offset { androidx.compose.ui.unit.IntOffset(0, layoutTweaks.controlsOffset().roundToInt()) }
                     .graphicsLayer {
@@ -1778,7 +1785,7 @@ private fun PlayerSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(transportSpacer))
+                Spacer(modifier = Modifier.height(transportSpacer - compactTransportLift))
 
                 val transportModifier = Modifier
                     // the editor moves the seek bar; the buttons follow it halfway, and meet a taller card halfway, so they stay in the middle
@@ -1792,11 +1799,13 @@ private fun PlayerSheet(
                 if (isFlagship) {
                     // the queue flag flips as its page opens; read here it recomposes the row alone
                     com.mochyy.mochymusic.ui.utils.OwnScope {
-                    val transportUsesGlass = signaturePortrait && !lyricsMounted && !studioEngaged
+                    val transportUsesGlass = compactSignatureTransport
                     val transportShape = RoundedCornerShape(40.dp)
+                    val signatureSidePadding = ((screenWidth - 240.dp) / 2f).coerceIn(0.dp, 14.dp)
                     val fallback = Color.White.copy(alpha = 0.10f)
                     if (transportUsesGlass && transportLensEnabled && transition.page == PlayerPage.NONE) {
-                        Box(transportModifier.padding(horizontal = 14.dp).clip(transportShape)) {
+                        Box(transportModifier.align(Alignment.CenterHorizontally).padding(horizontal = signatureSidePadding)
+                            .widthIn(max = SignatureTransportGeometry.MaxWidth.dp).clip(transportShape)) {
                             com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox(
                                 state = signatureMediaGlass,
                                 area = QoreGlassArea.Player,
@@ -1809,13 +1818,16 @@ private fun PlayerSheet(
                             // touch targets and icons never pass through the RenderEffect.
                             FlagshipTransportRow(
                                 layout = transportLayout,
+                                signatureCompact = true,
                                 queueOpen = showQueue,
                                 onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
                             )
                         }
                     } else {
                         val transportGlass = if (transportUsesGlass) Modifier
-                            .padding(horizontal = 14.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .padding(horizontal = signatureSidePadding)
+                            .widthIn(max = SignatureTransportGeometry.MaxWidth.dp)
                             .qoreGlassSurface(
                                 shape = transportShape,
                                 fallback = fallback,
@@ -1828,6 +1840,7 @@ private fun PlayerSheet(
                             queueOpen = showQueue,
                             onQueue = { if (showQueue) transition.close() else transition.open(PlayerPage.QUEUE) },
                             modifier = transportModifier.then(transportGlass),
+                            signatureCompact = compactSignatureTransport,
                         )
                     }
                     }

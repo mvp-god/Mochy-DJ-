@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_jamendo_description">Música independiente experimental. Activa y elige Jamendo en Búsqueda. Requiere tu Client ID de desarrollador registrado. Se solicita FLAC si está disponible; el reproductor mide la calidad real. Se conserva la atribución al artista y a Jamendo. Solo escucha personal, sin descargas ni mezclas. No disponible con el filtro de contenido explícito activado.</string>
+    <string name="hiqore_audius_description">Música independiente pública y experimental. Activa y elige Audius en Búsqueda. Solo reproducciones completas accesibles mediante su API oficial, hasta 320 kbps; la calidad real depende del proveedor. Sin contenido restringido, descargas ni mezclas. No disponible con el filtro de contenido explícito activado.</string>
+    <string name="hiqore_jamendo_client_id">Client ID de Jamendo</string>
+    <string name="hiqore_jamendo_client_hint">Client ID de desarrollador registrado</string>
+    <string name="hiqore_jamendo_client_description">Registra tu aplicación en https://devportal.jamendo.com/ e introduce su Client ID. No introduzcas el secreto de cliente ni la contraseña. Solo escucha personal no comercial; se aplican los límites del proveedor.</string>
+</resources>

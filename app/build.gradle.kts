@@ -36,8 +36,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.mvpgod.mochydj"
         minSdk = 24
         targetSdk = 37
-        versionCode = 30409
-        versionName = "3.4.4.2"
+        versionCode = 30410
+        versionName = "3.4.4.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -486,6 +486,7 @@ dependencies {
     implementation(project(":modules:pack"))
     implementation(project(":modules:monochrome"))
     implementation(project(":modules:jiosaavn"))
+    implementation(project(":modules:open-audio"))
     implementation(project(":modules:bridge"))
 
 

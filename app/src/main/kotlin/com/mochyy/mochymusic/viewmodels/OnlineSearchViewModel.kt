@@ -31,6 +31,7 @@ import com.mochyy.mochymusic.module.IntegrationArtist
 import com.mochyy.mochymusic.module.IntegrationSearchResult
 import com.mochyy.mochymusic.module.IntegrationTrack
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.module.catalog.SearchSummaryPage
 import com.mochyy.mochymusic.module.catalog.filterExplicit
 import com.mochyy.mochymusic.module.catalog.filterVideoSongs
@@ -132,7 +133,8 @@ constructor(
                 activeServiceName = activeMod.info.name
                 serviceSearching = true
                 val res = withContext(Dispatchers.IO) {
-                    runCatching { activeMod.search(query, limit = 25) }.getOrElse { IntegrationSearchResult() }
+                    if (ExperimentalAudioSources.isSource(activeMod.serviceId) && context.dataStore.get(HideExplicitKey, false)) IntegrationSearchResult()
+                    else runCatching { activeMod.search(query, limit = 25) }.getOrElse { IntegrationSearchResult() }
                 }
                 serviceResult = res
                 serviceSearching = false
@@ -192,7 +194,7 @@ constructor(
             !LocalMetadataCatalog.learningEnabled(context) ||
             context.dataStore.get(com.mochyy.mochymusic.constants.PauseListenHistoryKey, false) ||
             SearchQuality.words(query).size !in 2..10 || query.length > 180) return@withContext null
-        val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) && ServiceIntegrationBackend.isSignedIn(it) }
+        val providers = AppRoutes.searchSources().filter { AppRoutes.isService(it) && ServiceIntegrationBackend.isSignedIn(it) && !ExperimentalAudioSources.isSource(it) }
         val matches = ProviderSearchPolicy.search(query, providers) { id, text ->
             ServiceIntegrationBackend.search(id,text,limit = 20).tracks
         }
@@ -391,12 +393,14 @@ constructor(
     private fun playServiceTrackFrom(serviceId: String, track: IntegrationTrack, playerConnection: PlayerConnection) {
         if (serviceId !in AppRoutes.searchSources() || !ServiceIntegrationBackend.isSignedIn(serviceId)) return
         if (serviceId == ServiceIds.NAVIDROME && track.id.isNullOrBlank()) return
+        if (ExperimentalAudioSources.isSource(serviceId) &&
+            (!ExperimentalAudioSources.validTrackId(serviceId, track.id) || context.dataStore.get(HideExplicitKey, false))) return
         val importSource = importSourceOf(serviceId)
         val key = trackKey(track)
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) { serviceBusyTrackKey = key }
             try {
-                val matcher = if (serviceId != ServiceIds.NAVIDROME && CatalogBackend.isAvailable.value)
+                val matcher = if (serviceId != ServiceIds.NAVIDROME && !ExperimentalAudioSources.isSource(serviceId) && CatalogBackend.isAvailable.value)
                     TrackMatcher(ImportMatches.get(context), importSource) else null
                 val songItem = try {
                     ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher)
@@ -408,7 +412,8 @@ constructor(
                         playerConnection.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
                     } else {
                         playerConnection.playQueue(
-                            ListQueue(title = track.title, items = listOf(songItem.toMediaItem())),
+                            ListQueue(title = track.title, items = listOf(songItem.toMediaItem()),
+                                restrictAutoplay = ExperimentalAudioSources.isSource(serviceId)),
                         )
                     }
                 }
@@ -423,6 +428,7 @@ constructor(
     fun startServiceRadio(seed: IntegrationTrack, playerConnection: PlayerConnection) {
         val serviceId = activeServiceId ?: return
         val serviceName = activeServiceName ?: serviceId
+        if (ExperimentalAudioSources.isSource(serviceId)) return
         val importSource = importSourceOf(serviceId)
         val key = trackKey(seed)
         viewModelScope.launch(Dispatchers.IO) {
@@ -467,6 +473,7 @@ constructor(
     fun startArtistRadio(artist: IntegrationArtist, playerConnection: PlayerConnection) {
         val serviceId = activeServiceId ?: return
         val serviceName = activeServiceName ?: serviceId
+        if (ExperimentalAudioSources.isSource(serviceId)) return
         val importSource = importSourceOf(serviceId)
         val key = "artist:${artist.id}"
         viewModelScope.launch(Dispatchers.IO) {

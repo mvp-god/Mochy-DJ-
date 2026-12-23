@@ -13,6 +13,7 @@ import androidx.media3.datasource.TransferListener
 class LocalBypassDataSource(
     private val local: DataSource,
     private val cached: DataSource,
+    private val publicStreaming: DataSource? = null,
 ) : DataSource {
 
     private var opened: DataSource? = null
@@ -20,10 +21,16 @@ class LocalBypassDataSource(
     override fun addTransferListener(transferListener: TransferListener) {
         local.addTransferListener(transferListener)
         cached.addTransferListener(transferListener)
+        publicStreaming?.addTransferListener(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val source = if (isOnPhone(dataSpec.uri)) local else cached
+        val source = when {
+            isOnPhone(dataSpec.uri) -> local
+            com.mochyy.mochymusic.module.ExperimentalAudioSources.isStreamCacheKey(dataSpec.key) ->
+                requireNotNull(publicStreaming) { "Experimental stream has no uncached data source" }
+            else -> cached
+        }
         opened = source
         return source.open(dataSpec)
     }
@@ -46,8 +53,9 @@ class LocalBypassDataSource(
     class Factory(
         private val local: DataSource.Factory,
         private val cached: DataSource.Factory,
+        private val publicStreaming: DataSource.Factory? = null,
     ) : DataSource.Factory {
-        override fun createDataSource(): DataSource = LocalBypassDataSource(local.createDataSource(), cached.createDataSource())
+        override fun createDataSource(): DataSource = LocalBypassDataSource(local.createDataSource(), cached.createDataSource(), publicStreaming?.createDataSource())
     }
 
     companion object {

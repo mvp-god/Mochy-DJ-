@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.viewmodels
 
 import com.mochyy.mochymusic.module.IntegrationTrack
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,5 +34,31 @@ class ProviderSearchPolicyTest {
         assertFalse(ProviderSearchPolicy.directPersonalLibrary("navidrome","1",true,false))
         assertFalse(ProviderSearchPolicy.directPersonalLibrary("navidrome",null,true,true))
         assertFalse(ProviderSearchPolicy.directPersonalLibrary("spotify","1",true,true))
+    }
+    @Test fun experimentalDirectPlaybackOnlyForExactConfiguredIds() {
+        assertTrue(ProviderSearchPolicy.directPersonalLibrary("jamendo", "123", true, true))
+        assertTrue(ProviderSearchPolicy.directPersonalLibrary("audius", "mWB22", true, true))
+        assertFalse(ProviderSearchPolicy.directPersonalLibrary("audius", "mWB22", false, true))
+        assertFalse(ProviderSearchPolicy.directPersonalLibrary("jamendo", "123", true, false))
+        assertFalse(ProviderSearchPolicy.directPersonalLibrary("jamendo", "other", true, true))
+        assertFalse(ProviderSearchPolicy.directPersonalLibrary("audius", "../x", true, true))
+    }
+
+    @Test fun experimentalIdentityNeverAcceptsAnotherSourceOrMalformedId() {
+        assertEquals("123", ExperimentalAudioSources.trackId("jamendo", "svc:jamendo:123"))
+        assertEquals("mWB22", ExperimentalAudioSources.trackId("audius", "svc:audius:mWB22"))
+        assertNull(ExperimentalAudioSources.trackId("audius", "svc:jamendo:123"))
+        assertNull(ExperimentalAudioSources.trackId("jamendo", "svc:jamendo:../x"))
+        assertTrue(ExperimentalAudioSources.isMediaId("svc:jamendo:../x"))
+        assertFalse(ExperimentalAudioSources.isMediaId("svc:navidrome:123"))
+        assertFalse(ExperimentalAudioSources.isMediaId("youtube"))
+    }
+
+    @Test fun onlyExperimentalStreamsBypassPersistentAudioCaches() {
+        assertTrue(ExperimentalAudioSources.isStreamCacheKey("module|jamendo|svc:jamendo:123"))
+        assertTrue(ExperimentalAudioSources.isStreamCacheKey("module|audius|svc:audius:mWB22"))
+        assertFalse(ExperimentalAudioSources.isStreamCacheKey("module|navidrome|svc:navidrome:12"))
+        assertFalse(ExperimentalAudioSources.isStreamCacheKey("module|youtube|123"))
+        assertFalse(ExperimentalAudioSources.isStreamCacheKey(null))
     }
 }

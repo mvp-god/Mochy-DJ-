@@ -9,6 +9,7 @@ import com.mochyy.mochymusic.module.AccountState
 import com.mochyy.mochymusic.module.ModuleFeature
 import com.mochyy.mochymusic.module.ResolveResult
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.module.SourceModule
 import com.mochyy.mochymusic.module.SourceStream
 import com.mochyy.mochymusic.module.StreamFormat
@@ -81,14 +82,14 @@ class SourceModules @Inject constructor(
 
     private fun readDownloadOrder(): List<String> {
         val saved = prefs.getString("download_order", null)?.split(',')?.filter { it.isNotBlank() }
-        if (saved != null) return (saved + KnownOrder).distinct()
-        val copy = _order.value
+        if (saved != null) return (saved + KnownOrder).distinct().filterNot(ExperimentalAudioSources::isSource)
+        val copy = _order.value.filterNot(ExperimentalAudioSources::isSource)
         prefs.edit { putString("download_order", copy.joinToString(",")) }
         return copy
     }
 
     fun setDownloadOrder(ids: List<String>) {
-        val full = (ids + _downloadOrder.value).distinct()
+        val full = (ids + _downloadOrder.value).distinct().filterNot(ExperimentalAudioSources::isSource)
         prefs.edit { putString("download_order", full.joinToString(",")) }
         _downloadOrder.value = full
     }
@@ -109,7 +110,8 @@ class SourceModules @Inject constructor(
     fun isUsableForStream(id: String): Boolean = isUsable(id) && !AppRoutes.isPaused(Slot.Stream, id)
 
     /** whether [id] can give a download: active catalog pack when available, or a module when on and signed in */
-    fun isUsableForDownload(id: String): Boolean = (id == YouTubeId && CatalogBackend.isAvailable.value) || isUsable(id)
+    fun isUsableForDownload(id: String): Boolean = !ExperimentalAudioSources.isSource(id) &&
+        ((id == YouTubeId && CatalogBackend.isAvailable.value) || isUsable(id))
 
     fun nameOf(id: String): String = if (id == YouTubeId) {
         CatalogBackend.activeProviderName.value ?: "Catalog source"
@@ -164,7 +166,7 @@ class SourceModules @Inject constructor(
         val activeCatalogId = CatalogBackend.activeModuleId
         val asked = mutableListOf<String>()
         for (id in order) {
-            if (id in skip || !usable(id)) continue
+            if (id in skip || !usable(id) || ExperimentalAudioSources.isSource(id)) continue
             // the active catalog pack plays through the catalog slot, so it's tried where it sits in the list rather than being passed over until that slot
             if (id == activeCatalogId && YouTubeId in order && YouTubeId !in skip && usable(YouTubeId)) {
                 asked += YouTubeId
@@ -264,12 +266,14 @@ class SourceModules @Inject constructor(
         registry.refresh()
         val installed = registry.all().filter { ModuleFeature.AudioSource in it.adds }.map { it.info.id }
         slotIn(installed, _order.value, ::setOrder)
-        slotIn(installed, _downloadOrder.value, ::setDownloadOrder)
+        val newExperimental = installed.filter { ExperimentalAudioSources.isSource(it) && it !in _order.value }
+        if (newExperimental.isNotEmpty()) setOrder(_order.value + newExperimental)
+        slotIn(installed.filterNot(ExperimentalAudioSources::isSource), _downloadOrder.value, ::setDownloadOrder)
     }
 
     // a module installed since goes into an order just ahead of youtube
     private fun slotIn(installed: List<String>, current: List<String>, save: (List<String>) -> Unit) {
-        val missing = installed.filter { it !in current }
+        val missing = installed.filter { it !in current && !ExperimentalAudioSources.isSource(it) }
         if (missing.isEmpty()) return
         val at = current.indexOf(YouTubeId).let { if (it < 0) current.size else it }
         save(current.take(at) + missing + current.drop(at))

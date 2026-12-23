@@ -40,6 +40,8 @@ import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.screens.settings.importsync.clearWebSession
+import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -395,12 +397,15 @@ class ServiceIntegrationViewModel @Inject constructor(
     fun playTrack(track: IntegrationTrack, playerConnection: PlayerConnection?) {
         if (playerConnection == null) return
         val serviceId = _state.value.serviceId
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(serviceId) &&
+            (!com.mochyy.mochymusic.module.ExperimentalAudioSources.validTrackId(serviceId, track.id) ||
+                context.dataStore.get(com.mochyy.mochymusic.constants.HideExplicitKey, false))) return
         val source = importSourceFor(serviceId) ?: ImportSource.OTHER
         val key = trackBusyKey(track)
         viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(busyTrackKey = key) }
             try {
-                val matcher = if (CatalogBackend.isAvailable.value) TrackMatcher(ImportMatches.get(context), source) else null
+                val matcher = if (CatalogBackend.isAvailable.value && !com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(serviceId)) TrackMatcher(ImportMatches.get(context), source) else null
                 val songItem = try {
                     ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher)
                 } finally {
@@ -410,7 +415,8 @@ class ServiceIntegrationViewModel @Inject constructor(
                     if (CatalogBackend.isAvailable.value && !songItem.id.startsWith("svc:")) {
                         playerConnection.playQueue(YouTubeQueue.radio(songItem.toMediaMetadata()))
                     } else {
-                        playerConnection.playQueue(ListQueue(title = track.title, items = listOf(songItem.toMediaItem())))
+                        playerConnection.playQueue(ListQueue(title = track.title, items = listOf(songItem.toMediaItem()),
+                            restrictAutoplay = com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(serviceId)))
                     }
                 }
             } finally {
@@ -423,6 +429,7 @@ class ServiceIntegrationViewModel @Inject constructor(
         if (playerConnection == null) return
         val mod = module() ?: return
         val serviceId = mod.serviceId
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(serviceId)) return
         val source = importSourceFor(serviceId) ?: ImportSource.OTHER
         val key = trackBusyKey(seed)
         viewModelScope.launch(Dispatchers.IO) {
@@ -432,7 +439,7 @@ class ServiceIntegrationViewModel @Inject constructor(
                     mod.recommendations(seedTracks = listOfNotNull(seed.id), limit = 16)
                 }.getOrDefault(emptyList())
                 val tracks = (listOf(seed) + recs).distinctBy { it.id ?: "${it.title}|${it.artist}" }
-                val matcher = if (CatalogBackend.isAvailable.value) TrackMatcher(ImportMatches.get(context), source) else null
+                val matcher = if (CatalogBackend.isAvailable.value && !com.mochyy.mochymusic.module.ExperimentalAudioSources.isSource(serviceId)) TrackMatcher(ImportMatches.get(context), source) else null
                 val gate = Semaphore(4)
                 val items = try {
                     coroutineScope {

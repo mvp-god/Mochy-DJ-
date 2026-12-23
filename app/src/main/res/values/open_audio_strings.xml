@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hiqore_jamendo_description">Experimental independent music. Enable and select Jamendo in Search. Requires your registered developer Client ID. FLAC requested where available; actual quality is measured by the player. Artist and Jamendo attribution are retained. Personal streaming only, no downloads or mixes. Unavailable while the explicit-content filter is enabled.</string>
+    <string name="hiqore_audius_description">Experimental independent public music. Enable and select Audius in Search. Only accessible full streams via its official API, up to 320 kbps; actual quality depends on the provider. No gated content, downloads or mixes. Unavailable while the explicit-content filter is enabled.</string>
+    <string name="hiqore_jamendo_client_id">Jamendo Client ID</string>
+    <string name="hiqore_jamendo_client_hint">Registered developer Client ID</string>
+    <string name="hiqore_jamendo_client_description">Register your app at https://devportal.jamendo.com/ and enter its Client ID. Do not enter a client secret or password. Personal non-commercial streaming only; provider limits apply.</string>
+</resources>

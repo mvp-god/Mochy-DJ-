@@ -5,6 +5,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.module.ModuleChoice
+import com.mochyy.mochymusic.module.ModuleField
+import com.mochyy.mochymusic.module.ExperimentalAudioSources
 import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.module.jiosaavn.JioSaavnModule
 import com.mochyy.mochymusic.module.monochrome.MonochromeModule
@@ -22,10 +24,20 @@ internal fun builtInModuleDescription(entry: ModuleEntry): String {
         ServiceIds.SPOTIFY -> R.string.builtin_module_spotify_description
         MonochromeModule.Id -> R.string.builtin_module_monochrome_description
         JioSaavnModule.Id -> R.string.builtin_module_jiosaavn_description
+        ExperimentalAudioSources.Jamendo -> R.string.hiqore_jamendo_description
+        ExperimentalAudioSources.Audius -> R.string.hiqore_audius_description
         else -> return entry.module.info.description
     }
     return stringResource(resource)
 }
+
+@Composable
+internal fun builtInModuleField(entry: ModuleEntry, field: ModuleField): ModuleField =
+    if (entry.origin == ModuleOrigin.BuiltIn && entry.id == ExperimentalAudioSources.Jamendo && field.id == "client_id")
+        field.copy(label = stringResource(R.string.hiqore_jamendo_client_id),
+            hint = stringResource(R.string.hiqore_jamendo_client_hint),
+            description = stringResource(R.string.hiqore_jamendo_client_description))
+    else field
 
 // outside modules and choices we don't know keep their own text, new options included
 @Composable
