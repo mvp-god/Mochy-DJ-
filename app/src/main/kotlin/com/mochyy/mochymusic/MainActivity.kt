@@ -630,26 +630,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val visualPower = remember { getSystemService(android.os.PowerManager::class.java) }
-        var visualSaver by remember { mutableStateOf(visualPower?.isPowerSaveMode == true) }
-        var visualThermal by remember {
-            mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0)
-        }
+        val initialVisualPressure = remember { com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.pressure(this@MainActivity) }
+        var visualSaver by remember { mutableStateOf(initialVisualPressure.saver) }
+        var visualThermal by remember { mutableStateOf(initialVisualPressure.effectiveThermal) }
         var visualForeground by remember {
             mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         }
-        // Same tested recovery policy as optional playback work. Restart observation after
-        // backgrounding rather than counting time when thermal state was not being sampled.
-        LaunchedEffect(visualPower) {
+        // Reuse the shared cached pressure/thermal hysteresis, not an independent controller.
+        LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 visualForeground = true
-                val recovery = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.ThermalRecovery()
-                recovery.update(visualThermal, android.os.SystemClock.elapsedRealtime())
                 try {
                     while (true) {
-                        visualSaver = visualPower?.isPowerSaveMode == true
-                        val raw = if (android.os.Build.VERSION.SDK_INT >= 29) visualPower?.currentThermalStatus ?: 0 else 0
-                        visualThermal = recovery.update(raw, android.os.SystemClock.elapsedRealtime())
+                        val pressure = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.pressure(this@MainActivity)
+                        visualSaver = pressure.saver
+                        visualThermal = pressure.effectiveThermal
                         delay(5_000L)
                     }
                 } finally {

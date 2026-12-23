@@ -57,14 +57,9 @@ private const val MaxLeadMs = 3_000L
 private const val LingerMs = 1_500L
 
 // a small buffer: quick to start, light on memory, still enough to ride out a short slowdown
-private const val MinBufferMs = 12_000
-private const val MaxBufferMs = 40_000
 private const val BufferToStartMs = 800
 private const val BufferToResumeMs = 1_600
 
-// auto drops a size when the decoder throws away this many frames within the window, the way a weak tv box falls behind on 1080p
-private const val DroppedFramesToStepDown = 45
-private const val DroppedWindowMs = 10_000L
 
 // auto never steps below this, a smaller picture than that isn't worth showing
 private const val SmallestStepDown = 360
@@ -141,7 +136,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var seekStartedAt = 0L
     private var seekLatencyMs = 600.0
     private var speed = 1f
-    private var released = false
+    @Volatile private var released = false
     private var selectionRevision = Long.MIN_VALUE
     private var frameNotBeforeMs = 0L
     @Volatile private var frameEpoch = 0
@@ -205,6 +200,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             val lines = streams?.let { s -> (s.tracks + s.sharpTracks).firstOrNull { it.width == videoSize.width && it.height == videoSize.height } }
                 ?.lines ?: videoLines(videoSize.width, videoSize.height)
+            VisualPlaybackDiagnostics.resolution(lines)
             main.post {
                 aspect = ratio
                 playingLines = lines
@@ -212,10 +208,12 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            VisualPlaybackDiagnostics.playerError()
+            val decoderError = isDecoderError(error)
+            VisualPlaybackDiagnostics.playerError(decoder = decoderError,
+                network = error.errorCode in 2001..2004)
             invalidateFrame()
             // fresh links won't help a decoder that can't take this size, a smaller one usually plays
-            if (isDecoderError(error) && stepDown()) return
+            if (decoderError && stepDown()) return
             main.post { requestRecovery() }
         }
     }
@@ -236,7 +234,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
         // media3 reports drops in batches with the time they piled up over, so a batch this big this fast is a decoder falling behind, not a hiccup
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
-            if (droppedFrames >= DroppedFramesToStepDown && elapsedMs in 1..DroppedWindowMs) stepDown()
+            VisualPlaybackDiagnostics.droppedFrames(droppedFrames)
+            if (VideoRecoveryPolicy.shouldStepDown(droppedFrames, elapsedMs)) stepDown()
         }
     }
 
@@ -245,9 +244,11 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         failures = 0
     }
 
-    fun requestRecovery(onlyIfNoFailure: Boolean = false) {
-        if (onlyIfNoFailure && failures != 0) return
-        failures = VideoRecoveryPolicy.nextFailure(failures)
+    fun requestRecovery(onlyIfNoFailure: Boolean = false, watchdog: Boolean = false) {
+        if (released || (onlyIfNoFailure && failures != 0)) return
+        val next = VideoRecoveryPolicy.nextFailure(failures)
+        if (watchdog && next != failures) VisualPlaybackDiagnostics.watchdogRecovery()
+        failures = next
     }
 
     fun load(
@@ -274,7 +275,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 attemptSongId = songId
                 main.post { failures = 0 }
             }
-            val p = player ?: buildPlayer().also { player = it }
+            val p = player ?: buildPlayer().also {
+                player = it
+                VisualPlaybackDiagnostics.playerStarted()
+            }
             val previousKey = this.visualKey
             val sameVisual = visualKey != null && visualKey == previousKey
             val keyChanged = visualKey != previousKey
@@ -286,8 +290,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             if (visualKey != null) applyIndependentPlayback(p)
             // Identical streams are reusable while healthy, but not after a playback error.
             val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
-            val manualRestart = newAttempt && (!hadFrame || p.playbackState != Player.STATE_READY)
-            if (!retry && !manualRestart && !keyChanged && this.streams == streams && reusable) return@post
+            if (!VideoRecoveryPolicy.needsReload(retry, keyChanged || this.streams != streams,
+                    reusable, newAttempt, hadFrame && p.playbackState == Player.STATE_READY)) return@post
             VisualPlaybackDiagnostics.load(independent = visualKey != null, retry = retry,
                 restored = visualKey != null && visualPosition > 0L)
             this.streams = streams
@@ -307,6 +311,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     fun setQuality(quality: VideoQuality, autoCap: Int) = handler.post {
         if (released || (this.quality == quality && this.autoCap == autoCap)) return@post
+        // A newly selected manual resolution is explicit, not governed by past
+        // AUTO drops. A genuine decoder error may still trigger safe fallback.
+        if (this.quality != quality && quality != VideoQuality.AUTO) decoderCap = Int.MAX_VALUE
         this.quality = quality
         this.autoCap = autoCap
         val p = player ?: return@post
@@ -315,6 +322,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         // a whole-file video can't change size by itself, nor can a manifest change codec: load the other one right where the picture is
         val otherFamily = s.tracksFor(capLines()) !== loadedFamily
         if (otherFamily || (wholeFileLines != 0 && s.trackFor(capLines())?.lines != wholeFileLines)) {
+            VisualPlaybackDiagnostics.qualityReload()
             invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
             p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
@@ -366,13 +374,17 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     internal fun release() = handler.post {
+        if (released) return@post
         saveVisualPosition()
         released = true
         frameSurface = null
         invalidateFrame()
         player?.removeAnalyticsListener(frameWatch)
         player?.removeListener(listener)
-        player?.release()
+        player?.let {
+            it.release()
+            VisualPlaybackDiagnostics.playerStopped()
+        }
         player = null
         surfaces.values.forEach { it.release() }
         surfaces.clear()
@@ -386,7 +398,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             .setLooper(handler.looper)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(MinBufferMs, MaxBufferMs, BufferToStartMs, BufferToResumeMs)
+                    .setBufferDurationsMs(VideoRecoveryPolicy.VideoMinBufferMs, VideoRecoveryPolicy.VideoMaxBufferMs,
+                        BufferToStartMs, BufferToResumeMs)
+                    .setTargetBufferBytes(VideoRecoveryPolicy.VideoBufferBytes)
                     .build()
             )
             .build()
@@ -420,6 +434,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         applyQuality(p)
         // a manifest drops the size by itself on the new cap; a failed player, a whole file or another codec has to load again
         if (p.playerError != null || wholeFileLines != 0 || s.tracksFor(capLines()) !== loadedFamily) {
+            VisualPlaybackDiagnostics.qualityReload()
             invalidateFrame()
             seekStartedAt = SystemClock.elapsedRealtime()
             p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
@@ -544,6 +559,9 @@ object YouTubeVideoSessions {
     fun acquire(context: Context, videoId: String): YouTubeVideoSession {
         // only one video plays at a time: one left waiting for a hand-over that didn't come goes as another starts
         entries.entries.removeAll { (id, other) ->
+            // A still-mounted view can briefly overlap during a player handoff.
+            // Never retire its remembered session on the main thread; release it
+            // immediately when its last reader disposes if a newer ID is active.
             val idle = id != videoId && other.users == 0
             if (idle) {
                 other.pendingRelease?.let(main::removeCallbacks)
@@ -564,6 +582,14 @@ object YouTubeVideoSessions {
         val entry = entries[session.videoId]?.takeIf { it.session === session } ?: return
         entry.users -= 1
         if (entry.users > 0) return
+        // The grace window exists only to reuse the same video across a UI
+        // handoff. Do not retain an idle decoder beside a newer visible video.
+        if (showing != null && showing !== session) {
+            entry.pendingRelease?.let(main::removeCallbacks)
+            entries.remove(session.videoId)
+            session.release()
+            return
+        }
         if (showing === session) showing = null
         val drop = Runnable {
             if (entry.users == 0 && entries[session.videoId] === entry) {

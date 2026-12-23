@@ -6,6 +6,23 @@ internal object VideoRecoveryPolicy {
     const val LookupTimeoutMs = 10_000L
     private const val FrameTimeoutMs = 15_000L
 
+    // The separate muted video player must not claim the full Media3 default video budget.
+    const val VideoBufferBytes = 24 * 1024 * 1024
+    const val VideoMinBufferMs = 8_000
+    const val VideoMaxBufferMs = 24_000
+
+    fun backgroundAutoCap(constrained: Boolean): Int = if (constrained) 480 else 720
+
+    // A sustained drop batch counts; isolated drops and a release-induced giant time
+    // interval do not trigger a quality switch. Existing decoder fallback is monotonic.
+    fun shouldStepDown(drops: Int, elapsedMs: Long): Boolean =
+        elapsedMs in 1_000L..10_000L && drops >= 18 && drops * 1_000L >= elapsedMs * 2L
+
+    // Explicit/healthy same-source reattachments resume without a transport rebuild.
+    fun needsReload(retry: Boolean, changed: Boolean, reusable: Boolean, newAttempt: Boolean, ready: Boolean): Boolean =
+        retry || changed || !reusable || (newAttempt && !ready)
+
+
     fun exhausted(failures: Int): Boolean = failures > MaxRefreshes
     fun retryBackoffMs(failures: Int): Long = 1_000L * failures * failures
 

@@ -186,4 +186,47 @@ class QoreBugReportTest {
         assertTrue(report.contains("Canvas policy skips: 4"))
         assertTrue(QoreBugReport.render(base).contains("Independent video loads: Unavailable"))
     }
+
+    @Test fun advisoryAndFrameMetricsRemainSeparateFromAndroidStatusAndVideoFps() {
+        val report = QoreBugReport.render(base.copy(
+            device = QoreDiagnosticSnapshot(10_000, 170.0, 590254, null, false, 0, false, 95, 39.8, null,
+                windowFrames = QoreFrameTimingSnapshot(8, 5, 2, 34.1, 1)),
+            thermalPressure = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.Pressure(
+                0, 1, false, .85f, 39.8f, .6f, true),
+            nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot(
+                2, 0, 0, 2, 7680, retrySkips = 4),
+            visual = com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot(
+                3, 2, 0, 1, 2, 0, 1, decoderErrors = 2, networkErrors = 3, otherErrors = 1,
+                qualityReloads = 1, watchdogRecoveries = 1, activeVideoPlayers = 1,
+                droppedVideoFrames = 20, effectiveVideoLines = 480),
+        ))
+        for (expected in listOf(
+            "Thermal status (Android 0–6): 0",
+            "Optional-work effective thermal level (0–6): 1",
+            "Early advisory heat protection: true",
+            "Measured UI frames (excluding first draw): 8",
+            "Frames with Android deadline: 5",
+            "Late UI frames: 2", "Longest UI frame (ms): 34.10",
+            "Missed metrics callbacks (not dropped video frames): 1",
+            "Native interrupted-source cooldown skips: 4",
+            "Video decoder errors: 2", "Video network errors: 3", "Other video errors: 1",
+            "Video quality reloads: 1", "Video watchdog recoveries: 1",
+            "Active video player sessions: 1", "Dropped video frames: 20", "Effective video lines: 480",
+        )) assertTrue(expected, report.contains(expected))
+    }
+
+    @Test fun timingCounterExcludesFirstDrawAndUnknownDeadlines() {
+        val counter = QoreFrameTimingCounter()
+        counter.record(99_000_000, 16_000_000, 2, true)
+        counter.record(10_000_000, 16_000_000, 1, false)
+        counter.record(20_000_000, 16_000_000, 0, false)
+        counter.record(30_000_000, -1, 0, false)
+        counter.record(-1, 16_000_000, 1, false)
+        assertEquals(QoreFrameTimingSnapshot(3, 2, 1, 30.0, 4), counter.snapshot())
+        val report = QoreBugReport.render(base.copy(
+            device = QoreDiagnosticSnapshot(1000, null, null, null, null, null, null, null, null, null,
+                windowFrames = QoreFrameTimingSnapshot(2, 0, 0, 18.0, 0)),
+        ))
+        assertTrue(report.contains("Late UI frames: Unavailable"))
+    }
 }

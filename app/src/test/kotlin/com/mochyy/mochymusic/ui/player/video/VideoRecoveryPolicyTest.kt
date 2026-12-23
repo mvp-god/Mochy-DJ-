@@ -114,4 +114,53 @@ class VideoRecoveryPolicyTest {
         assertTrue(VideoRecoveryPolicy.shouldRecover(true, false, false))
         assertTrue(VideoRecoveryPolicy.shouldRecover(true, true, true))
     }
+    @Test fun boundedVideoOnlyBufferAndAutomaticCap() {
+        assertEquals(24 * 1024 * 1024, VideoRecoveryPolicy.VideoBufferBytes)
+        assertEquals(8_000, VideoRecoveryPolicy.VideoMinBufferMs)
+        assertEquals(24_000, VideoRecoveryPolicy.VideoMaxBufferMs)
+        assertEquals(720, VideoRecoveryPolicy.backgroundAutoCap(false))
+        assertEquals(480, VideoRecoveryPolicy.backgroundAutoCap(true))
+    }
+
+    @Test fun sustainedDropsTriggerDownshiftWithoutTreatingReleaseAsLoad() {
+        assertFalse(VideoRecoveryPolicy.shouldStepDown(5, 3_000L))
+        assertFalse(VideoRecoveryPolicy.shouldStepDown(40, 11_000L))
+        assertTrue(VideoRecoveryPolicy.shouldStepDown(22, 9_000L))
+        assertFalse(VideoRecoveryPolicy.shouldStepDown(18, 10_000L))
+    }
+
+    @Test fun healthyReattachmentRetainsDecoderButTerminalAttemptCanRecover() {
+        assertFalse(VideoRecoveryPolicy.needsReload(false, false, true, false, false))
+        assertFalse(VideoRecoveryPolicy.needsReload(false, false, true, true, true))
+        assertTrue(VideoRecoveryPolicy.needsReload(true, false, true, false, true))
+        assertTrue(VideoRecoveryPolicy.needsReload(false, true, true, false, true))
+        assertTrue(VideoRecoveryPolicy.needsReload(false, false, false, false, false))
+        assertTrue(VideoRecoveryPolicy.needsReload(false, false, true, true, false))
+    }
+
+    @Test fun visualDiagnosticCategoriesCountAndActivePlayerResolutionClears() {
+        val before = VisualPlaybackDiagnostics.snapshot()
+        VisualPlaybackDiagnostics.playerStarted()
+        VisualPlaybackDiagnostics.resolution(720)
+        VisualPlaybackDiagnostics.droppedFrames(17)
+        VisualPlaybackDiagnostics.playerError(decoder = true)
+        VisualPlaybackDiagnostics.playerError(network = true)
+        VisualPlaybackDiagnostics.playerError()
+        VisualPlaybackDiagnostics.qualityReload()
+        VisualPlaybackDiagnostics.watchdogRecovery()
+        val after = VisualPlaybackDiagnostics.snapshot()
+        assertEquals(before.activeVideoPlayers + 1, after.activeVideoPlayers)
+        assertEquals(720L, after.effectiveVideoLines)
+        assertEquals(before.droppedVideoFrames + 17, after.droppedVideoFrames)
+        assertEquals(before.decoderErrors + 1, after.decoderErrors)
+        assertEquals(before.networkErrors + 1, after.networkErrors)
+        assertEquals(before.otherErrors + 1, after.otherErrors)
+        assertEquals(before.errors + 3, after.errors)
+        assertEquals(before.qualityReloads + 1, after.qualityReloads)
+        assertEquals(before.watchdogRecoveries + 1, after.watchdogRecoveries)
+        VisualPlaybackDiagnostics.playerStopped()
+        val stopped = VisualPlaybackDiagnostics.snapshot()
+        assertEquals(before.activeVideoPlayers, stopped.activeVideoPlayers)
+        if (before.activeVideoPlayers == 0L) assertEquals(0L, stopped.effectiveVideoLines)
+    }
 }

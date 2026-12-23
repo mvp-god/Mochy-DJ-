@@ -116,7 +116,7 @@ internal object QoreVisualBudgetPolicy {
         appearance.profile == "auto" -> appearance.copy(
             profile = if (highVisualCapability && thermal == 0) "immersive" else "balanced"
         )
-        thermal >= 2 && appearance.immersive -> appearance.copy(profile = "balanced")
+        thermal >= 1 && appearance.immersive -> appearance.copy(profile = "balanced")
         else -> appearance
     }
 }

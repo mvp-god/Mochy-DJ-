@@ -4,7 +4,7 @@ package com.mochyy.mochymusic.crossmix
 internal data class QoreNativeAnalysisSnapshot(
     val started: Long, val active: Int, val completed: Long, val interrupted: Long, val wallMs: Long,
     val memoryHits: Long = 0, val diskHits: Long = 0, val joined: Long = 0,
-    val policySkips: Long = 0, val queueDrops: Long = 0,
+    val policySkips: Long = 0, val queueDrops: Long = 0, val retrySkips: Long = 0,
 )
 
 internal class QoreNativeAnalysisCounter {
@@ -18,11 +18,13 @@ internal class QoreNativeAnalysisCounter {
     private var joined = 0L
     private var policySkips = 0L
     private var queueDrops = 0L
+    private var retrySkips = 0L
 
     @Synchronized fun cacheHit(disk: Boolean) { if (disk) diskHits++ else memoryHits++ }
     @Synchronized fun joined() { joined++ }
     @Synchronized fun policySkip() { policySkips++ }
     @Synchronized fun queueDrop() { queueDrops++ }
+    @Synchronized fun retrySkip() { retrySkips++ }
 
     @Synchronized fun begin() { started++; active++ }
 
@@ -33,7 +35,7 @@ internal class QoreNativeAnalysisCounter {
         wallMs += elapsed.coerceAtLeast(0L)
     }
 
-    @Synchronized fun snapshot() = QoreNativeAnalysisSnapshot(started, active, completed, interrupted, wallMs, memoryHits, diskHits, joined, policySkips, queueDrops)
+    @Synchronized fun snapshot() = QoreNativeAnalysisSnapshot(started, active, completed, interrupted, wallMs, memoryHits, diskHits, joined, policySkips, queueDrops, retrySkips)
 }
 
 internal object QoreNativeAnalysisDiagnostics {
@@ -44,5 +46,6 @@ internal object QoreNativeAnalysisDiagnostics {
     fun joined() = counter.joined()
     fun policySkip() = counter.policySkip()
     fun queueDrop() = counter.queueDrop()
+    fun retrySkip() = counter.retrySkip()
     fun snapshot() = counter.snapshot()
 }

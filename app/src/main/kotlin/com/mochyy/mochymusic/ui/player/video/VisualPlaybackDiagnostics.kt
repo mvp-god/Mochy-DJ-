@@ -15,6 +15,14 @@ internal data class VisualPlaybackSnapshot(
     val canvasErrors: Long = 0L,
     val canvasFallbacks: Long = 0L,
     val canvasPolicySkips: Long = 0L,
+    val decoderErrors: Long = 0L,
+    val networkErrors: Long = 0L,
+    val otherErrors: Long = 0L,
+    val qualityReloads: Long = 0L,
+    val watchdogRecoveries: Long = 0L,
+    val activeVideoPlayers: Long = 0L,
+    val droppedVideoFrames: Long = 0L,
+    val effectiveVideoLines: Long = 0L,
 )
 
 /** Fixed counters only: no media IDs, origins, URLs or persistent telemetry. */
@@ -31,6 +39,14 @@ internal object VisualPlaybackDiagnostics {
     private val canvasErrors = AtomicLong()
     private val canvasFallbacks = AtomicLong()
     private val canvasPolicySkips = AtomicLong()
+    private val decoderErrors = AtomicLong()
+    private val networkErrors = AtomicLong()
+    private val otherErrors = AtomicLong()
+    private val qualityReloads = AtomicLong()
+    private val watchdogRecoveries = AtomicLong()
+    private val activeVideoPlayers = AtomicLong()
+    private val droppedVideoFrames = AtomicLong()
+    private val effectiveVideoLines = AtomicLong()
 
     fun load(independent: Boolean, retry: Boolean, restored: Boolean) {
         if (independent) this.independent.incrementAndGet() else synced.incrementAndGet()
@@ -39,7 +55,24 @@ internal object VisualPlaybackDiagnostics {
     }
 
     fun audioSeek() { seeks.incrementAndGet() }
-    fun playerError() { errors.incrementAndGet() }
+    fun playerError(decoder: Boolean = false, network: Boolean = false) {
+        errors.incrementAndGet()
+        when {
+            decoder -> decoderErrors.incrementAndGet()
+            network -> networkErrors.incrementAndGet()
+            else -> otherErrors.incrementAndGet()
+        }
+    }
+    fun qualityReload() { qualityReloads.incrementAndGet() }
+    fun watchdogRecovery() { watchdogRecoveries.incrementAndGet() }
+    fun playerStarted() { activeVideoPlayers.incrementAndGet() }
+    fun playerStopped() {
+        if (activeVideoPlayers.updateAndGet { (it - 1L).coerceAtLeast(0L) } == 0L) {
+            effectiveVideoLines.set(0L)
+        }
+    }
+    fun droppedFrames(count: Int) { droppedVideoFrames.addAndGet(count.coerceAtLeast(0).toLong()) }
+    fun resolution(lines: Int) { effectiveVideoLines.set(lines.coerceAtLeast(0).toLong()) }
     fun manualFailure() { manualFailures.incrementAndGet() }
 
     fun canvasLoad() { canvasLoads.incrementAndGet() }
@@ -50,5 +83,7 @@ internal object VisualPlaybackDiagnostics {
 
     fun snapshot() = VisualPlaybackSnapshot(independent.get(), synced.get(), seeks.get(),
         retries.get(), restores.get(), errors.get(), manualFailures.get(),
-        canvasLoads.get(), canvasRetries.get(), canvasErrors.get(), canvasFallbacks.get(), canvasPolicySkips.get())
+        canvasLoads.get(), canvasRetries.get(), canvasErrors.get(), canvasFallbacks.get(), canvasPolicySkips.get(),
+        decoderErrors.get(), networkErrors.get(), otherErrors.get(), qualityReloads.get(), watchdogRecoveries.get(),
+        activeVideoPlayers.get(), droppedVideoFrames.get(), effectiveVideoLines.get())
 }

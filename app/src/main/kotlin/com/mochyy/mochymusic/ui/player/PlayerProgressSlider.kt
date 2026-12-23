@@ -102,6 +102,14 @@ fun PlayerProgressSlider(
         com.mochyy.mochymusic.constants.PlayerEndTimestampKey,
         com.mochyy.mochymusic.constants.PlayerEndTimestamp.END_TIME,
     )
+    val seekBarStyle by rememberPresentationSeekBarStyle(signatureFlow)
+    val flowStyle = seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.QORE_FLOW
+    val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
+    val visible = active && lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && !obscured.value
+    // Qore Flow must not collect positions or run its fill clock on an invisible surface.
+    // Other styles retain their existing active contract.
+    val followProgress = !flowStyle && active || flowStyle && visible
     val progressFlow = playerConnection.uiState.progressState
     // only the bar and the time texts read the position, so a tick redraws them and not the whole slider
     val progress = remember { mutableStateOf(progressFlow.value) }
@@ -117,8 +125,8 @@ fun PlayerProgressSlider(
         SliderState(valueRange = 0f..rangeEnd).also { it.value = start.toFloat() }
     }
     // keyed on the flow too: coming back from a locked screen binds a new connection, and the old one's flow stops, freezing the time until the player was reopened
-    LaunchedEffect(active, sliderState, progressFlow) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(followProgress, sliderState, progressFlow) {
+        if (!followProgress) return@LaunchedEffect
         progressFlow.collect { latest ->
             progress.value = latest
             pendingSeek?.let { if (abs(latest.position - it) < SeekLandedMs) pendingSeek = null }
@@ -153,14 +161,12 @@ fun PlayerProgressSlider(
     }
     val transport = playerConnection.uiState.transportState.collectAsState()
     val transportState = transport.value
-    val seekBarStyle by rememberPresentationSeekBarStyle(signatureFlow)
 
     // the material 3 bars follow the artwork palette while the plain and default bars stay white so they keep working over any cover
     val artworkColor = com.mochyy.mochymusic.LocalArtworkColor.current
     val isM3Bar = seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.M3_EXPRESSIVE ||
         seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.M3_EXPRESSIVE_LINE
     val qore = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
-    val flowStyle = seekBarStyle == com.mochyy.mochymusic.ui.component.SeekBarStyle.QORE_FLOW
     val barActiveColor = if (flowStyle) {
         qore.colors(artworkColor).accent
     } else if (isM3Bar) {
@@ -169,9 +175,6 @@ fun PlayerProgressSlider(
         Color.White
     }
 
-    val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
-    val visible = active && lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && !obscured.value
     val waveMotion = qore.motion && com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
         com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f
     val flowRunning = SignaturePresentationPolicy.flowClock(visible, transportState.isPlaying, waveMotion, qore.economy)
@@ -205,8 +208,8 @@ fun PlayerProgressSlider(
     // the fill glides to wherever it's sent (a tap, a seek, a new song) and moves with the music every frame
     val clock = remember(playerConnection) { PlaybackClock(playerConnection) }
     val fill = remember { SeekFill() }
-    LaunchedEffect(active, fill, clock) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(followProgress, fill, clock) {
+        if (!followProgress) return@LaunchedEffect
         fill.follow(
             target = {
                 val duration = progress.value.duration
@@ -250,8 +253,8 @@ fun PlayerProgressSlider(
                     inactiveColor = Color.White.copy(alpha = 0.24f),
                     animateWave = if (flowStyle) flowRunning else transportState.isPlaying,
                     active = held,
-                    loading = showBuffering && (!flowStyle || (visible && waveMotion && !qore.economy)),
-                    clockRunning = if (flowStyle) visible && waveMotion && !qore.economy && (transportState.isPlaying || showBuffering) else active,
+                    loading = showBuffering && (!flowStyle || flowRunning),
+                    clockRunning = if (flowStyle) flowRunning else active,
                     expandProvider = { expand.value },
                 )
             },
@@ -284,7 +287,7 @@ fun PlayerProgressSlider(
             modifier = Modifier.timeLift(expand, pivotX = 0f) { minOf(stretch.floatValue, 0f) },
         ) { state ->
             if (state == LoadingKey) {
-                LoadingLabel(style = timeStyle, color = restColor)
+                LoadingLabel(style = timeStyle, color = restColor, animateDots = !flowStyle)
             } else if (state == FailureKey) {
                 Text(
                     text = failureLabel ?: stringResource(R.string.error_title),
@@ -510,7 +513,13 @@ private fun rememberSettled(value: Boolean): State<Boolean> = produceState(initi
 
 /** "Loading" with its three dots lighting one after another. */
 @Composable
-private fun LoadingLabel(style: TextStyle, color: Color) {
+private fun LoadingLabel(style: TextStyle, color: Color, animateDots: Boolean = true) {
+    // Qore Flow already has its bounded loading sweep. Do not add an independent
+    // unthrottled text animation; the loading label itself stays visible.
+    if (!animateDots) {
+        Text(text = stringResource(R.string.pc_loading) + "...", style = style, color = color, maxLines = 1)
+        return
+    }
     val transition = rememberInfiniteTransition(label = "loadingLabel")
     Row(verticalAlignment = Alignment.Bottom) {
         Text(text = stringResource(R.string.pc_loading), style = style, color = color, maxLines = 1)

@@ -60,4 +60,40 @@ class PlaybackWorkBudgetTest {
         assertEquals(2, recovery.update(0, 60_999))
         assertEquals(1, recovery.update(0, 61_000))
     }
+
+    @Test fun advisorySignalsRespectInvalidValuesAndOnlyGuardOptionalWork() {
+        assertNull(PlaybackWorkBudget.validHeadroom(Float.NaN))
+        assertNull(PlaybackWorkBudget.validHeadroom(-1f))
+        assertNull(PlaybackWorkBudget.validBatteryCelsius(Int.MIN_VALUE))
+        assertFalse(PlaybackWorkBudget.advisoryLight(null, null, null))
+        assertTrue(PlaybackWorkBudget.advisoryLight(null, 39.8f, null))
+        assertTrue(PlaybackWorkBudget.advisoryLight(.8f, 35f, null))
+        assertFalse(PlaybackWorkBudget.advisoryLight(.79f, 38f, 0f))
+        val light = PlaybackWorkBudget.policy(1, false)
+        assertTrue(light.metadataReserve)
+        assertFalse(light.audioPrefetch)
+    }
+
+    @Test fun advisoryRefreshAndBatteryTrendAreBounded() {
+        assertTrue(PlaybackWorkBudget.advisoryRefreshDue(0L, null))
+        assertFalse(PlaybackWorkBudget.advisoryRefreshDue(14_999L, 0L))
+        assertTrue(PlaybackWorkBudget.advisoryRefreshDue(15_000L, 0L))
+        assertNull(PlaybackWorkBudget.batteryRise(10_000L, 0L, 39f, 38f))
+        assertNull(PlaybackWorkBudget.batteryRise(61_000L, 0L, 39f, 38f))
+        assertNull(PlaybackWorkBudget.batteryRise(15_000L, 0L, 39f, null))
+        val rise = PlaybackWorkBudget.batteryRise(15_000L, 0L, 39f, 38.5f)
+        assertEquals(.5f, rise!!, .001f)
+        assertTrue(PlaybackWorkBudget.advisoryLight(null, 39f, rise))
+        assertFalse(PlaybackWorkBudget.advisoryLight(null, 39f, .2f))
+    }
+
+    @Test fun missingObservationDoesNotCountAsCooldown() {
+        val recovery = PlaybackWorkBudget.ThermalRecovery()
+        assertEquals(1, recovery.update(1, 0L))
+        assertEquals(1, recovery.update(0, 5_000L))
+        recovery.restartCooldown()
+        assertEquals(1, recovery.update(0, 90_000L))
+        assertEquals(1, recovery.update(0, 119_999L))
+        assertEquals(0, recovery.update(0, 120_000L))
+    }
 }

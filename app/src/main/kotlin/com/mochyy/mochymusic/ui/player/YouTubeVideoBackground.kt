@@ -22,8 +22,6 @@ import com.mochyy.mochymusic.ui.utils.rememberSettled
 /** how long a song has to stay before its video starts */
 private const val VideoSettleMs = 700L
 
-// behind lyrics and under a blur, auto never needs more than this
-private const val BackgroundAutoCap = 720
 
 @Composable
 fun YouTubeVideoBackground(
@@ -67,13 +65,29 @@ fun YouTubeVideoBackground(
                     }
                     kotlinx.coroutines.delay(VideoRecoveryPolicy.recoveryWaitMs(failures))
                     if (waiting() && session.failures == failures && session.frameRevision == revision) {
-                        session.requestRecovery()
+                        session.requestRecovery(watchdog = true)
                     }
                 }
         }
     }
     val playing by rememberUpdatedState(isPlaying)
-    val cap = if (com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.economy) 480 else BackgroundAutoCap
+    val economy = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.economy
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    // Reuse the existing hysteretic work budget; there is no new thermal sampler.
+    fun constrainedNow(): Boolean {
+        val pressure = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.pressure(context)
+        return pressure.effectiveThermal >= 1 || pressure.saver
+    }
+    val constrained by androidx.compose.runtime.produceState(
+        initialValue = androidx.compose.runtime.remember(context) { constrainedNow() },
+        key1 = context,
+    ) {
+        while (true) {
+            value = constrainedNow()
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
+    val cap = VideoRecoveryPolicy.backgroundAutoCap(economy || constrained)
     DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = !video.syncWithSong)
     Box(modifier = modifier) {
         YouTubeVideoSurface(

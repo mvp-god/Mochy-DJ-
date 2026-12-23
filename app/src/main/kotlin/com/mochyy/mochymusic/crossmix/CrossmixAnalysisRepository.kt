@@ -26,6 +26,7 @@ class CrossmixAnalysisRepository(
     private val bpmCache = android.util.LruCache<String, Int>(2048)
     private val failures = android.util.LruCache<String, String>(64)
     private val requests = NativeAnalysisRequests<Pending>(4)
+    private val retryGate = NativeAnalysisRetryGate()
     private val cacheDir = File(context.cacheDir, "crossmix-analysis-v2").also { it.mkdirs() }
 
     // A single worker for decoded PCM, with a shared slot also used by the explicitly opened audio report.
@@ -105,6 +106,13 @@ class CrossmixAnalysisRepository(
                                     QoreNativeAnalysisDiagnostics.policySkip()
                                     return@useAnalysisSlot null
                                 }
+                                // Cache and manual editor requests bypass a brief cooldown.
+                                // Repeated planning after a cancellation cannot immediately reopen
+                                // the same native source and spend that CPU/network work again.
+                                if (!retryGate.allows(requestKey, android.os.SystemClock.elapsedRealtime(), editor)) {
+                                    QoreNativeAnalysisDiagnostics.retrySkip()
+                                    return@useAnalysisSlot null
+                                }
                                 val progress = Progress()
                                 val timeout = when { editor -> EditorTimeoutMs; whole -> 60_000L; else -> 40_000L }
                                 val result = withTimeoutOrNull(timeout) {
@@ -117,7 +125,10 @@ class CrossmixAnalysisRepository(
                                             .also { success = true }
                                     } finally {
                                         priority(false)
-                                        QoreNativeAnalysisDiagnostics.end(android.os.SystemClock.elapsedRealtime() - started, success)
+                                        val ended = android.os.SystemClock.elapsedRealtime()
+                                        if (success) retryGate.completed(requestKey)
+                                        else retryGate.interrupted(requestKey, ended)
+                                        QoreNativeAnalysisDiagnostics.end(ended - started, success)
                                     }
                                 }
                                 if (result != null) {

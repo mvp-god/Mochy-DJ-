@@ -435,6 +435,8 @@ fun MorphingCover(
     frostedCover: Boolean = false,
     // The native portrait Signature Player keeps the album art independent of live media.
     signatureMediaBackdrop: Boolean = false,
+    // Reader demand is supplied by the player, not by a periodic capture loop.
+    mediaGlassNeeded: () -> Boolean = { false },
 ) {
     val playerConnection = LocalPlayerConnection.current
     val density = LocalDensity.current
@@ -464,6 +466,15 @@ fun MorphingCover(
     val playerMediaGlass = com.mochyy.mochymusic.LocalPlayerMediaGlassState.current
     val mediaCaptureEnabled = com.mochyy.mochymusic.ui.theme.qoreBackdropCaptureEnabled()
     val lastMediaCapture = remember(trackInfo.mediaId) { longArrayOf(Long.MIN_VALUE) }
+    val mediaGlassDemand by androidx.compose.runtime.rememberUpdatedState(mediaGlassNeeded)
+    LaunchedEffect(playerMediaGlass, signatureBackdrop, trackInfo.mediaId) {
+        snapshotFlow { signatureBackdrop && mediaGlassDemand() }.collect { needed ->
+            if (!needed) {
+                playerMediaGlass?.discard()
+                lastMediaCapture[0] = Long.MIN_VALUE
+            }
+        }
+    }
     DisposableEffect(playerMediaGlass, trackInfo.mediaId, signatureBackdrop) {
         playerMediaGlass?.discard()
         onDispose { playerMediaGlass?.discard() }
@@ -496,7 +507,7 @@ fun MorphingCover(
     val signatureLookupReady by remember(signatureBackdrop, editMode, appObscured) {
         derivedStateOf {
             signatureBackdrop && !editMode && !appObscured.value &&
-                progressProvider() >= .90f && lyricsProgressProvider() <= .04f
+                progressProvider() >= .88f
         }
     }
     val playVideoBackground = when {
@@ -514,12 +525,20 @@ fun MorphingCover(
         enabled = playVideoBackground,
     )
     val candidateVideo = candidateVideoLookup.video
+    // Keep the selection and its audio/lyric map through a full-page overlay,
+    // but a genuinely new visible session may attempt video again after fallback.
+    val signatureVisibleMedia by remember(signatureBackdrop, appObscured, editMode) {
+        derivedStateOf {
+            !signatureBackdrop || (!editMode && !appObscured.value &&
+                progressProvider() > .88f && lyricsProgressProvider() <= .04f)
+        }
+    }
     val videoLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val videoForeground = videoLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     // A failed attempt can fall back to Canvas, but can be retried on a new selection or visible session.
     var failedBackgroundId by remember(
         trackInfo.mediaId, signatureMode, forceVideoBackground, candidateVideo?.videoId,
-        candidateVideoLookup.selectionRevision, candidateVideo?.syncWithSong, playVideoBackground, videoForeground,
+        candidateVideoLookup.selectionRevision, candidateVideo?.syncWithSong, playVideoBackground, videoForeground, signatureVisibleMedia,
     ) { mutableStateOf<String?>(null) }
     val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
@@ -840,7 +859,7 @@ fun MorphingCover(
                             val now = android.os.SystemClock.elapsedRealtime()
                             SignaturePresentationPolicy.canCaptureMedia(
                                 visible = videoForeground && progressProvider() >= .95f && lyricsProgressProvider() <= .02f,
-                                enabled = mediaCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
+                                enabled = mediaGlassDemand() && mediaCaptureEnabled && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur,
                                 obscured = appObscured.value,
                                 now = now,
                                 last = lastMediaCapture[0],
@@ -859,7 +878,9 @@ fun MorphingCover(
                                 video = videoInfo,
                                 isPlaying = isPlaying,
                                 glassState = null,
-                                onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
+                                // The Signature media surface hides the ambient artwork. No
+                                // video color readback is needed for invisible rendering.
+                                onFrameColors = null,
                                 onShowingChange = { shown -> liveVideoShown = shown },
                                 onFailure = {
                                     failedBackgroundId = videoInfo.videoId
@@ -877,8 +898,8 @@ fun MorphingCover(
                                 editMode = editMode,
                                 progressProvider = progressProvider,
                                 activePlayback = isPlaying,
-                                onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
-                                onLiveEnd = if (feedsAmbient) ambient?.let { it::endLive } else null,
+                                onFrameColors = null,
+                                onLiveEnd = null,
                                 onShowingChange = { shown -> liveCanvasShown = shown },
                                 forceEnabled = signatureMode == SignatureBackdropMode.CANVAS,
                                 feedsMenu = true,

@@ -1028,6 +1028,12 @@ private fun PlayerSheet(
                     ambient = if (isFlagship || backgroundStyle == PlayerBackgroundStyle.AMBIENT) ambient else null,
                     frostedCover = isFlagship,
                     signatureMediaBackdrop = signaturePortrait,
+                    mediaGlassNeeded = {
+                        showActionMenu || showSongDetails || showStreamInfo || showPlaybackSpeed ||
+                            showDeviceOutput || showLyricsSource || showAddToPlaylist || showLyricsOffset ||
+                            showLyricsTranslation || showLyricsEditor || showSongEdit || showVideoQuality ||
+                            showCanvasQuality || showVideoPicker || showCreatePlaylist || showSleepTimer || showExpandMenu
+                    },
                 )
             },
             onDismiss = {
@@ -1746,7 +1752,7 @@ private fun PlayerSheet(
                         // sheetShowing flips in the open's first frame; read here it recomposes the bar, not the whole player
                         com.mochyy.mochymusic.ui.utils.OwnScope {
                         PlayerProgressSlider(
-                            active = sheetShowing,
+                            active = sheetShowing && (!signaturePortrait || controlsHiddenState.value < .999f),
                             signatureFlow = signaturePortrait,
                             onSeekBarPlaced = { if (!studio.editing) studioAnchors.capture(studioAnchors.seekBar, it) },
                             onEndTimePlaced = { if (!studio.editing) studioAnchors.capture(studioAnchors.endTime, it) },

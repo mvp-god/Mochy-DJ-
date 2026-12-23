@@ -148,4 +148,10 @@ class QoreVisualPolicyTest {
         assertEquals(0, QoreMotionPolicy.durationMillis(fast.copy(profile = "economy"), 300))
         assertTrue(QoreMotionPolicy.colorMillis(slow) > QoreMotionPolicy.colorMillis(fast))
     }
+
+    @Test fun lightThermalTemporarilyLowersExplicitImmersiveDetail() {
+        val requested = QoreAppearance(profile = "immersive", mode = "dynamic")
+        assertEquals(requested.copy(profile = "balanced"), QoreVisualBudgetPolicy.effective(requested, false, 1))
+        assertEquals(requested, QoreVisualBudgetPolicy.effective(requested, false, 0))
+    }
 }

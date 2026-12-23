@@ -1,8 +1,11 @@
 package com.mochyy.mochymusic.playback.queues
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.app.ActivityManager
 import com.mochyy.mochymusic.crossmix.NativeAnalysisPolicy
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 
@@ -30,6 +33,7 @@ internal object PlaybackWorkBudget {
     internal class ThermalRecovery {
         private var held = 0
         private var coolSince: Long? = null
+        fun restartCooldown() { coolSince = null }
         fun update(raw: Int, now: Long): Int {
             if (raw >= held) {
                 held = raw
@@ -78,25 +82,79 @@ internal object PlaybackWorkBudget {
     fun nativeAnalysisAllowed(context: Context, explicit: Boolean): Boolean {
         val budget = current(context)
         return NativeAnalysisPolicy.allowed(
-            budget.metadataReserve, budget.studioSearches > 0, explicit,
+            budget.audioPrefetch, budget.studioSearches > 0, explicit,
             speechBusy, lyraSettingsOpen, memoryAllowsNativeWork(context),
         )
     }
 
+    /** Advisory measurements are deliberately capped at LIGHT. A warm battery is not a
+     * calibrated SoC/skin temperature, nor a device-independent Android thermal status. */
+    data class Pressure(
+        val rawThermal: Int?, val effectiveThermal: Int, val saver: Boolean,
+        val headroom: Float?, val batteryCelsius: Float?, val batteryRiseCelsius: Float?,
+        val advisoryLight: Boolean,
+    )
+
+    const val AdvisorySampleMs = 15_000L
+    private const val MaxTrendGapMs = 60_000L
+
+    fun validHeadroom(value: Float?): Float? = value?.takeIf { it.isFinite() && it >= 0f }
+    fun validBatteryCelsius(tenths: Int?): Float? =
+        tenths?.takeIf { it in -200..700 }?.div(10f)
+
+    fun batteryRise(now: Long, last: Long?, current: Float?, previous: Float?): Float? =
+        if (last != null && now >= last && now - last in AdvisorySampleMs..MaxTrendGapMs &&
+            current != null && previous != null) current - previous else null
+
+    fun advisoryLight(headroom: Float?, temperature: Float?, rise: Float?): Boolean =
+        validHeadroom(headroom)?.let { it >= .8f } == true ||
+            temperature?.let { it.isFinite() && (it >= 39.5f ||
+                (it >= 38.5f && rise != null && rise.isFinite() && rise >= .5f)) } == true
+
+    fun advisoryRefreshDue(now: Long, last: Long?): Boolean =
+        last == null || now < last || now - last >= AdvisorySampleMs
+
+    private data class Snapshot(val pressure: Pressure, val budget: Budget)
     private var cachedAt = -1000L
-    private var cached: Budget? = null
+    private var cached: Snapshot? = null
+    private var advisoryAt: Long? = null
+    private var headroom: Float? = null
+    private var batteryCelsius: Float? = null
+    private var batteryRiseCelsius: Float? = null
     fun refreshDue(now: Long, last: Long): Boolean = now < last || now - last >= 1000L
 
-    /** All optional workers share one bounded snapshot rather than querying Android each tick. */
-    @Synchronized fun current(context: Context): Budget {
+    /** Shared foreground and playback workers: same snapshot and hysteresis, no sensor thread.
+     * Headroom can return NaN on unsupported devices; never retry it within the sample window. */
+    @Synchronized private fun snapshot(context: Context): Snapshot {
         val now = android.os.SystemClock.elapsedRealtime()
         cached?.takeUnless { refreshDue(now, cachedAt) }?.let { return it }
-        val pm = context.getSystemService(PowerManager::class.java)
-        val saver = pm?.isPowerSaveMode == true
-        val rawThermal = if (Build.VERSION.SDK_INT >= 29) pm?.currentThermalStatus ?: 0 else 0
-        val thermal = thermalRecovery.update(rawThermal, now)
-        return policy(thermal, saver).also { cached = it; cachedAt = now }
+        if (now < cachedAt || now - cachedAt > AdvisorySampleMs * 2) thermalRecovery.restartCooldown()
+        val app = context.applicationContext
+        val pm = app.getSystemService(PowerManager::class.java)
+        val saver = runCatching { pm?.isPowerSaveMode }.getOrNull() == true
+        val rawThermal = if (Build.VERSION.SDK_INT >= 29) runCatching {
+            pm?.currentThermalStatus?.takeIf { it in 0..6 }
+        }.getOrNull() else null
+        if (advisoryRefreshDue(now, advisoryAt)) {
+            headroom = if (Build.VERSION.SDK_INT >= 30) runCatching {
+                validHeadroom(pm?.getThermalHeadroom(0))
+            }.getOrNull() else null
+            val nextTemp = runCatching {
+                validBatteryCelsius(app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE))
+            }.getOrNull()
+            batteryRiseCelsius = batteryRise(now, advisoryAt, nextTemp, batteryCelsius)
+            batteryCelsius = nextTemp
+            advisoryAt = now
+        }
+        val light = advisoryLight(headroom, batteryCelsius, batteryRiseCelsius)
+        val thermal = thermalRecovery.update(maxOf(rawThermal ?: 0, if (light) 1 else 0), now)
+        val pressure = Pressure(rawThermal, thermal, saver, headroom, batteryCelsius, batteryRiseCelsius, light)
+        return Snapshot(pressure, policy(thermal, saver)).also { cached = it; cachedAt = now }
     }
+
+    fun pressure(context: Context): Pressure = snapshot(context).pressure
+    fun current(context: Context): Budget = snapshot(context).budget
 
     fun scanAllowed(playIntent: Boolean, ready: Boolean, budget: Budget): Boolean =
         playIntent && ready && budget.studioSearches > 0

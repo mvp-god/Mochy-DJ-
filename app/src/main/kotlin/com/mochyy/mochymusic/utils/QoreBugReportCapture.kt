@@ -76,6 +76,7 @@ internal suspend fun captureQoreBugReport(
             optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
             display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),
             visual = com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.snapshot(),
+            thermalPressure = PlaybackWorkBudget.pressure(app),
         )
     )
 }

@@ -136,3 +136,30 @@ internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
         if (entries[key]?.demand === demand) entries.remove(key)
     }
 }
+
+/** Short process-local retry suppression only after actual interrupted work. Never persisted, and
+ * never prevents a manually opened editor or a cache hit from serving the same source. */
+internal class NativeAnalysisRetryGate(
+    private val capacity: Int = 64,
+    private val cooldownMs: Long = 12_000L,
+) {
+    private val interrupted = LinkedHashMap<String, Long>()
+
+    @Synchronized fun interrupted(key: String, now: Long) {
+        interrupted.remove(key)
+        interrupted[key] = now
+        if (interrupted.size > capacity) interrupted.remove(interrupted.entries.first().key)
+    }
+
+    @Synchronized fun allows(key: String, now: Long, explicit: Boolean): Boolean {
+        if (explicit) return true
+        val previous = interrupted[key] ?: return true
+        if (now < previous || now - previous >= cooldownMs) {
+            interrupted.remove(key)
+            return true
+        }
+        return false
+    }
+
+    @Synchronized fun completed(key: String) { interrupted.remove(key) }
+}

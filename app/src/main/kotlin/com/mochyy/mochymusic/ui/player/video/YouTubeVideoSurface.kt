@@ -233,6 +233,12 @@ fun YouTubeVideoSurface(
         // pause PixelCopy GPU readbacks and pixel scanning whenever the app leaves the screen
         surfaceLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
+                // Once a background's crop is stable, no periodic wakeup or
+                // GPU readback is needed until an actual color consumer appears.
+                if (stableBackgroundCrop && cropLock.isLocked && currentOnAmbient == null && currentOnFrameColors == null) {
+                    snapshotFlow { currentOnAmbient != null || currentOnFrameColors != null }.first { it }
+                }
+                if (read && !playing) snapshotFlow { playing }.first { it }
                 val budget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(lyraVideoContext)
                 delay(if (!budget.extraPrefetch || (stableBackgroundCrop && cropLock.isLocked)) 1200L else SampleIntervalMs)
                 if (budget.studioSearches == 0 && (!stableBackgroundCrop || cropLock.isLocked)) continue

@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,8 +27,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.mochyy.mochymusic.R
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 // seek bar appearance chosen per player style, the wavy variants are drawn as a path and not a shader so they animate the same on every supported android version
 /** [displayName] is the plain English name; the UI shows [labelRes], which follows the app language. */
@@ -96,6 +100,21 @@ fun SeekBarTrack(
     expandProvider: (() -> Float)? = null,
 ) {
     val wavy = style == SeekBarStyle.M3_EXPRESSIVE || style == SeekBarStyle.M3_EXPRESSIVE_LINE || style == SeekBarStyle.QORE_FLOW
+    val flow = style == SeekBarStyle.QORE_FLOW
+    // The Flow wave/sweep is decorative, not the playback or touch clock.
+    // Gate even the Studio preview by visibility and effective appearance.
+    val flowIntervalMs = if (flow) {
+        val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        val visible = lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+            !com.mochyy.mochymusic.LocalAppContentObscured.current.value
+        val motion = appearance.motion && com.mochyy.mochymusic.ui.utils.AppMotion.enabled &&
+            com.mochyy.mochymusic.ui.utils.AppMotion.durationScale.scaleFactor > 0f
+        QoreFlowMotionPolicy.intervalMs(clockRunning && visible, motion, appearance.economy, appearance.immersive)
+    } else 0L
+    val decorate = !flow || flowIntervalMs > 0L
+    val wave = animateWave && decorate
+    val sweep = loading && decorate
     val ownExpand = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = SeekBarExpandSpring,
@@ -105,31 +124,40 @@ fun SeekBarTrack(
 
     // the wave flattens out when playback is paused, the user grabs the bar or the track is loading, so the shape always shows whether audio is moving
     val waveScaleState = animateFloatAsState(
-        targetValue = if (animateWave && !active && !loading) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        targetValue = if (wave && !active && !loading) 1f else 0f,
+        animationSpec = if (decorate) tween(durationMillis = 320) else snap(),
         label = "seekWaveScale",
     )
     val loadingAlphaState = animateFloatAsState(
-        targetValue = if (loading) 1f else 0f,
-        animationSpec = tween(durationMillis = if (loading) 320 else 220),
+        targetValue = if (sweep) 1f else 0f,
+        animationSpec = if (decorate) tween(durationMillis = if (loading) 320 else 220) else snap(),
         label = "seekLoading",
     )
 
     // derived so animating waveScale or loadingAlpha redraws the canvas without recomposing the track at 120 hz
-    val needsClock by remember(wavy, animateWave, active, loading) {
+    val needsClock by remember(wavy, wave, active, loading, sweep, decorate) {
         androidx.compose.runtime.derivedStateOf {
-            (wavy && waveScaleState.value > 0f) || (wavy && animateWave && !active && !loading) ||
-                loading || loadingAlphaState.value > 0f
+            decorate && ((wavy && waveScaleState.value > 0f) || (wavy && wave && !active && !loading) ||
+                sweep || loadingAlphaState.value > 0f)
         }
     }
     val clockMs = remember { mutableLongStateOf(0L) }
     val waveCache = remember { WavyPathCache() }
-    LaunchedEffect(needsClock, clockRunning) {
+    LaunchedEffect(needsClock, clockRunning, flow, flowIntervalMs) {
         if (!needsClock || !clockRunning) return@LaunchedEffect
-        // the clock is absolute time, so catch up now instead of showing the old phase for a frame
+        // Absolute monotonic time preserves phase without catch-up frames.
         clockMs.longValue = System.nanoTime() / 1_000_000L
-        while (true) {
-            withFrameMillis { clockMs.longValue = it }
+        if (flow) {
+            if (flowIntervalMs <= 0L) return@LaunchedEffect
+            while (true) {
+                // Do not request a vsync at every panel refresh just to skip it.
+                delay(flowIntervalMs)
+                clockMs.longValue = System.nanoTime() / 1_000_000L
+            }
+        } else {
+            while (true) {
+                withFrameMillis { clockMs.longValue = it }
+            }
         }
     }
 
@@ -147,8 +175,8 @@ fun SeekBarTrack(
     ) {
         val f = fractionProvider().coerceIn(0f, 1f)
         val open = expand()
-        val waveScale = waveScaleState.value
-        val loadingAlpha = loadingAlphaState.value
+        val waveScale = if (decorate) waveScaleState.value else 0f
+        val loadingAlpha = if (decorate) loadingAlphaState.value else 0f
         val phase = if (wavy && waveScale > 0f) {
             (clockMs.longValue % WaveSpeedMillis) / WaveSpeedMillis.toFloat()
         } else {

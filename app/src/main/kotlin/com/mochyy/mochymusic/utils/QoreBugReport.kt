@@ -50,6 +50,7 @@ internal data class QoreReportSnapshot(
     val optionalAudioPrefetch: Boolean? = null,
     val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
     val visual: com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot? = null,
+    val thermalPressure: com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.Pressure? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -172,6 +173,21 @@ internal object QoreBugReport {
         appendLine("Battery current average (mA, hardware window): ${decimal(device?.hardwareAverageCurrentMa)}")
         appendLine("Screen interactive at capture end: ${value(device?.screenInteractive)}")
         appendLine("Optional audio prefetch budget: ${value(snapshot.optionalAudioPrefetch)}")
+        val pressure = snapshot.thermalPressure
+        appendLine("Optional-work effective thermal level (0–6): ${value(pressure?.effectiveThermal)}")
+        appendLine("Optional-work raw thermal level (0–6): ${value(pressure?.rawThermal)}")
+        appendLine("Thermal headroom fraction (1 = severe threshold): ${decimal(pressure?.headroom?.toDouble())}")
+        appendLine("Advisory battery temperature (°C): ${decimal(pressure?.batteryCelsius?.toDouble())}")
+        appendLine("Advisory battery rise since previous recent sample (°C): ${decimal(pressure?.batteryRiseCelsius?.toDouble())}")
+        appendLine("Early advisory heat protection: ${value(pressure?.advisoryLight)}")
+        appendLine()
+        appendLine("[Window frame timings | diagnostic UI sample, not video FPS]")
+        val frames = device?.windowFrames
+        appendLine("Measured UI frames (excluding first draw): ${value(frames?.measuredFrames)}")
+        appendLine("Frames with Android deadline: ${value(frames?.framesWithDeadline)}")
+        appendLine("Late UI frames: ${value(frames?.takeIf { it.framesWithDeadline > 0L }?.lateFrames)}")
+        appendLine("Longest UI frame (ms): ${decimal(frames?.longestFrameMs)}")
+        appendLine("Missed metrics callbacks (not dropped video frames): ${value(frames?.missedCallbacks)}")
         appendLine()
         appendLine("[Adaptive display]")
         appendLine("Selected display mode: ${snapshot.display?.mode?.name ?: "Unavailable"}")
@@ -191,6 +207,7 @@ internal object QoreBugReport {
         appendLine("Native shared requests: ${value(native?.joined)}")
         appendLine("Native work budget skips: ${value(native?.policySkips)}")
         appendLine("Native queue-limit skips: ${value(native?.queueDrops)}")
+        appendLine("Native interrupted-source cooldown skips: ${value(native?.retrySkips)}")
         appendLine()
         appendLine("[Playback]")
         appendLine("Source sample rate (Hz): ${value(snapshot.sourceRate)}")
@@ -222,6 +239,14 @@ internal object QoreBugReport {
         appendLine("Video reload attempts: ${value(visual?.retries)}")
         appendLine("Visual position restores: ${value(visual?.restores)}")
         appendLine("Video player errors: ${value(visual?.errors)}")
+        appendLine("Video decoder errors: ${value(visual?.decoderErrors)}")
+        appendLine("Video network errors: ${value(visual?.networkErrors)}")
+        appendLine("Other video errors: ${value(visual?.otherErrors)}")
+        appendLine("Video quality reloads: ${value(visual?.qualityReloads)}")
+        appendLine("Video watchdog recoveries: ${value(visual?.watchdogRecoveries)}")
+        appendLine("Active video player sessions: ${value(visual?.activeVideoPlayers)}")
+        appendLine("Dropped video frames: ${value(visual?.droppedVideoFrames)}")
+        appendLine("Effective video lines: ${value(visual?.effectiveVideoLines?.takeIf { it > 0L })}")
         appendLine("Manual video lookup failures: ${value(visual?.manualFailures)}")
         appendLine("Canvas loads: ${value(visual?.canvasLoads)}")
         appendLine("Canvas recovery attempts: ${value(visual?.canvasRetries)}")
