@@ -76,7 +76,10 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProviderSetupPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.RestoringPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.SyncOptionsPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.TermsPage
-import com.mochyy.mochymusic.ui.screens.setup.onboarding.TutorialPage
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.QoreWelcomePage
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.QoreSetupPreferencesPage
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.QoreLyraSetupPage
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.QoreTutorialPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.WelcomeBackPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.WhatToSyncPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.WipeCurtain
@@ -100,15 +103,15 @@ private enum class Step {
     Welcome, Terms, BeforeThat,
     ImportAsk, Providers, ProviderSetup, WhatToSync, SyncOptions,
     WelcomeBack, Restoring,
-    Profile, Hello, BlurWarning,
-    ModulePack, Essentials, TutorialEditor, TutorialGestures, TutorialMenu,
+    Profile, Hello, BlurWarning, Preferences, Lyra,
+    ModulePack, Essentials, TutorialEditor,
     Done,
 }
 
 /** pages that play once and move on by themselves, back never returns to them */
 private val AutoSteps = setOf(Step.Hello, Step.Done, Step.Restoring)
 
-private val TutorialSteps = listOf(Step.TutorialEditor, Step.TutorialGestures, Step.TutorialMenu)
+
 
 // eases in and out like a slow breath, so the sweep never jolts and keeps its pace through the middle
 private val CurtainEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
@@ -380,7 +383,7 @@ fun SetupWizardScreen(
 
     // after hello: the blur warning only on a phone that struggles with it, then on to the packs
     fun afterHello() {
-        if (vm.blur?.verdict == BlurCapability.Verdict.Laggy) go(Step.BlurWarning, replaceCurrent = true) else afterSettings(replaceCurrent = true)
+        if (vm.blur?.verdict == BlurCapability.Verdict.Laggy) go(Step.BlurWarning, replaceCurrent = true) else go(Step.Preferences, replaceCurrent = true)
     }
 
     BackHandler(enabled = !browserWanted) {
@@ -424,7 +427,7 @@ fun SetupWizardScreen(
                         transitionSpec = {
                             val auto = targetState in AutoSteps || initialState in AutoSteps
                             when {
-                                cutUnderWipe -> EnterTransition.None togetherWith ExitTransition.None
+                                cutUnderWipe || !AppMotion.enabled -> EnterTransition.None togetherWith ExitTransition.None
                                 auto -> (fadeIn(tween(420)) + scaleIn(tween(520), initialScale = 0.96f)) togetherWith fadeOut(tween(260))
                                 forward -> slideInHorizontally(tween(380)) { it / 3 } + fadeIn(tween(320)) togetherWith
                                     slideOutHorizontally(tween(380)) { -it / 4 } + fadeOut(tween(220))
@@ -437,7 +440,7 @@ fun SetupWizardScreen(
                     ) { current ->
                         when (current) {
                             // the welcome page runs to the top of the sheet under the handle, a tap anywhere on it moves on
-                            Step.Welcome -> WelcomeStep(isHiding = isLeavingWelcome, onNext = ::leaveWelcome)
+                            Step.Welcome -> QoreWelcomePage(isLeaving = isLeavingWelcome, onNext = ::leaveWelcome)
 
                             Step.Terms -> TermsPage(
                                 entrance = { if (wiping) (wipe.value - CurtainSpan).coerceIn(0f, 1f) else 1f },
@@ -563,6 +566,14 @@ fun SetupWizardScreen(
                                 disableBlur = disableBlur,
                                 onDisableBlurChange = onDisableBlurChange,
                                 detected = vm.blur?.summary,
+                                onContinue = { go(Step.Preferences) },
+                            )
+
+                            Step.Preferences -> QoreSetupPreferencesPage(
+                                onContinue = { go(Step.Lyra) },
+                            )
+
+                            Step.Lyra -> QoreLyraSetupPage(
                                 onContinue = { afterSettings() },
                             )
 
@@ -586,15 +597,9 @@ fun SetupWizardScreen(
                                 onBack = ::back,
                             )
 
-                            Step.TutorialEditor, Step.TutorialGestures, Step.TutorialMenu -> {
-                                val page = TutorialSteps.indexOf(current)
-                                val next = TutorialSteps.getOrNull(page + 1) ?: Step.Done
-                                TutorialPage(
-                                    page = page,
-                                    onNext = { go(next) },
-                                    onSkip = { go(next) },
-                                )
-                            }
+                            Step.TutorialEditor -> QoreTutorialPage(
+                                onFinish = { go(Step.Done) },
+                            )
 
                             Step.Done -> DoneStep(
                                 card = card,

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_welcome_title">Welcome to HiQore Music</string>
+    <string name="qore_welcome_subtitle">Your music, your way. Set up a listening experience that feels like yours.</string>
+    <string name="qore_welcome_sound">Sound with purpose</string>
+    <string name="qore_welcome_sound_desc">Choose fidelity, intelligent transitions or lower resource use with existing Qore audio profiles.</string>
+    <string name="qore_welcome_visual">Your visual atmosphere</string>
+    <string name="qore_welcome_visual_desc">Liquid Glass, album art, Canvas and background video come together in the player.</string>
+    <string name="qore_welcome_credit">A free, open-source fork of Mochy Music by realidkroo, based on ViviMusic and Metrolist. GPL-3.0.</string>
+    <string name="qore_setup_preferences_title">Make it yours</string>
+    <string name="qore_setup_preferences_desc">Choose the real playback and appearance settings. You can change them later.</string>
+    <string name="qore_setup_preview">Appearance preview</string>
+    <string name="qore_setup_original">Original · emerald &amp; lime</string>
+    <string name="qore_setup_dynamic">Dynamic · artwork colors</string>
+    <string name="qore_setup_amoled">AMOLED · pure black</string>
+    <string name="qore_setup_cinema">Cinema · deep tones</string>
+    <string name="qore_welcome_lyra_title">Meet Lyra</string>
+    <string name="qore_welcome_lyra_desc">Optional contextual DJ announcements use the configured voice and existing Smart Intro policies.</string>
+    <string name="qore_lyra_example_title">Your musical companion</string>
+    <string name="qore_lyra_example_desc">Lyra can announce tracks and contextual greetings when enabled. Voice availability, audio routes and preferences determine what is played.</string>
+    <string name="qore_lyra_profile_warning">The current audio profile suspends Lyra; choose a compatible profile later to hear announcements.</string>
+    <string name="qore_lyra_enable">Enable Lyra announcements</string>
+    <string name="qore_lyra_disable">Keep Lyra disabled</string>
+    <string name="qore_tour_title">A quick tour</string>
+    <string name="qore_tour_desc">Learn the essentials or skip straight to listening.</string>
+    <string name="qore_tour_show">Show me</string>
+    <string name="qore_tour_finish">Start listening</string>
+    <string name="qore_tour_player">Player and cover</string>
+    <string name="qore_tour_player_desc">Open the mini player to access transport, lyrics and the cover menu. Available visual sources depend on the track and your preferences.</string>
+    <string name="qore_tour_lyra">Lyra and music</string>
+    <string name="qore_tour_lyra_desc">Use the Lyra control to access announcements or send a supported voice request. Music stays the priority.</string>
+    <string name="qore_tour_settings">Settings and library</string>
+    <string name="qore_tour_settings_desc">Find audio profiles, appearance, module management and your library in their existing sections.</string>
+</resources>

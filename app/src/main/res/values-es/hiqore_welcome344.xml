@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qore_welcome_title">Te damos la bienvenida a HiQore Music</string>
+    <string name="qore_welcome_subtitle">Tu música, a tu manera. Configura una experiencia musical a tu gusto.</string>
+    <string name="qore_welcome_sound">Sonido con propósito</string>
+    <string name="qore_welcome_sound_desc">Escoge fidelidad, transiciones inteligentes o menor consumo con los perfiles de audio Qore.</string>
+    <string name="qore_welcome_visual">Tu atmósfera visual</string>
+    <string name="qore_welcome_visual_desc">Liquid Glass, carátulas, Canvas y vídeo de fondo se unen en el reproductor.</string>
+    <string name="qore_welcome_credit">Una versión libre y de código abierto basada en Mochy Music de realidkroo, ViviMusic y Metrolist. GPL-3.0.</string>
+    <string name="qore_setup_preferences_title">Hazlo tuyo</string>
+    <string name="qore_setup_preferences_desc">Elige los ajustes reales de reproducción y apariencia. Puedes cambiarlos después.</string>
+    <string name="qore_setup_preview">Vista previa de apariencia</string>
+    <string name="qore_setup_original">Original · esmeralda y lima</string>
+    <string name="qore_setup_dynamic">Dinámico · colores de carátula</string>
+    <string name="qore_setup_amoled">AMOLED · negro puro</string>
+    <string name="qore_setup_cinema">Cinema · tonos profundos</string>
+    <string name="qore_welcome_lyra_title">Conoce a Lyra</string>
+    <string name="qore_welcome_lyra_desc">Las locuciones contextuales opcionales usan la voz configurada y las políticas existentes de Smart Intro.</string>
+    <string name="qore_lyra_example_title">Tu compañera musical</string>
+    <string name="qore_lyra_example_desc">Lyra puede anunciar canciones y saludos contextuales si la activas. La voz disponible, la salida de audio y los ajustes determinan qué se reproduce.</string>
+    <string name="qore_lyra_profile_warning">El perfil de audio actual suspende Lyra; elige un perfil compatible más adelante para escuchar locuciones.</string>
+    <string name="qore_lyra_enable">Activar locuciones de Lyra</string>
+    <string name="qore_lyra_disable">Mantener Lyra desactivada</string>
+    <string name="qore_tour_title">Una visita rápida</string>
+    <string name="qore_tour_desc">Conoce lo esencial u omite esta visita para escuchar música.</string>
+    <string name="qore_tour_show">Mostrar visita</string>
+    <string name="qore_tour_finish">Empezar a escuchar</string>
+    <string name="qore_tour_player">Reproductor y portada</string>
+    <string name="qore_tour_player_desc">Abre el minirreproductor para acceder a los controles, letras y menú de portada. Las fuentes visuales dependen de la canción y tus ajustes.</string>
+    <string name="qore_tour_lyra">Lyra y música</string>
+    <string name="qore_tour_lyra_desc">Usa el control de Lyra para acceder a locuciones o enviar una petición de voz compatible. La música sigue siendo lo primero.</string>
+    <string name="qore_tour_settings">Ajustes y biblioteca</string>
+    <string name="qore_tour_settings_desc">Encuentra perfiles de audio, apariencia, módulos y tu biblioteca en sus secciones existentes.</string>
+</resources>
