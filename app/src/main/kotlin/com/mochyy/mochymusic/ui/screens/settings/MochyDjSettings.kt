@@ -265,7 +265,7 @@ internal fun MochyDjSettings() {
             }
         }
         DjSwitch("Fish Audio (voz por Internet)", fish) {
-            fish = it; prefs.edit().putString("provider", if (it) "fish" else "android").apply()
+            fish = it; DjVoice.selectProvider(context, if (it) "fish" else "android")
         }
         Text("Estado: " + status, style = MaterialTheme.typography.bodyMedium)
         if (schedulerStatus.isNotBlank()) Text(schedulerStatus, style = MaterialTheme.typography.bodySmall)
@@ -302,7 +302,7 @@ internal fun MochyDjSettings() {
                     Text(label)
                 }
             }
-            Text("Automático prioriza voces guardadas; descarga conserva frases reutilizables y detalles durante el uso. Solo archivos descargados no llama a Fish. La hora y los boletines pueden usar voz Android cuando no hay un audio válido.", style = MaterialTheme.typography.bodySmall)
+            Text("Automático prioriza voces guardadas; descarga conserva frases reutilizables y detalles durante el uso. Solo archivos descargados no llama a Fish. Sin voz Fish válida no se sustituye la identidad vocal. Android TTS solo se usa si lo autorizas expresamente.", style = MaterialTheme.typography.bodySmall)
             if (cacheMode == "offline") DjSwitch("Permitir Android TTS para otras locuciones sin audio local",offlineAndroid) {
                 offlineAndroid = it; prefs.edit().putBoolean("lyraOfflineAndroid",it).apply()
             }

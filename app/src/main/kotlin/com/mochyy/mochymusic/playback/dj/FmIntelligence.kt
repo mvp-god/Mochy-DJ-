@@ -12,9 +12,10 @@ internal class FmIntelligence(private val rotation: FmPhraseRotation = FmPhraseR
         enabled && !greeted && greetingFailures < 3 && now >= greetingRetryAt
 
     fun consumeGreeting() { greeted = true; greetingKey?.let { rotation.consume(it, 2) }; greetingKey = null }
-    fun failGreeting(now: Long) {
-        if (!greeted) { greetingFailures++; greetingRetryAt = now + 5000L }
+    fun failGreeting(now: Long, providerRetryAt: Long? = null) {
+        if (!greeted) { greetingFailures++; greetingRetryAt = maxOf(now + 5000L, providerRetryAt ?: 0L) }
     }
+    fun deferGreetingUntil(until: Long) { if (!greeted) greetingRetryAt = maxOf(greetingRetryAt, until) }
     fun interruptGreeting(now: Long) {
         if (!greeted) greetingRetryAt = maxOf(greetingRetryAt, now + 500L)
     }

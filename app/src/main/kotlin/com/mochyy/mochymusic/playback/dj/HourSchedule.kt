@@ -54,7 +54,8 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
     fun pendingAge(now: Long): Long = dueAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
     fun consumed() = clearDue()
-    fun failed(now: Long) { failures++; retryAt = now + 5000L; if (failures >= 3) clearDue() }
+    fun failed(now: Long, providerRetryAt: Long? = null) { failures++; retryAt = maxOf(now + 5000L, providerRetryAt ?: 0L); if (failures >= 3) clearDue() }
+    fun deferUntil(until: Long) { if (dueAt != null) retryAt = maxOf(retryAt, until) }
     private fun markDue(now: Long) {
         // Keep a single pending event, including its original age, rather than queueing old announcements.
         if (dueAt?.let { now - it in 0 until pendingWindowMs } == true) return

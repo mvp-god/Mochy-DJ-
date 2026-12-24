@@ -31,8 +31,18 @@ import kotlin.coroutines.resumeWithException
 
 internal object DjVoice {
     val providers = listOf("android", "fish")
-    internal fun supportedProvider(saved: String?, fishConfigured: Boolean): String =
-        if (saved in providers) saved!! else if (fishConfigured) "fish" else "android"
+    // Old versions wrote "android" automatically when the key was absent. Only a
+    // deliberate selection recorded by this version authorizes local synthesis.
+    internal fun supportedProvider(saved: String?, explicitlySelectedAndroid: Boolean): String =
+        if (saved == "android" && explicitlySelectedAndroid) "android" else "fish"
+    fun selectProvider(context: Context, provider: String) {
+        require(provider in providers)
+        prefs(context).edit().putString("provider", provider)
+            .putBoolean("androidExplicitlySelected", provider == "android").apply()
+    }
+    fun androidSelected(context: Context): Boolean =
+        supportedProvider(prefs(context).getString("provider", null),
+            prefs(context).getBoolean("androidExplicitlySelected", false)) == "android"
     fun prefs(context: Context) = context.getSharedPreferences("radio_dj", Context.MODE_PRIVATE)
     private const val Domain = "mochy_dj_fish"
     fun key(context: Context, provider: String): String {
@@ -65,10 +75,17 @@ internal object DjVoice {
     fun provider(context: Context): String {
         val pref = prefs(context)
         val saved = pref.getString("provider", null)
-        val selected = if (saved in providers) saved!! else supportedProvider(saved,
-            !pref.getString("fish_voice", "").isNullOrBlank() && key(context, "fish").isNotBlank())
+        val selected = supportedProvider(saved, pref.getBoolean("androidExplicitlySelected", false))
         if (saved != selected) pref.edit().putString("provider", selected).apply()
         return selected
+    }
+    fun preparedAllowed(context: Context, source: String, selected: String): Boolean {
+        if (provider(context) != selected) return false
+        if (!source.startsWith("Android TTS")) return selected == "fish"
+        val pref = prefs(context)
+        return androidSelected(context) || (selected == "fish" &&
+            LyraVoiceLibrary.localAllowed(LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")),
+                pref.getBoolean("lyraOfflineAndroid", false), false))
     }
     fun speed(context: Context): Float = prefs(context).getFloat("speed", 1f).coerceIn(0.7f, 1.4f)
     fun gain(context: Context): Int = prefs(context).getInt("gainDb", 0).coerceIn(-12, 12)
@@ -77,7 +94,7 @@ internal object DjVoice {
     fun hourInterval(context: Context): Int = prefs(context).getInt("hourInterval", 30).takeIf { it in HourSchedule.intervals } ?: 30
 
     /** Generate an independent file, so music is not ducked while waiting on synthesis. */
-    suspend fun local(context: Context, message: String): File = withContext(Dispatchers.Main) {
+    private suspend fun local(context: Context, message: String): File = withContext(Dispatchers.Main) {
         val file = File.createTempFile("dj-local-", ".wav", context.cacheDir)
         var engine: TextToSpeech? = null
         val handler = Handler(Looper.getMainLooper())
@@ -179,10 +196,23 @@ internal object DjVoice {
         prefs(context).edit().remove("lyraLibraryHits").remove("lyraLibraryCloud").remove("lyraLibraryFallback").remove("lyraLibraryMiss").apply()
     }
     private class FishHttp(val status: Int, val retryAfter: String?) : Exception("Fish HTTP $status")
-    private class FishUnavailable(val diagnostic: String) : Exception(diagnostic)
-    internal class SpeechOutputFailure(val diagnostic: String, val corruptClip: Boolean = false) : IllegalStateException(diagnostic)
+    private class FishUnavailable(val diagnostic: String, val deferredUntil: Long? = null) : Exception(diagnostic)
+    internal class SpeechOutputFailure(val diagnostic: String, val corruptClip: Boolean = false, val retryAtElapsed: Long? = null, val attempted: Boolean = true) : IllegalStateException(diagnostic)
     private fun diagnostic(context: Context, value: String) {
         prefs(context).edit().putString("fmVoiceDiagnostic", value.take(160)).apply()
+    }
+    fun recordAudibleProvider(context: Context, source: String) {
+        val provider = when {
+            source.startsWith("Fish Audio") -> "fish-cloud"
+            source.startsWith("Fish") -> "fish-cache"
+            source.startsWith("Android TTS") -> "android-explicit"
+            else -> "unknown"
+        }
+        val pref = prefs(context)
+        val event = "${System.currentTimeMillis()}:$provider"
+        val old = pref.getString("fmAudibleProviders", "").orEmpty().split(';').filter { it.matches(Regex("[0-9]+:(fish-cloud|fish-cache|android-explicit|unknown)")) }
+        pref.edit().putString("fmAudibleProviders", (old + event).takeLast(32).joinToString(";"))
+            .putString("fmVoiceSource", source.take(120)).apply()
     }
     suspend fun invalidateSilentCache(context: Context, speech: PreparedDjSpeech) = withContext(Dispatchers.IO) {
         fishMutex.withLock { staged.clear(); speech.cacheKeys.forEach { cache(context).invalidate(it) } }
@@ -203,7 +233,7 @@ internal object DjVoice {
     }
 
     /** Cache first. Same Fish model/voice for all parts; at most two requests per song.
-     * Never speak a partial announcement or mix voices. A miss during cooldown uses local TTS.
+     * Never speak a partial announcement or mix voices. A miss during cooldown defers until the next provider attempt; Android requires explicit permission.
      */
     suspend fun prepare(context: Context, provider: String, message: String, prefix: String? = null, detail: String? = null, personality: FmPersonality? = null, news: Boolean = false, alternatives: List<String> = emptyList(), opening: Boolean = false, ignoreCache: Boolean = false,
         subject: String? = null, genericAlternatives: List<String> = emptyList(),
@@ -213,6 +243,7 @@ internal object DjVoice {
         cacheCompatible: (String) -> Boolean = { true },
         cacheRank: (String) -> Int = { 0 }): PreparedDjSpeech {
         if (provider != "fish") {
+            if (provider != "android" || !androidSelected(context)) throw SpeechOutputFailure("Android TTS no autorizado")
             diagnostic(context, "Android TTS · proveedor seleccionado")
             return PreparedDjSpeech(listOf(local(context, message)), "Android TTS")
         }
@@ -247,7 +278,7 @@ internal object DjVoice {
                         val hash = FishCachePolicy.key(model,id,spoken(raw))
                         val file = store.hit(hash,context.cacheDir) ?: return false
                         clips += file; usedKeys += hash; actualText = raw
-                        store.rememberVoice(hash,scope,raw)
+                        store.rememberVoice(hash,scope,raw); store.rememberIdentity(hash,model,id)
                         return true
                     }
                     fun cachedSequence(raw: String): Boolean {
@@ -260,7 +291,7 @@ internal object DjVoice {
                         var complete = false
                         try {
                             for (key in keys) { val clip = store.hit(key,context.cacheDir) ?: return false; found += clip }
-                            clips += found; usedKeys += keys; actualText = texts.joinToString(" ")
+                            clips += found; usedKeys += keys; actualText = texts.joinToString(" "); keys.forEach { store.rememberIdentity(it,model,id) }
                             complete = true
                             return true
                         } finally { if (!complete) found.forEach { removeTemporary(context,it) } }
@@ -275,7 +306,7 @@ internal object DjVoice {
                     if (fullHit != null) {
                         clips += fullHit
                         usedKeys += fullKey
-                        store.rememberVoice(fullKey, scopeKey, message)
+                        store.rememberVoice(fullKey, scopeKey, message); store.rememberIdentity(fullKey,model,id)
                         return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
                     if (reuseCache) {
@@ -355,10 +386,13 @@ internal object DjVoice {
                         val hash = FishCachePolicy.key(model, id, part)
                         val partScope = if (rawParts.size == 1 || rawPart == libraryDetail) scopeKey else null
                         val hit = if (reuseCache || collectParts) store.hit(hash, context.cacheDir) else null
-                        if (hit != null) { clips += hit; usedKeys += hash; store.rememberVoice(hash,partScope,rawPart); continue }
-                        if (!LyraCachePolicy.cloud(LyraCachePolicy.mode(pref.getString("lyraCacheMode","auto")), online)) throw FishUnavailable(if (LyraCachePolicy.mode(pref.getString("lyraCacheMode","auto")) == "offline") "modo sin conexión: voz no guardada" else "sin conexión disponible")
-                        if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
-                            throw FishUnavailable("espera de reintento del proveedor")
+                        if (hit != null) { clips += hit; usedKeys += hash; store.rememberVoice(hash,partScope,rawPart); store.rememberIdentity(hash,model,id); continue }
+                        if (!LyraCachePolicy.cloud(LyraCachePolicy.mode(pref.getString("lyraCacheMode","auto")), online))
+                            throw FishUnavailable(if (mode == "offline") "modo sin conexión: voz no guardada" else "sin conexión disponible",
+                                SystemClock.elapsedRealtime() + if (mode == "offline") 60_000L else 5_000L)
+                        if (OfflineMode.isOn) throw FishUnavailable("modo sin conexión: voz no guardada", SystemClock.elapsedRealtime() + 60_000L)
+                        if (!FishCachePolicy.cloudAllowed(false, SystemClock.elapsedRealtime(), retryAt))
+                            throw FishUnavailable("espera de reintento del proveedor", retryAt)
                         val secret = key(context, "fish")
                         if (secret.isBlank()) throw FishUnavailable("falta la clave API")
                         val file = try {
@@ -373,7 +407,7 @@ internal object DjVoice {
                         clips += file
                         usedKeys += hash
                         currentCoroutineContext().ensureActive()
-                        runCatching { store.put(hash, file); store.rememberVoice(hash,partScope,rawPart) }
+                        runCatching { store.put(hash, file); store.rememberVoice(hash,partScope,rawPart); store.rememberIdentity(hash,model,id) }
                         requested = true
                     }
                     if (requested) "Fish Audio" else "Fish · caché"
@@ -394,8 +428,11 @@ internal object DjVoice {
             }
             if (!LyraVoiceLibrary.localAllowed(modeAtStart,prefs(context).getBoolean("lyraOfflineAndroid",false),dynamic)) {
                 count("lyraLibraryMiss")
-                diagnostic(context, "Biblioteca local · $reason · sin voz compatible")
-                throw SpeechOutputFailure("biblioteca sin voz compatible; respaldo Android desactivado")
+                diagnostic(context, "Fish Audio · $reason · respaldo Android desactivado")
+                val deferred = (error as? FishUnavailable)?.deferredUntil
+                val actualRetry = retryAt.takeIf { it > SystemClock.elapsedRealtime() && error !is FishUnavailable }
+                throw SpeechOutputFailure("Fish Audio · $reason · respaldo Android desactivado",
+                    retryAtElapsed = deferred ?: actualRetry, attempted = deferred == null)
             }
             count("lyraLibraryFallback")
             diagnostic(context, "Fish Audio · $reason · respaldo Android")
@@ -579,11 +616,16 @@ internal object DjVoice {
 
     /** Intentional preview of a previously saved clip, with no synthesis or provider call. */
     suspend fun sampleDownloaded(context: Context) {
-        val keys = withContext(Dispatchers.IO) { fishMutex.withLock { cache(context).previewKeys() } }
+        val keys = withContext(Dispatchers.IO) { fishMutex.withLock {
+            val pref = prefs(context)
+            val model = model(pref) ?: return@withLock emptyList()
+            val voice = pref.getString("fish_voice", "").orEmpty().trim()
+            if (voice.isBlank()) emptyList() else cache(context).previewKeys(model, voice)
+        } }
         for (key in keys) {
             val clip = withContext(Dispatchers.IO) { fishMutex.withLock { cache(context).hit(key,context.cacheDir) } } ?: continue
             try {
-                playAll(context,listOf(clip),onStart = { diagnostic(context,"Fish · muestra real de biblioteca local") })
+                playAll(context,listOf(clip),onStart = { diagnostic(context,"Fish · muestra real de biblioteca local"); recordAudibleProvider(context, "Fish · caché") })
                 return
             } catch (e: CancellationException) { throw e }
             catch (e: SpeechOutputFailure) {
@@ -596,7 +638,7 @@ internal object DjVoice {
     suspend fun sample(context: Context, provider: String) {
         val message = "Bienvenidos a Mochy DJ. Disfruta de tu música favorita."
         val prepared = prepare(context, provider, message)
-        try { playAll(context, prepared.files) } finally { prepared.files.forEach { removeTemporary(context, it) } }
+        try { playAll(context, prepared.files, onStart = { recordAudibleProvider(context, prepared.source) }) } finally { prepared.files.forEach { removeTemporary(context, it) } }
     }
 }
 

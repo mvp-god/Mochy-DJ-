@@ -30,7 +30,9 @@ class MochyDjTest {
     }
     @Test fun providerMigration() {
         assertEquals("fish",DjVoice.supportedProvider("old",true))
-        assertEquals("android",DjVoice.supportedProvider("old",false))
+        assertEquals("fish",DjVoice.supportedProvider("old",false))
+        assertEquals("fish",DjVoice.supportedProvider("android",false))
+        assertEquals("android",DjVoice.supportedProvider("android",true))
         assertEquals(.2f,DjVoice.musicGain(25),.0001f)
         assertEquals(.1f,DjVoice.musicGain(10),.0001f)
         assertEquals(0f,DjVoice.musicGain(0),.0001f)

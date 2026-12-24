@@ -55,6 +55,8 @@ class TransportTransitions(
         fun processorFor(player: ExoPlayer): CrossmixTransitionAudioProcessor?
         fun targetVolume(): Float
         fun onTransportIntent() {}
+        fun onExplicitPause() {}
+        fun onExplicitResume() {}
         // false while casting or mid-crossmix: the buttons then act at once, as they always did
         fun canFade(): Boolean
         fun beatMsFor(mediaId: String?): Double?
@@ -105,6 +107,7 @@ class TransportTransitions(
     fun pause() {
         host.onTransportIntent()
         val player = host.player
+        if (player.playWhenReady && phase != Phase.Pausing) host.onExplicitPause()
         if (phase == Phase.Pausing) {
             // a second press means now
             finishPause(player, rewindTo = null)
@@ -154,6 +157,8 @@ class TransportTransitions(
         host.onTransportIntent()
         val player = host.player
         val resumingFrom = if (phase == Phase.Pausing) currentLevel() else 0f
+        if (!player.playWhenReady && player.playbackState != Player.STATE_ENDED && phase != Phase.Pausing)
+            host.onExplicitResume()
         if (phase != Phase.Pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
             stopFade()
             return

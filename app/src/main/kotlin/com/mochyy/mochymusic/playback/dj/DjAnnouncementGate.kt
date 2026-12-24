@@ -23,7 +23,10 @@ internal class DjAnnouncementGate {
         key != null && !announced && attempts < 3 && now >= retryAt &&
             (lastAt?.let { now - it >= intervalMs } ?: true)
     fun started(now: Long) { announced = true; lastAt = now }
-    fun failed(now: Long) { if (!announced) { attempts++; retryAt = now + 3000L * attempts } }
+    fun failed(now: Long, providerRetryAt: Long? = null) {
+        if (!announced) { attempts++; retryAt = maxOf(now + 3000L * attempts, providerRetryAt ?: 0L) }
+    }
+    fun deferUntil(until: Long) { if (!announced) retryAt = maxOf(retryAt, until) }
     fun interrupted(now: Long) { if (!announced) retryAt = maxOf(retryAt, now + 500L) }
 
     // A deliberate listening break may recover one previously exhausted but

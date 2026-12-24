@@ -491,6 +491,14 @@ class MusicService :
     internal fun finishLyraSelection(id: Long) = lyraSessions.finishSelection(id)
     internal fun skipLyraSession(id: Long) { radioDj?.skipOpening(id) }
     private var lyraListening = false
+    private var fmCallActive = false
+    internal fun queueLyraReply(text: String) {
+        if (!playerInitialized.value || fmCallActive || castConnectionHandler?.isCasting?.value == true ||
+            audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true ||
+            isMuted.value || radioDj?.openingEnabled() != true) return
+        // Explicit spoken reply may need focus when the music is paused, but never starts music.
+        if ((hasAudioFocus || mixWithOtherApps || (!lyraListening && requestAudioFocus()))) radioDj?.queueReply(text)
+    }
     private var lyraResumeGuard: (() -> Boolean)? = null
 
     /** Main thread. A recording must never release a previous manual pause. */
@@ -1212,7 +1220,7 @@ class MusicService :
         player = createExoPlayer()
         player.addListener(this@MusicService)
         radioDj = com.mochyy.mochymusic.playback.dj.RadioDj(this, database, { audioOutputs.activeDevice() }, { deck ->
-            playerInitialized.value && player === deck && (hasAudioFocus || mixWithOtherApps) &&
+            playerInitialized.value && player === deck && !fmCallActive && (hasAudioFocus || mixWithOtherApps) &&
                 castConnectionHandler?.isCasting?.value != true && audioPass.status.value is AudioPass.Status.Off && audioOutputs.mixer.value?.bitPerfect != true &&
                 !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
                 !(crossmixDirectorInit && crossmixDirector.isArmingOrRunning) &&
@@ -1236,6 +1244,8 @@ class MusicService :
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
                     val blocked = when {
                         lyraListening -> "Escuchando tu solicitud"
+                        fmCallActive -> "Llamada activa"
+                        !hasAudioFocus && !mixWithOtherApps -> "Foco de audio no disponible"
                         castConnectionHandler?.isCasting?.value == true -> "Salida remota (Cast)"
                         audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "Salida BitPerfect: mezcla de voz suspendida"
                         isMuted.value || baseMusicVolume() <= 0f -> "Salida silenciada"
@@ -2097,7 +2107,7 @@ class MusicService :
 
     private fun handleAudioFocusChange(focusChange: Int) {
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS) lyraResumeGuard = null
-        if (focusChange < 0) radioDj?.cancelForTransport()
+        if (focusChange < 0) radioDj?.cancelForTransport(discardReplies = true)
         // a callback still on its way after mixing let go of focus, it would pause us for the other app
         if (mixWithOtherApps) return
         when (focusChange) {
@@ -2271,8 +2281,9 @@ class MusicService :
 
     // while mixing nothing else pauses us for a call, so do it here and pick the song back up after
     private fun onCallChanged(inCall: Boolean) {
+        fmCallActive = inCall
         if (inCall) lyraResumeGuard = null
-        if (inCall) radioDj?.cancelForTransport()
+        if (inCall) radioDj?.cancelForTransport(discardReplies = true)
         if (inCall) {
             wasPlayingBeforeCall = player.playWhenReady
             if (wasPlayingBeforeCall) player.pause()
@@ -7084,6 +7095,14 @@ class MusicService :
         override fun onTransportIntent() {
             lyraResumeGuard = null
             radioDj?.cancelForTransport()
+        }
+
+        override fun onExplicitPause() {
+            radioDj?.userPaused(fmPlaybackEntry.key(player.currentMediaItem?.mediaId))
+        }
+
+        override fun onExplicitResume() {
+            radioDj?.userResumed(fmPlaybackEntry.key(player.currentMediaItem?.mediaId))
         }
 
         override fun targetVolume(): Float = this@MusicService.targetVolume()

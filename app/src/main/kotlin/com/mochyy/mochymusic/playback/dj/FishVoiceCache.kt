@@ -98,7 +98,7 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
         if (!CacheName.matches(name)) return
         val file = File(dir, name)
         if (file.delete() || !file.exists()) remove(name)
-        library.retain { "$it.mp3" in index }
+        library.retain { "$it.mp3" in index }; identities.retain { "$it.mp3" in index }
     }
     fun contains(key: String): Boolean = verified(key) != null
     fun readForStage(key: String): ByteArray? {
@@ -136,17 +136,27 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
             val file = File(dir, name)
             if (file.delete() || !file.exists()) remove(name)
         }
-        library.retain { "$it.mp3" in index }
+        library.retain { "$it.mp3" in index }; identities.retain { "$it.mp3" in index }
     }
     fun rememberVoice(key: String, scope: String?, text: String) {
         if (scope != null && "$key.mp3" in index) library.remember(key,scope,text)
     }
     fun compatible(scope: String): List<LyraVoiceIndex.Entry> = library.matches(scope).filter { "${it.key}.mp3" in index }
-    fun previewKeys(): List<String> = index.entries.sortedByDescending { it.value.touched }.take(8).map { it.key.removeSuffix(".mp3") }
+    private fun identityScope(model: String, voice: String) = FishCachePolicy.key(model, voice, "preview-identity-v1")
+    fun rememberIdentity(key: String, model: String, voice: String) {
+        // A separate synthetic metadata key would not point to the actual MP3;
+        // keep the original subject index intact by maintaining a bounded sidecar.
+        // The key below is the exact model/voice/text hash, validated by the index.
+        identities.remember(key, identityScope(model, voice), "Fish")
+    }
+    private val identities = LyraVoiceIndex(File(dir, "identity").also { it.mkdirs() })
+    fun previewKeys(model: String, voice: String): List<String> =
+        identities.matches(identityScope(model, voice)).filter { "${it.key}.mp3" in index }.take(8).map { it.key }
     fun stats(): Pair<Int, Long> = index.size to bytes
     fun clear() {
         dir.listFiles().orEmpty().filter { it.isFile && (CacheName.matches(it.name) || it.name.startsWith("pending-")) }.forEach { it.delete() }
         library.clear()
+        identities.clear()
         rescan()
     }
 }

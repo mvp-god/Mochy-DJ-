@@ -59,7 +59,8 @@ internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
 
 internal object FmExpressiveVoice {
     // Deterministic, so an identical text and style can hit the same Fish cache.
-    fun fishText(model: String, profile: FmPersonality?, text: String, enabled: Boolean, news: Boolean): String {
+    fun fishText(model: String, profile: FmPersonality?, rawText: String, enabled: Boolean, news: Boolean): String {
+        val text = LyraVoiceLibrary.normalizeSpeech(rawText)
         if (!enabled || profile == null || model !in setOf("s3-pro","s3-pro-free","s2.1-pro","s2.1-pro-free","s2-pro","drama-3")) return text
         val hash = text.hashCode() and Int.MAX_VALUE
         if (hash % 3 != 0) return text

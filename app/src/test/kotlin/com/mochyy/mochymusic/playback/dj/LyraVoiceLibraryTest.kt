@@ -24,11 +24,12 @@ class LyraVoiceLibraryTest {
         assertTrue(all.all { it.endsWith(".") || it.endsWith("!") })
         assertFalse(all.any { "Sol" in it || "{artist}" in it || "{clock}" in it })
     }
-    @Test fun offlineLibraryNeverFallsBackWithoutPermissionExceptDynamicData() {
+    @Test fun offlineLibraryNeverFallsBackWithoutPermissionIncludingDynamicData() {
         assertFalse(LyraVoiceLibrary.localAllowed("offline",false,false))
         assertTrue(LyraVoiceLibrary.localAllowed("offline",true,false))
-        assertTrue(LyraVoiceLibrary.localAllowed("offline",false,true))
-        assertTrue(LyraVoiceLibrary.localAllowed("auto",false,false))
+        assertFalse(LyraVoiceLibrary.localAllowed("offline",false,true))
+        assertFalse(LyraVoiceLibrary.localAllowed("auto",false,false))
+        assertFalse(LyraVoiceLibrary.localAllowed("collect",false,true))
     }
     @Test fun metadataSurvivesRestartWithoutChangingAudioKey() {
         val dir = Files.createTempDirectory("lyra-index").toFile()

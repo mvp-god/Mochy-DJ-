@@ -76,7 +76,12 @@ internal object LyraVoiceLibrary {
     fun songSubject(mediaId: String?, title: String, artist: String): String? =
         mediaId?.takeIf { it.isNotBlank() }?.let { "${it.length}:$it${title.length}:$title${artist.length}:$artist" }
     fun localAllowed(mode: String, enabled: Boolean, dynamic: Boolean): Boolean =
-        mode != "offline" || enabled || dynamic
+        mode == "offline" && enabled
+    // Preserve artist names, accents, and multilingual spelling. Canonical Unicode
+    // and whitespace avoid artificial pronunciation breaks and equivalent cache misses.
+    fun normalizeSpeech(text: String): String =
+        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+            .replace(Regex("[\\p{Cc}\\s]+"), " ").trim()
     fun candidates(original: String, alternatives: List<String>): List<String> =
         (listOf(original) + alternatives).filter { it.isNotBlank() && it.length <= 500 }.distinct().take(240)
 }
