@@ -41,4 +41,26 @@ class LyraGlowPolicyTest {
         assertFalse(LyraGlowPolicy.mayObserve(true, true, false, true, 0f))
         assertFalse(LyraGlowPolicy.mayObserve(true, true, false, true, Float.NaN))
     }
+    @Test fun unknownBudgetDoesNotSuppressMeasuredSpeech() {
+        assertFalse(LyraGlowPolicy.severeBudget(null))
+        assertTrue(LyraGlowPolicy.severeBudget(0))
+        for (searches in 1..4) assertFalse(LyraGlowPolicy.severeBudget(searches))
+    }
+
+    @Test fun originalSpeakingBarsAndCrystalShareActualSpeechWithoutSyntheticActivity() {
+        for (sample in listOf(null, Float.NaN, Float.POSITIVE_INFINITY, -.2f, 0f, .01f)) {
+            assertEquals(0f, LyraGlowPolicy.speechEnvelope(sample), .001f)
+            assertEquals(0f, LyraGlowPolicy.glowAlpha(sample), .001f)
+        }
+        for (sample in listOf(.05f, .3f, .8f, 1f)) {
+            assertEquals(sample, LyraGlowPolicy.speechEnvelope(sample), .001f)
+            assertTrue(LyraGlowPolicy.glowAlpha(sample) > 0f)
+            for (i in 0 until LyraBarPolicy.count) {
+                val silent = LyraBarPolicy.height(LyraVisualState.Speaking, i, 0f)
+                val measured = LyraBarPolicy.height(LyraVisualState.Speaking, i, LyraGlowPolicy.speechEnvelope(sample))
+                assertTrue(measured > silent)
+            }
+        }
+        assertEquals(1f, LyraGlowPolicy.speechEnvelope(2f), .001f)
+    }
 }

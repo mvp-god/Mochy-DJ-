@@ -6,8 +6,14 @@ internal object LyraGlowPolicy {
                    motion: Boolean, systemScale: Float, severe: Boolean = false): Boolean =
         foreground && visible && !economy && !severe && motion && systemScale.isFinite() && systemScale > 0f
 
+    /** No budget sample yet is not evidence of severe pressure. */
+    fun severeBudget(studioSearches: Int?): Boolean = studioSearches == 0
+
     /** Keep unavailable PCM distinct from a genuinely measured silent sample. */
     fun level(measured: Float?): Float? = measured?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+
+    /** Bars use the real speech envelope, not the glow's perceptual mapping or a phase. */
+    fun speechEnvelope(measured: Float?): Float = level(measured)?.takeIf { it > .015f } ?: 0f
 
     /** Input is the existing post-limiter voice level, already perceptually scaled. */
     fun glowAlpha(measured: Float?): Float {

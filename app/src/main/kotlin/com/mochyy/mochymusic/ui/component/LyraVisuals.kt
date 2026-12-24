@@ -200,9 +200,9 @@ private fun DrawScope.drawCrystalNucleus(mid: Offset, min: Float, tint: Brush, c
 }
 
 /**
- * Speaking uses a localized luminous flash rather than the decorative
- * status orbit or a moving set of bars. All surfaces use this same emblem.
- * Only the existing speech-meter flow is observed, while visible.
+ * The original seven-bar voice envelope is drawn over a localized crystal flash.
+ * All surfaces use the same emblem and existing speech-meter flow, only while visible.
+ * A silent or unavailable sample leaves a static mark, never a decorative speaking clock.
  */
 @Composable
 private fun LyraSpeakingGlow(modifier: Modifier, visible: Boolean) {
@@ -222,7 +222,7 @@ private fun LyraSpeakingGlow(modifier: Modifier, visible: Boolean) {
         }
     }
     val observe = LyraGlowPolicy.mayObserve(eligible, visible && onScreen, appearance.economy, appearance.motion, scale,
-        severe = (budget?.studioSearches ?: 0) == 0)
+        severe = LyraGlowPolicy.severeBudget(budget?.studioSearches))
     val frame = if (observe) LyraSpeechMeter.frame.collectAsState() else null
     val measured = LyraGlowPolicy.level(frame?.value?.level)
     val target = LyraGlowPolicy.glowAlpha(measured)
@@ -245,6 +245,10 @@ private fun LyraSpeakingGlow(modifier: Modifier, visible: Boolean) {
     val nucleus = remember {
         Brush.radialGradient(listOf(Color(0xFFE8FFB5), Color(0xFF87CB52), Color(0xFF265C37)))
     }
+    val speechTint = remember {
+        val colors = LyraPalette.colors(LyraVisualState.Speaking)
+        Brush.linearGradient(listOf(colors.first, colors.second))
+    }
     Canvas(modifier.onGloballyPositioned { coordinates ->
         val bounds = coordinates.boundsInWindow()
         onScreen = bounds.width > 0f && bounds.height > 0f
@@ -255,10 +259,14 @@ private fun LyraSpeakingGlow(modifier: Modifier, visible: Boolean) {
         val alpha = if (observe) intensity else 0f
         if (alpha > 0f) drawCircle(glow, radius = min * .49f, center = mid, alpha = alpha)
         drawCrystalNucleus(mid, min, nucleus, LyraPalette.lime, alpha)
-        // A dim, fixed core indicates the actual speaking state when paused
-        // by the visual budget, or when PCM is silent/unavailable.
+        // Keep the existing pulse core beneath the restored bar silhouette.
         drawCircle(LyraPalette.lime.copy(alpha = .28f + alpha * .72f),
             radius = min * .12f, center = mid)
+        // Preserve the seven-bar signature at rest; only measured voice expands it.
+        // One meter drives both layers; there is no synthetic waveform or second clock.
+        val envelope = if (observe) LyraGlowPolicy.speechEnvelope(measured) else 0f
+        drawLyraBars(mid, min, speechTint, LyraVisualState.Speaking, envelope,
+            preparing = false, phase = 0f, animated = false)
         // If decoded PCM is unavailable, real clip progress can advance a
         // small, subdued status line. It is never used as an amplitude.
         val progress = if (observe) LyraGlowPolicy.fallbackProgress(measured, frame?.value?.progress) else null
@@ -281,7 +289,7 @@ internal fun LyraEmblem(
     preparing: Boolean = false,
     visible: Boolean = true,
 ) {
-    // No status orbit, bar animation or decorative clock during announcements.
+    // Speaking has its own measured envelope and crystal pulse, without a decorative clock.
     if (state == LyraVisualState.Speaking) {
         LyraSpeakingGlow(modifier, visible)
         return
@@ -409,17 +417,23 @@ internal fun LyraEmblem(
             }
             return@Canvas
         }
-        val barWidth = min * .073f
-        val stride = min * .103f
-        val centerIndex = (LyraBarPolicy.count - 1) / 2f
-        for (i in 0 until LyraBarPolicy.count) {
-            val height = min * LyraBarPolicy.height(state, i, level, preparing)
-            val x = mid.x + (i - centerIndex) * stride - barWidth * .5f
-            val y = mid.y - height * .5f
-            val alpha = LyraBarPolicy.opacity(state, i, currentPhase, activeMotion, preparing)
-            drawRoundRect(tint, topLeft = Offset(x, y), size = Size(barWidth, height),
-                cornerRadius = CornerRadius(barWidth * .5f, barWidth * .5f), alpha = alpha)
-        }
+        drawLyraBars(mid, min, tint, state, level, preparing, currentPhase, activeMotion)
+    }
+}
+
+/** Shared original bar proportions, used by speech and every other Lyra state. */
+private fun DrawScope.drawLyraBars(mid: Offset, min: Float, tint: Brush, state: LyraVisualState,
+                                   level: Float, preparing: Boolean, phase: Float, animated: Boolean) {
+    val barWidth = min * .073f
+    val stride = min * .103f
+    val centerIndex = (LyraBarPolicy.count - 1) / 2f
+    for (i in 0 until LyraBarPolicy.count) {
+        val height = min * LyraBarPolicy.height(state, i, level, preparing)
+        val x = mid.x + (i - centerIndex) * stride - barWidth * .5f
+        val y = mid.y - height * .5f
+        val alpha = LyraBarPolicy.opacity(state, i, phase, animated, preparing)
+        drawRoundRect(tint, topLeft = Offset(x, y), size = Size(barWidth, height),
+            cornerRadius = CornerRadius(barWidth * .5f, barWidth * .5f), alpha = alpha)
     }
 }
 
