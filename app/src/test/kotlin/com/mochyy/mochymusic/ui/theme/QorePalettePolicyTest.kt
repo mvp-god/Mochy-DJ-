@@ -91,10 +91,81 @@ class QorePalettePolicyTest {
         assertEquals(0f, QoreAquaPolicy.textureAlpha(0f, false, true), 0f)
     }
 
-    @Test fun oneTextureHasBoundedMemoryAndOverscanCoversDrift() {
+    @Test fun oneTextureHasBoundedMemoryAndStaticCenteredCrop() {
         assertTrue(QoreAquaPolicy.TextureWidth * QoreAquaPolicy.TextureHeight * 4 < 1_100_000)
-        assertTrue((QoreAquaPolicy.TextureOverscan - 1f) / 2f > QoreAquaPolicy.DriftFraction)
+        val portrait = QoreAquaPolicy.centeredCrop(1080f, 1920f)
+        val landscape = QoreAquaPolicy.centeredCrop(1920f, 1080f)
+        assertTrue(portrait.width >= 1080 && portrait.height >= 1920)
+        assertTrue(landscape.width >= 1920 && landscape.height >= 1080)
+        assertEquals(portrait, QoreAquaPolicy.centeredCrop(1080f, 1920f))
+        assertEquals(landscape, QoreAquaPolicy.centeredCrop(1920f, 1080f))
+        assertTrue(kotlin.math.abs(landscape.left * 2 + landscape.width - 1920) <= 1)
+        assertTrue(kotlin.math.abs(landscape.top * 2 + landscape.height - 1080) <= 1)
+        assertEquals(QoreAquaPolicy.Crop(384, 684, 0, 0), QoreAquaPolicy.centeredCrop(384f, 684f))
     }
+
+    @Test fun meaningfulColorRegionWinsOverNeutralBackground() {
+        assertEquals(red, dominant(swatch(gray, 80), swatch(red, 20)))
+        assertEquals(green, dominant(swatch(black, 72), swatch(green, 28)))
+    }
+
+    @Test fun relatedHueSwatchesCombineAcrossTheHueSeam() {
+        val pinkRed = 0xFFFF0033.toInt()
+        val orangeRed = 0xFFFF3300.toInt()
+        val samples = arrayOf(swatch(gray, 80), swatch(pinkRed, 11), swatch(orangeRed, 9))
+        assertEquals(pinkRed, dominant(*samples))
+        assertEquals(pinkRed, dominant(*samples.reversedArray()))
+    }
+
+    @Test fun competingChromaticRegionsCanRepresentBroadlyColorfulCover() {
+        val blue = 0xFF0044FF.toInt()
+        assertEquals(red, dominant(swatch(black, 72), swatch(red, 15), swatch(blue, 13)))
+        assertEquals(black, dominant(swatch(black, 78), swatch(red, 12), swatch(blue, 10)))
+    }
+
+    @Test fun clusteredCoverageWinsRatherThanAnIsolatedBrightSwatch() {
+        val blue = 0xFF0055E0.toInt()
+        val nearby = 0xFF0066CC.toInt()
+        assertEquals(blue, dominant(swatch(gray, 54), swatch(red, 20), swatch(blue, 14), swatch(nearby, 12)))
+    }
+
+    @Test fun nearNeutralSwatchesDoNotBecomeBrightArtificialHues() {
+        val dark = 0xFF030005.toInt()
+        assertEquals(gray, dominant(swatch(gray, 55), swatch(dark, 40), swatch(red, 5)))
+        val tones = QorePalettePolicy.tones(dark)
+        assertTrue(listOf(tones.accent, tones.container, tones.surface).all(::isGray))
+    }
+
+    @Test fun trulyMonochromeTonesRemainMonochrome() {
+        for (seed in listOf(gray, black, white, fallback)) {
+            val tones = QorePalettePolicy.tones(seed)
+            assertTrue(listOf(tones.accent, tones.container, tones.surface).all(::isGray))
+        }
+    }
+
+    @Test fun colorfulSurfacesAreVisibleAndRetainActualHue() {
+        val redTones = QorePalettePolicy.tones(red)
+        val blueTones = QorePalettePolicy.tones(0xFF0055FF.toInt())
+        assertTrue(channel(redTones.container, 16) > channel(redTones.container, 0) + 50)
+        assertTrue(channel(redTones.surface, 16) > channel(redTones.surface, 0) + 30)
+        assertTrue(channel(blueTones.container, 0) > channel(blueTones.container, 16) + 40)
+        assertTrue(channel(blueTones.surface, 0) > channel(blueTones.surface, 16) + 25)
+        assertTrue(channel(redTones.surface, 16) > 65)
+    }
+
+    @Test fun darkTonesKeepWhiteTextReadableEvenForBrightYellowAndGreen() {
+        for (r in listOf(0, 64, 128, 192, 255))
+            for (g in listOf(0, 64, 128, 192, 255))
+                for (b in listOf(0, 64, 128, 192, 255)) {
+                    val tones = QorePalettePolicy.tones(0xFF000000.toInt() or (r shl 16) or (g shl 8) or b)
+                    assertTrue(QorePalettePolicy.whiteContrast(tones.container) >= 4.5)
+                    assertTrue(QorePalettePolicy.whiteContrast(tones.surface) >= 4.5)
+                    assertTrue(maxOf(QorePalettePolicy.whiteContrast(tones.accent), QorePalettePolicy.blackContrast(tones.accent)) >= 4.5)
+                }
+    }
+
+    private fun channel(color: Int, shift: Int) = (color ushr shift) and 255
+    private fun isGray(color: Int) = channel(color, 16) == channel(color, 8) && channel(color, 8) == channel(color, 0)
 
     private fun luminance(argb: Long): Double {
         fun gamma(shift: Int): Double {

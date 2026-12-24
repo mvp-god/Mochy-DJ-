@@ -7,10 +7,9 @@
     <string name="qore_cover_studio_note">Shows still artwork when motion, power or data settings prevent live media.</string>
     <string name="qore_cover_studio_zoom">Cover size</string>
     <string name="qore_ambient_waves_title">Qore Aqua</string>
-    <string name="qore_ambient_waves">Water light ripples</string>
-    <string name="qore_ambient_waves_desc">Soft water-like light reflections across the shared background, outside the expanded player. Respects motion and power settings.</string>
+    <string name="qore_ambient_waves">Static water reflections</string>
+    <string name="qore_ambient_waves_desc">Static water-like light reflections across the shared background, outside the expanded player. No continuous animation.</string>
     <string name="qore_ambient_wave_intensity">Aqua intensity</string>
-    <string name="qore_ambient_wave_speed">Aqua speed</string>
     <string name="qore_ambient_thermal_early">Early thermal protection</string>
-    <string name="qore_ambient_thermal_desc">Reduces wave updates at light heat. Moderate heat and battery saver always stop the waves.</string>
+    <string name="qore_ambient_thermal_desc">Dims the water texture and slows artwork color transitions at light heat. Moderate heat and battery saver disable color transitions.</string>
 </resources>

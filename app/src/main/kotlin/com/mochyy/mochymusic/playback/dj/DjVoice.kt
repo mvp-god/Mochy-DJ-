@@ -462,7 +462,9 @@ internal object DjVoice {
                         onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
-            val limiter = SpeechAudioProcessor(gain(context), SpeechMasteringProfile.from(prefs(context).getString("speechMasteringProfile", null)))
+            val limiter = SpeechAudioProcessor(gain(context),
+                SpeechMasteringProfile.from(prefs(context).getString("speechMasteringProfile", null)),
+                positionMeterEnabled = files.size == 1)
             val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
                     enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
@@ -550,7 +552,12 @@ internal object DjVoice {
                                     latestTimeline.getWindow(it, window).durationMs
                                 })
                             }
-                            val measured = if (player.isPlaying) limiter.recentLevel(now)?.times(voiceVolume) else null
+                            val measured = if (player.isPlaying) {
+                                // A single clip can use its actual decoded PCM at the media
+                                // position; read-ahead no longer makes the indicator stale.
+                                (limiter.positionedLevel(player.currentPosition)
+                                    ?: limiter.recentLevel(now))?.times(voiceVolume)
+                            } else null
                             LyraSpeechMeter.update(token, measured,
                                 speechTimeline.fraction(player.currentMediaItemIndex, player.currentPosition))
                         }

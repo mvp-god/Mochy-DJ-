@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,9 +24,6 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlin.math.sin
-import kotlin.math.roundToInt
 
 /** Provided by the one MainActivity backdrop; child pages must not start renderers. */
 internal val LocalQoreAmbientHost = compositionLocalOf { false }
@@ -36,15 +32,14 @@ internal val LocalQoreAmbientHost = compositionLocalOf { false }
 internal fun qoreAmbientPageColor(fallback: Color): Color =
     if (LocalQoreAmbientHost.current) Color.Transparent else fallback
 
-/** Pure policy. Speeds change caustic travel, not the refresh-rate cap. */
+/** Aqua geometry is static. Only a new dynamic artwork color can start a bounded transition. */
 internal object QoreAmbientPolicy {
     const val PaletteTransitionMs = 3000L
-    private const val TwoPi = 6.2831855f
-    // Twice the prior travel speed, same draw/update budget and bounded displacement.
-    internal const val AquaPeriodMs = 10_000f
 
-    data class Plan(val frameIntervalMs: Long, val waveStrength: Float, val waveSpeed: Float) {
-        val animated get() = frameIntervalMs > 0L
+    data class Plan(val paletteFrameIntervalMs: Long, val textureAlpha: Float) {
+        fun transitionSteps(paletteChanged: Boolean): Int =
+            if (!paletteChanged || paletteFrameIntervalMs <= 0L) 0
+            else ((PaletteTransitionMs + paletteFrameIntervalMs - 1L) / paletteFrameIntervalMs).toInt()
     }
 
     fun host(appearance: QoreAppearance, externalBackground: Boolean): Boolean =
@@ -54,26 +49,20 @@ internal object QoreAmbientPolicy {
         appearance: QoreAppearance, visible: Boolean, appMotion: Boolean,
         systemScale: Float, thermal: Int, saver: Boolean, externalBackground: Boolean,
     ): Plan {
-        val strength = qoreUnit(appearance.waveIntensity, QoreDefaultWaveIntensity)
-        val speed = qoreUnit(appearance.waveSpeed, QoreDefaultWaveSpeed)
-        val eligible = host(appearance, externalBackground) && appearance.ambientWaves &&
-            appearance.motion && appMotion && systemScale.isFinite() && systemScale > 0f &&
-            !appearance.economy && !saver && thermal in 0..1 && strength > 0f
+        val hosted = host(appearance, externalBackground)
+        val constrained = appearance.economy || saver || thermal >= 2 ||
+            (thermal == 1 && appearance.ambientThermalEarly)
+        val strength = if (hosted && appearance.ambientWaves)
+            qoreUnit(appearance.waveIntensity, QoreDefaultWaveIntensity) else 0f
         val interval = when {
-            !eligible || !visible -> 0L
+            !hosted || !visible || appearance.mode != "dynamic" ||
+                !appearance.motion || !appMotion || !systemScale.isFinite() || systemScale <= 0f ||
+                appearance.economy || saver || thermal !in 0..1 -> 0L
             thermal == 1 && appearance.ambientThermalEarly -> 167L
-            appearance.mode == "amoled" -> 125L
             appearance.immersive -> 50L
             else -> 84L
         }
-        // Zero speed holds a static pattern; only palette changes may animate.
-        return Plan(interval, if (eligible) strength else 0f, speed)
-    }
-
-    fun nextPhase(phase: Float, elapsedMs: Long, speed: Float, maximumStepMs: Long): Float {
-        val elapsed = elapsedMs.coerceIn(0L, maximumStepMs.coerceAtLeast(0L))
-        val rate = qoreUnit(speed, QoreDefaultWaveSpeed) * (TwoPi / AquaPeriodMs)
-        return ((phase + elapsed * rate) % TwoPi + TwoPi) % TwoPi
+        return Plan(interval, QoreAquaPolicy.textureAlpha(strength, appearance.mode == "amoled", constrained))
     }
 
     fun fraction(elapsedMs: Long): Float =
@@ -108,9 +97,9 @@ private fun paints(
 }
 
 /**
- * One app-level renderer, limited to 6–20 updates/s. No animation job when covered,
- * stopped, reduced-motion, hot, globally off, or replaced by a Look. Draw-only state
- * updates and one cached low-resolution texture avoid recomposing screens or drawing paths per frame.
+ * One static app-level backdrop. Only a changed dynamic artwork palette may produce
+ * a finite color crossfade; no periodic texture movement or idle animation job.
+ * Draw-only palette state and one cached low-resolution texture avoid screen recomposition.
  * The expanded player uses its unchanged QoreAmbientBackdrop instead.
  */
 @Composable
@@ -128,68 +117,50 @@ internal fun QoreGlobalAmbientBackdrop(
     }
     val plan = QoreAmbientPolicy.plan(appearance, visible, AppMotion.enabled,
         AppMotion.durationScale.scaleFactor, thermal, saver, external)
-    val phase = remember { mutableFloatStateOf(0f) }
     val palette = remember { mutableStateOf(target) }
-    // Entering AMOLED must snap to black immediately; never crossfade through a bright screen.
+    // Entering AMOLED or a fixed color mode snaps immediately. No motion in the water.
     val amoled = appearance.mode == "amoled"
-    // A static texture is useful even when motion is gated, but an explicit
-    // ambient-waves-off or zero intensity always removes the texture entirely.
-    val textureAlpha = QoreAquaPolicy.textureAlpha(
-        if (appearance.ambientWaves) qoreUnit(appearance.waveIntensity, QoreDefaultWaveIntensity) else 0f,
-        amoled, constrained = appearance.economy || saver || thermal >= 2,
-    )
-    val texture = if (textureAlpha > 0f) ImageBitmap.imageResource(R.drawable.qore_aqua_water) else null
-    LaunchedEffect(target, plan, amoled) {
-        if (!plan.animated || amoled) palette.value = target
-        if (!plan.animated) return@LaunchedEffect
+    val texture = if (plan.textureAlpha > 0f) ImageBitmap.imageResource(R.drawable.qore_aqua_water) else null
+    LaunchedEffect(target, plan.paletteFrameIntervalMs) {
+        val steps = plan.transitionSteps(palette.value != target)
+        if (steps == 0) {
+            palette.value = target
+            return@LaunchedEffect
+        }
         val start = palette.value
         val startAt = SystemClock.elapsedRealtime()
-        var last = startAt
-        // At speed zero only a pending palette transition needs a ticker.
-        while (isActive && (plan.waveSpeed > 0f || palette.value != target)) {
-            delay(plan.frameIntervalMs)
-            val now = SystemClock.elapsedRealtime()
-            if (plan.waveSpeed > 0f) {
-                phase.floatValue = QoreAmbientPolicy.nextPhase(
-                    phase.floatValue, now - last, plan.waveSpeed, plan.frameIntervalMs * 2L,
-                )
+        // Strict upper bound even with an interrupted/cancelled frame. No ticker
+        // when the palette is already settled; a new artwork cancels this one.
+        repeat(steps) {
+            delay(plan.paletteFrameIntervalMs)
+            val f = QoreAmbientPolicy.fraction(SystemClock.elapsedRealtime() - startAt)
+            if (f >= 1f) {
+                palette.value = target
+                return@LaunchedEffect
             }
-            if (palette.value != target) {
-                val f = QoreAmbientPolicy.fraction(now - startAt)
-                palette.value = if (f >= 1f) target else blend(start, target, f * f * (3f - 2f * f))
-            }
-            last = now
+            palette.value = blend(start, target, f * f * (3f - 2f * f))
         }
+        palette.value = target
     }
     Box(modifier.drawWithCache {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        // Crop to fill once per layout and oversize just enough for very small
-        // drifting reflections. No bitmap creation, sampling, shader or decoder
-        // per frame. Fit is aspect-preserving for tablets and landscape too.
-        val drawSize = texture?.let {
-            val factor = maxOf(w / it.width, h / it.height) * QoreAquaPolicy.TextureOverscan
-            IntSize((it.width * factor).roundToInt().coerceAtLeast(1),
-                (it.height * factor).roundToInt().coerceAtLeast(1))
-        }
+        // Centered aspect-preserving crop, computed only when draw cache changes.
+        val crop = texture?.let { QoreAquaPolicy.centeredCrop(w, h, it.width, it.height) }
+        val drawSize = crop?.let { IntSize(it.width, it.height) }
+        val drawOffset = crop?.let { IntOffset(it.left, it.top) }
         var lastPalette: QoreColors? = null
         var lastPaints: AmbientPaints? = null
         onDrawBehind {
-            val current = if (amoled || !plan.animated) target else palette.value
+            val current = if (plan.paletteFrameIntervalMs <= 0L) target else palette.value
             val paint = lastPaints?.takeIf { current == lastPalette } ?: paints(
                 current, w, h, appearance.intensity, appearance.shade, amoled,
             ).also { lastPalette = current; lastPaints = it }
             if (amoled) drawRect(Color.Black) else paint.background?.let { drawRect(it) }
-            if (texture != null && drawSize != null) {
-                // Hold the last phase when the budget suspends motion; no catch-up jump.
-                val angle = phase.floatValue
-                val offset = IntOffset(
-                    ((w - drawSize.width) / 2f + w * QoreAquaPolicy.DriftFraction * sin(angle)).roundToInt(),
-                    ((h - drawSize.height) / 2f + h * QoreAquaPolicy.DriftFraction * sin(angle + .7f)).roundToInt(),
-                )
+            if (texture != null && drawSize != null && drawOffset != null) {
                 clipRect {
-                    drawImage(texture, dstOffset = offset, dstSize = drawSize,
-                        alpha = textureAlpha, colorFilter = paint.waterTint, filterQuality = FilterQuality.Low)
+                    drawImage(texture, dstOffset = drawOffset, dstSize = drawSize,
+                        alpha = plan.textureAlpha, colorFilter = paint.waterTint, filterQuality = FilterQuality.Low)
                 }
             }
         }

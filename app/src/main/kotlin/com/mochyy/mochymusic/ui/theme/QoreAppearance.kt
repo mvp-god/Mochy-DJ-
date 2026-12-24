@@ -34,10 +34,9 @@ internal val QoreMotionKey = booleanPreferencesKey("hiqore_ambient_motion")
 // or the timing of navigation/Lyra animations.
 internal val QoreAmbientWavesKey = booleanPreferencesKey("hiqore_ambient_waves")
 internal val QoreAmbientWaveIntensityKey = floatPreferencesKey("hiqore_ambient_wave_intensity")
-internal val QoreAmbientWaveSpeedKey = floatPreferencesKey("hiqore_ambient_wave_speed")
+// Legacy hiqore_ambient_wave_speed is deliberately ignored: Aqua no longer moves.
 internal val QoreAmbientThermalKey = booleanPreferencesKey("hiqore_ambient_thermal_early")
 internal const val QoreDefaultWaveIntensity = 1f
-internal const val QoreDefaultWaveSpeed = .96f
 internal val QoreGlassEnabledKey = booleanPreferencesKey("hiqore_glass_enabled")
 internal val QoreGlassOpacityKey = floatPreferencesKey("hiqore_glass_opacity")
 internal val QoreGlassEdgeKey = floatPreferencesKey("hiqore_glass_edge")
@@ -89,7 +88,7 @@ data class QoreAppearance(
     val glassGlowStrength: Float = 0.03f,
     val glassNavRounded: Boolean = false,
     val glassMiniRounded: Boolean = true,
-    val glassPillMode: String = "off",
+    val glassPillMode: String = "always",
     val glassPillPlain: Boolean = false,
     val glassBars: Boolean = true,
     val glassPlayer: Boolean = true,
@@ -97,7 +96,6 @@ data class QoreAppearance(
     val glassCards: Boolean = true,
     val ambientWaves: Boolean = true,
     val waveIntensity: Float = QoreDefaultWaveIntensity,
-    val waveSpeed: Float = QoreDefaultWaveSpeed,
     val ambientThermalEarly: Boolean = true,
 ) {
     val economy: Boolean get() = profile == "economy"
@@ -152,7 +150,7 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (glassGlowStrength) = rememberPreference(QoreGlassGlowStrengthKey, 0.03f)
     val (glassNavRounded) = rememberPreference(QoreGlassNavRoundedKey, false)
     val (glassMiniRounded) = rememberPreference(QoreGlassMiniRoundedKey, true)
-    val (glassPillMode) = rememberPreference(QoreGlassPillModeKey, "off")
+    val (glassPillMode) = rememberPreference(QoreGlassPillModeKey, "always")
     val (glassPillPlain) = rememberPreference(QoreGlassPillPlainKey, false)
     val (glassBars) = rememberPreference(QoreGlassBarsKey, true)
     val (glassPlayer) = rememberPreference(QoreGlassPlayerKey, true)
@@ -160,7 +158,6 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (glassCards) = rememberPreference(QoreGlassCardsKey, true)
     val (waves) = rememberPreference(QoreAmbientWavesKey, true)
     val (waveIntensity) = rememberPreference(QoreAmbientWaveIntensityKey, QoreDefaultWaveIntensity)
-    val (waveSpeed) = rememberPreference(QoreAmbientWaveSpeedKey, QoreDefaultWaveSpeed)
     val (thermalEarly) = rememberPreference(QoreAmbientThermalKey, true)
     return QoreAppearance(
         mode = mode,
@@ -192,7 +189,6 @@ fun rememberQoreAppearance(): QoreAppearance {
         glassCards = glassCards,
         ambientWaves = waves,
         waveIntensity = qoreUnit(waveIntensity, QoreDefaultWaveIntensity),
-        waveSpeed = qoreUnit(waveSpeed, QoreDefaultWaveSpeed),
         ambientThermalEarly = thermalEarly,
     )
 }

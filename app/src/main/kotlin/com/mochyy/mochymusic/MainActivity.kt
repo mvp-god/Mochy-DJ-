@@ -603,10 +603,15 @@ class MainActivity : ComponentActivity() {
 
             // Stabilise the first frame and visual handoff before fetching or decoding optional artwork.
             if (introRequested) LaunchGate.awaitIntro()
+            // A successful thumbnail survives lifecycle START/STOP within this effect;
+            // don't decode the same cover again on resume. A failed/cancelled load may retry.
+            var lastSuccessfulThumbnail: String? = null
             // pause dynamic theme extraction while the activity is stopped so background track changes don't decode covers or recompose hidden ui
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 connection.service.currentMediaMetadata.map { it?.thumbnailUrl }.distinctUntilChanged().collectLatest { thumbnail ->
-                    artworkSeed = if (thumbnail == null) selectedThemeColor else withContext(Dispatchers.IO) {
+                    if (thumbnail != null && thumbnail == lastSuccessfulThumbnail) return@collectLatest
+                    lastSuccessfulThumbnail = null
+                    val extracted = if (thumbnail == null) null else withContext(Dispatchers.IO) {
                         try {
                             val result = imageLoader.execute(
                                 ImageRequest.Builder(this@MainActivity)
@@ -619,13 +624,15 @@ class MainActivity : ComponentActivity() {
                                     .crossfade(false)
                                     .build()
                             )
-                            result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
+                            result.image?.toBitmap()?.extractThemeColor()
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            selectedThemeColor
+                            null
                         }
                     }
+                    artworkSeed = extracted ?: selectedThemeColor
+                    if (extracted != null) lastSuccessfulThumbnail = thumbnail
                 }
             }
         }

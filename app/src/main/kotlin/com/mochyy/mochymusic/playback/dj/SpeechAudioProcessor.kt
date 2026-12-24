@@ -10,7 +10,8 @@ import java.nio.ByteOrder
 @UnstableApi
 @Suppress("DEPRECATION")
 internal class SpeechAudioProcessor(private val gainDb: Int,
-    private val profile: SpeechMasteringProfile = SpeechMasteringProfile.ADAPTIVE) : AudioProcessor {
+    private val profile: SpeechMasteringProfile = SpeechMasteringProfile.ADAPTIVE,
+    private val positionMeterEnabled: Boolean = false) : AudioProcessor {
     private var pending = AudioProcessor.AudioFormat.NOT_SET
     private var buffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
@@ -29,6 +30,20 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
     fun recentLevel(now: Long): Float? =
         level.takeIf { levelAtMs > 0L && now - levelAtMs in 0L..320L }
 
+    // Position buckets are only enabled for a single continuous local clip.
+    @Volatile private var positionEnvelope: SpeechPositionEnvelope? = null
+    private var positionLost = false
+
+    fun positionedLevel(positionMs: Long): Float? = positionEnvelope?.levelAt(positionMs)
+
+    private fun resetPositionEnvelope() {
+        // A flush after data was processed invalidates the zero-origin mapping.
+        // Fall back to the pre-existing recent PCM meter, not a guessed offset.
+        if (positionEnvelope?.hasFrames == true) positionLost = true
+        positionEnvelope = if (positionMeterEnabled && !positionLost && pending.sampleRate > 0)
+            SpeechPositionEnvelope(pending.sampleRate) else null
+    }
+
     private var limiter = SpeechLimiter(gainDb, 48000, balance = true)
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -46,6 +61,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
         else buffer.clear()
         inputBuffer.order(ByteOrder.nativeOrder())
         var peak = 0
+        val envelope = positionEnvelope
         while (inputBuffer.hasRemaining()) {
             for (i in frame.indices) frame[i] = inputBuffer.short
             limiter.apply(frame)
@@ -55,14 +71,20 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
                     hasSignal = true
                 } else framesBeforeSignal++
             }
-            for (sample in frame) { peak = maxOf(peak, kotlin.math.abs(sample.toInt())); buffer.putShort(sample) }
+            var framePeak = 0
+            for (sample in frame) {
+                framePeak = maxOf(framePeak, kotlin.math.abs(sample.toInt()))
+                buffer.putShort(sample)
+            }
+            peak = maxOf(peak, framePeak)
+            envelope?.recordFrame(framePeak)
         }
         level = kotlin.math.sqrt(peak / 32768f).coerceIn(0f,1f)
         levelAtMs = SystemClock.elapsedRealtime()
         buffer.flip()
         output = buffer
     }
-    override fun queueEndOfStream() { ended = true }
+    override fun queueEndOfStream() { positionEnvelope?.finish(); ended = true }
     override fun getOutput(): ByteBuffer { val out = output; output = AudioProcessor.EMPTY_BUFFER; return out }
     override fun isEnded(): Boolean = ended && output === AudioProcessor.EMPTY_BUFFER
     @Deprecated("Deprecated in AudioProcessor")
@@ -71,6 +93,7 @@ internal class SpeechAudioProcessor(private val gainDb: Int,
         ended = false
         level = 0f
         levelAtMs = 0L
+        resetPositionEnvelope()
         if (pending != AudioProcessor.AudioFormat.NOT_SET) {
             frame = ShortArray(pending.channelCount)
             limiter = SpeechLimiter(gainDb, pending.sampleRate, balance = true,

@@ -40,10 +40,8 @@ import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.QoreAmbientWavesKey
 import com.mochyy.mochymusic.ui.theme.QoreAmbientWaveIntensityKey
-import com.mochyy.mochymusic.ui.theme.QoreAmbientWaveSpeedKey
 import com.mochyy.mochymusic.ui.theme.QoreAmbientThermalKey
 import com.mochyy.mochymusic.ui.theme.QoreDefaultWaveIntensity
-import com.mochyy.mochymusic.ui.theme.QoreDefaultWaveSpeed
 import com.mochyy.mochymusic.ui.theme.QoreGlassBarsKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassBendKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassBlurKey
@@ -101,7 +99,6 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (motionSpeed, setMotionSpeed) = rememberPreference(QoreMotionSpeedKey, .5f)
     val (waves, setWaves) = rememberPreference(QoreAmbientWavesKey, true)
     val (waveIntensity, setWaveIntensity) = rememberPreference(QoreAmbientWaveIntensityKey, QoreDefaultWaveIntensity)
-    val (waveSpeed, setWaveSpeed) = rememberPreference(QoreAmbientWaveSpeedKey, QoreDefaultWaveSpeed)
     val (earlyThermal, setEarlyThermal) = rememberPreference(QoreAmbientThermalKey, true)
 
     val (glassStyle, setGlassStyle) = rememberPreference(QoreGlassStyleKey, "regular")
@@ -114,7 +111,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (glassGlowStrength, setGlassGlowStrength) = rememberPreference(QoreGlassGlowStrengthKey, 0.03f)
     val (glassNavRounded, setGlassNavRounded) = rememberPreference(QoreGlassNavRoundedKey, false)
     val (glassMiniRounded, setGlassMiniRounded) = rememberPreference(QoreGlassMiniRoundedKey, true)
-    val (glassPillMode, setGlassPillMode) = rememberPreference(QoreGlassPillModeKey, "off")
+    val (glassPillMode, setGlassPillMode) = rememberPreference(QoreGlassPillModeKey, "always")
     val (glassPillPlain, setGlassPillPlain) = rememberPreference(QoreGlassPillPlainKey, false)
     val (glassBars, setGlassBars) = rememberPreference(QoreGlassBarsKey, true)
     val (glassPlayer, setGlassPlayer) = rememberPreference(QoreGlassPlayerKey, true)
@@ -186,7 +183,6 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                 )
                 if (waves) {
                     QoreSlider(stringResource(R.string.qore_ambient_wave_intensity), qoreUnit(waveIntensity, QoreDefaultWaveIntensity), setWaveIntensity)
-                    QoreSlider(stringResource(R.string.qore_ambient_wave_speed), qoreUnit(waveSpeed, QoreDefaultWaveSpeed), setWaveSpeed)
                     SwitchPreference(
                         title = { Text(stringResource(R.string.qore_ambient_thermal_early)) },
                         description = stringResource(R.string.qore_ambient_thermal_desc),

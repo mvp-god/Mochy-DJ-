@@ -170,7 +170,7 @@ fun MochyTheme(
 
 fun Bitmap.extractThemeColor(): Color {
     val swatches = Palette.from(this)
-        .clearFilters() // retain white, black and neutral backgrounds as real cover colors
+        .clearFilters() // retain all coverage; Qore decides whether a real color region is representative
         .resizeBitmapArea(112 * 112)
         .maximumColorCount(16)
         .generate()
