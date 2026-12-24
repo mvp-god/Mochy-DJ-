@@ -306,3 +306,5 @@ CI dependency resolution correction (2026-12-24): run 51580852657/job 1594222540
 ## HiQore Music 3.4.4.6 — Liquid Glass
 
 Based on 3.4.4.5 (7c923df2). Restores 3.4.1 regular lens parameters and transmitted color, adds a spring-driven pressure wave and touch feedback, and connects wide navigation to the live capsule. See [handoff](3.4.4.6-handoff.md) for host evidence and device checks. Skia comparisons and 25 focused host tests passed. Android CI pending after local dependency HTTP 403.
+
+B takes A at 445afc28dc83689ebfd6dbeea8594fac9799734b on hiqore-music-3.4.4.6-liquid-glass. Version 30413. A successful candidate requires the original signing checks and at least 1,281 passing tests, including 26 glass tests. Device acceptance remains open.

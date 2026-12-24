@@ -3,7 +3,7 @@ name: CI & Debug Build
 on:
   workflow_dispatch:
   push:
-    branches: [ '**', '!hiqore-music-3.4.2-hifi-core', '!hiqore-music-3.4.3-thermal-runtime', '!hiqore-music-3.4.3.1-video-neural-recovery', '!hiqore-music-3.4.3.2-independent-visual', '!hiqore-music-3.4.3.3-native-crossmix', '!hiqore-music-3.4.4-unified-experience', '!hiqore-music-3.4.4.1-stability-performance', '!hiqore-music-3.4.4.2-visual-unification', '!hiqore-music-3.4.4.3-glass-audio-sources', '!hiqore-music-3.4.4.4-optical-restoration', '!hiqore-music-3.4.4.5-optical-recovery' ]
+    branches: [ '**', '!hiqore-music-3.4.2-hifi-core', '!hiqore-music-3.4.3-thermal-runtime', '!hiqore-music-3.4.3.1-video-neural-recovery', '!hiqore-music-3.4.3.2-independent-visual', '!hiqore-music-3.4.3.3-native-crossmix', '!hiqore-music-3.4.4-unified-experience', '!hiqore-music-3.4.4.1-stability-performance', '!hiqore-music-3.4.4.2-visual-unification', '!hiqore-music-3.4.4.3-glass-audio-sources', '!hiqore-music-3.4.4.4-optical-restoration', '!hiqore-music-3.4.4.5-optical-recovery', '!hiqore-music-3.4.4.6-liquid-glass' ]
     paths-ignore:
       - 'README.md'
       - 'fastlane/**'
