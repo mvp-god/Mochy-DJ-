@@ -276,7 +276,7 @@ fun AppNavigationBar(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = NavRowPadding)
-                    .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true }
+                    .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true || !glassState.hasBackdropContent }
                     .navPillDrag(pill, tabCount, selectedIndex) { index ->
                         navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
                     },

@@ -300,4 +300,44 @@ class QoreGlassEngineTest {
         assertEquals(0.06f, QoreGlassPolicy.nestedWellAlpha(QoreAppearance(mode = "amoled"), false), 0.001f)
         assertEquals(0.16f, QoreGlassPolicy.nestedWellAlpha(QoreAppearance(profile = "immersive"), true), 0.001f)
     }
+    @Test fun previousDefaultOffRecoversTabLensButNewExplicitChoiceWins() {
+        assertEquals("always", recoveredPillMode("off"))
+        assertEquals("always", recoveredPillMode("always"))
+        assertEquals("pressed", recoveredPillMode("pressed"))
+        assertEquals("off", recoveredPillMode("off", "off"))
+        assertEquals("always", recoveredPillMode("pressed", "always"))
+        assertEquals("pressed", recoveredPillMode("off", "pressed"))
+    }
+
+    @Test fun cardsUseRealSharedBackdropOnlyWhenAvailableAndAllowed() {
+        val a = QoreAppearance()
+        fun eligible(value: QoreAppearance = a, ready: Boolean = true,
+                     visible: Boolean = true, off: Boolean = false, module: Boolean = false,
+                     api: Int = 33) = QoreGlassPolicy.sharedCardLens(value, ready, visible, off, module, api)
+        assertTrue(eligible())
+        assertTrue(eligible(a.copy(glassStyle = "clear")))
+        assertFalse(eligible(ready = false))
+        assertFalse(eligible(visible = false))
+        assertFalse(eligible(off = true))
+        assertFalse(eligible(module = true))
+        assertFalse(eligible(api = 32))
+        assertFalse(eligible(a.copy(profile = "economy")))
+        assertFalse(eligible(a.copy(mode = "amoled")))
+        assertFalse(eligible(a.copy(glassStyle = "frosted")))
+        assertFalse(eligible(a.copy(glassStyle = "classic")))
+        assertFalse(eligible(a.copy(glassBlur = false)))
+    }
+
+    @Test fun cardGpuRegionHasExplicitSizeBudgetAndLegacyChromeKeepsOwnTint() {
+        assertTrue(QoreGlassPolicy.cardLensRegionAllowed(1080, 180, 22, 3f))
+        assertFalse(QoreGlassPolicy.cardLensRegionAllowed(1080, 1200, 22, 3f))
+        assertFalse(QoreGlassPolicy.cardLensRegionAllowed(Int.MAX_VALUE, 600, 22, 3f))
+        assertFalse(QoreGlassPolicy.cardLensRegionAllowed(0, 180, 22, 3f))
+        val a = QoreAppearance()
+        assertTrue(QoreGlassPolicy.recoveryChromeTint(a, true) < .35f)
+        assertEquals(QoreGlassPolicy.chromeTint(a), QoreGlassPolicy.recoveryChromeTint(a, false), 0f)
+        assertTrue(QoreGlassPolicy.recoveryScrimAlpha(true) < .6f)
+        assertEquals(1f, QoreGlassPolicy.recoveryScrimAlpha(false), 0f)
+    }
+
 }

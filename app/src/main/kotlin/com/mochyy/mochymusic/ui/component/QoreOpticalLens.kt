@@ -153,6 +153,7 @@ internal const val QoreBackdropGlassSource = """
         float rimSpec = 0.0;
         float shoulderSpec = 0.0;
         float shoulderShade = 0.0;
+        float nearRim = 0.0;
         if (inset < max(bevelPx, rimLimit)) {
             float2 n = qoreBoxNormal(p, halfExt, r);
             if (rimSlope > 0.0 && frosted < 0.5 && depth > 0.0) {
@@ -162,9 +163,11 @@ internal const val QoreBackdropGlassSource = """
                 curve = mix(curve, rimSlope * sqrt(max(rimSlope, 0.0)), 0.57);
                 offset = -n * (depth * density * curve);
                 float facing = lightMode > 0.5 ? -n.y : -0.70710678 * (n.x + n.y);
-                float shoulder = rimSlope * (1.0 - rimSlope) * 4.0;
+                float shoulder = (rimThick > 0.0 ? 1.0 : 0.0) * rimSlope * (1.0 - rimSlope) * 4.0;
                 shoulderSpec = max(facing, 0.0) * shoulder * min(highlight, 1.0);
                 shoulderShade = max(-facing, 0.0) * shoulder * min(highlight, 1.0);
+                nearRim = (rimThick > 0.0 ? 1.0 : 0.0) * exp(-inset / max(2.2 * density, 1.0)) *
+                    (0.22 + 0.78 * max(facing, 0.0)) * min(highlight, 1.0);
             }
             rimSpec = qoreRimLight(p, halfExt, n, inset);
         }
@@ -236,11 +239,13 @@ internal const val QoreBackdropGlassSource = """
         // chrome keeps visibly clear artwork. Add the rounded shoulder after contrast.
         float controlLuma = dot(clamp(body, float3(0.0), float3(1.0)), lumaWeights);
         float excess = max(controlLuma - 0.44, 0.0);
-        float compression = kind > 2.5 ? 0.64 : 0.42;
+        float compression = kind > 2.5 ? 0.68 : 0.24;
         float compressed = controlLuma - compression * excess * smoothstep(0.0, 0.35, excess);
         body *= min(1.0, compressed / max(controlLuma, 0.001));
-        body *= 1.0 - 0.15 * shoulderShade;
-        body = mix(body, float3(1.0), 0.22 * shoulderSpec);
+        body *= 1.0 - 0.20 * shoulderShade;
+        // A reflection after contrast, not a grey outline baked into the tint.
+        // Lit edge and curved shoulder remain visible even on a dim scene.
+        body = mix(body, float3(1.0), clamp(0.32 * shoulderSpec + 0.46 * nearRim, 0.0, 0.63));
 
         if (pillShown > 0.0 && pill.z > pill.x) {
             float liftGrow = pillLift * 3.0 * density;
@@ -267,17 +272,19 @@ internal const val QoreBackdropGlassSource = """
                 float2 pillOffset = float2(0.0);
                 if (pillSlope > 0.0 && frosted < 0.5 && depth > 0.0) {
                     float pillCurve = mix(pow(max(pillSlope, 0.0001), max(falloff, 1.0)), pillSlope, 0.60);
-                    pillOffset = -pillNormal * (depth * 0.85 * density * pillCurve * (1.0 + 0.35 * pillLift));
+                    pillOffset = -pillNormal * (depth * 1.0 * density * pillCurve * (1.0 + 0.35 * pillLift));
                 }
                 float3 unbent = float3(content.eval(clamp(coord, minUv, maxUv)).rgb);
                 float3 refracted = float3(content.eval(clamp(coord + pillOffset, minUv, maxUv)).rgb);
                 float3 pillBody = body + (refracted - unbent) * weight;
                 float3 clearPill = mix(refracted, float3(chrome.rgb), 0.65 * tintAlpha);
-                pillBody = mix(pillBody, clearPill, 0.48 * weight);
+                pillBody = mix(pillBody, clearPill, 0.72 * weight);
                 float pFacing = max(-0.70710678 * (pillNormal.x + pillNormal.y), 0.0);
                 float pShoulder = pillSlope * (1.0 - pillSlope) * 4.0;
                 if (rimThick > 0.0 && pillOwn < 0.5 && frosted < 0.5 && depth > 0.0) {
-                    pillBody = mix(pillBody, float3(1.0), 0.19 * pFacing * pShoulder * weight);
+                    float pEdge = exp(-pillInset / max(2.0 * density, 1.0));
+                    float pReflection = 0.34 * pFacing * pShoulder + 0.44 * pEdge * (0.28 + 0.72 * pFacing);
+                    pillBody = mix(pillBody, float3(1.0), clamp(pReflection * weight, 0.0, 0.62));
                 }
                 pillBody = mix(pillBody, float3(1.0), 0.045 * (1.0 + 0.70 * pillLift) * weight);
                 float vGrad = clamp((coord.y - (pillCenter.y - pillHalf.y)) / max(2.0 * pillHalf.y, 1.0), 0.0, 1.0);

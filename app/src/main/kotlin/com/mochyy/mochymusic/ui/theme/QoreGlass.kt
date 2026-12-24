@@ -1,6 +1,9 @@
 package com.mochyy.mochymusic.ui.theme
 
 import android.os.Build
+import com.mochyy.mochymusic.LocalAmbientGlassState
+import com.mochyy.mochymusic.LocalAppContentObscured
+import com.mochyy.mochymusic.ui.component.qoreSharedBackdropSurface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -165,6 +168,28 @@ internal object QoreGlassPolicy {
     fun surfaceOpticsAllowed(lightweight: Boolean, moduleGlass: Boolean): Boolean =
         !lightweight || moduleGlass
 
+    /** Real background refraction for visible page cards, with one ambient capture.
+     * Separate windows/explicit Look materials still use their own material. */
+    fun sharedCardLens(appearance: QoreAppearance, ready: Boolean, visible: Boolean,
+                       blurDisabled: Boolean, moduleGlass: Boolean, api: Int): Boolean =
+        ready && visible && !blurDisabled && !moduleGlass &&
+            appearance.glassStyle in setOf("regular", "clear") &&
+            nativeOpticalActive(appearance, nativeGlass = true, api = api)
+
+    fun recoveryChromeTint(appearance: QoreAppearance, optical: Boolean): Float =
+        if (optical) nativeLensTint(appearance, QoreGlassArea.Bars) else chromeTint(appearance)
+
+    fun recoveryScrimAlpha(optical: Boolean): Float = if (optical) .48f else 1f
+
+    // Bound individual GPU regions including bleed; oversized panels use the
+    // zero-capture material rather than allocating a screen-sized effect.
+    fun cardLensRegionAllowed(widthPx: Int, heightPx: Int, marginPx: Int, density: Float): Boolean {
+        if (widthPx <= 0 || heightPx <= 0 || marginPx < 0 || !density.isFinite() || density <= 0f) return false
+        val w = widthPx.toLong() + 2L * marginPx
+        val h = heightPx.toLong() + 2L * marginPx
+        return heightPx / density <= 280f && w <= 4096 && h <= 2048 && w * h <= 1_200_000L
+    }
+
     // Only one layer owns a rim. Explicit Look modules retain their decision;
     // native/flat Qore chrome already paints one and must not get another hairline.
     fun chromeLegacyOutline(moduleOutline: Boolean?, qoreOwnsRim: Boolean): Boolean =
@@ -182,9 +207,9 @@ internal object QoreGlassPolicy {
             QoreGlassArea.Overlays -> .68f + opacity * .28f
         }, area)
         return when (area) {
-            QoreGlassArea.Bars -> .08f + opacity * .44f
-            QoreGlassArea.Player -> .16f + opacity * .48f
-            QoreGlassArea.Cards -> .38f + opacity * .40f
+            QoreGlassArea.Bars -> .04f + opacity * .38f
+            QoreGlassArea.Player -> .10f + opacity * .42f
+            QoreGlassArea.Cards -> .30f + opacity * .36f
             QoreGlassArea.Overlays -> .42f + opacity * .48f
         }
     }
@@ -283,7 +308,7 @@ internal object QoreGlassPolicy {
             "subtle" -> Triple(12f, 10f, 2f)
             "strong" -> Triple(18f, 26f, 3f)
             "off" -> Triple(12f, 0f, 2f)
-            else -> Triple(18f, 20f, 2f)
+            else -> Triple(18f, 24f, 2f)
         }
         val depth = if (frosted >= 0.5f || appearance.economy) 0f else baseDepth * edgeScale.coerceAtMost(1.35f)
 
@@ -304,7 +329,7 @@ internal object QoreGlassPolicy {
                 rimCorners = 0.5f; rimReach = 0f; lightMode = 1f
             }
             else -> {
-                highlight = 0.8f; rimFloor = 0.11f; rimWidth = 1.1f; rimVivid = 0.58f
+                highlight = 1.0f; rimFloor = 0.13f; rimWidth = 1.25f; rimVivid = 0.68f
                 rimCorners = 0f; rimReach = 0f; lightMode = 0f
             }
         }
@@ -584,6 +609,20 @@ fun Modifier.qoreGlassSurface(
         if (moduleGlass != null) Color(0xFF131313)
         else if (appearance.mode == "amoled") Color(QoreAmoledTones.Container)
         else lerp(tones.surface, Color.Black, appearance.shade * .26f)
+    }
+    val ambient = LocalAmbientGlassState.current
+    val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
+    val visible = !LocalAppContentObscured.current.value
+    if (Build.VERSION.SDK_INT >= 33 && area == QoreGlassArea.Cards && ambient != null &&
+        QoreGlassPolicy.sharedCardLens(appearance, ambient.hasBackdropContent, visible,
+            blurOff, moduleGlass != null, Build.VERSION.SDK_INT)
+    ) {
+        // The ambient RenderNode contains ONLY background (never this card), so
+        // these small clipped lenses cannot recapture themselves or the screen.
+        return clip(shape).qoreSharedBackdropSurface(
+            state = ambient, config = config, cornerRadiusDp = cornerRadiusDp,
+            foundation = foundation, accent = tones.accent,
+        )
     }
     if (QoreGlassPolicy.surfaceOpticsAllowed(lightweight, moduleGlass != null) &&
         Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&

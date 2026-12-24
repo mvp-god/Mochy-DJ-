@@ -56,7 +56,7 @@ import com.mochyy.mochymusic.ui.theme.QoreGlassMiniRoundedKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassNavRoundedKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassOpacityKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassOverlaysKey
-import com.mochyy.mochymusic.ui.theme.QoreGlassPillModeKey
+import com.mochyy.mochymusic.ui.theme.rememberRecoveredGlassPillMode
 import com.mochyy.mochymusic.ui.theme.QoreGlassPillPlainKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassPlayerKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassRimStyleKey
@@ -111,7 +111,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (glassGlowStrength, setGlassGlowStrength) = rememberPreference(QoreGlassGlowStrengthKey, 0.03f)
     val (glassNavRounded, setGlassNavRounded) = rememberPreference(QoreGlassNavRoundedKey, false)
     val (glassMiniRounded, setGlassMiniRounded) = rememberPreference(QoreGlassMiniRoundedKey, true)
-    val (glassPillMode, setGlassPillMode) = rememberPreference(QoreGlassPillModeKey, "always")
+    val (glassPillMode, setGlassPillMode) = rememberRecoveredGlassPillMode()
     val (glassPillPlain, setGlassPillPlain) = rememberPreference(QoreGlassPillPlainKey, false)
     val (glassBars, setGlassBars) = rememberPreference(QoreGlassBarsKey, true)
     val (glassPlayer, setGlassPlayer) = rememberPreference(QoreGlassPlayerKey, true)
@@ -405,7 +405,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                         setGlassGlowStrength(0.03f)
                         setGlassNavRounded(false)
                         setGlassMiniRounded(true)
-                        setGlassPillMode("off")
+                        setGlassPillMode("always")
                         setGlassPillPlain(false)
                         setGlassBars(true)
                         setGlassPlayer(true)

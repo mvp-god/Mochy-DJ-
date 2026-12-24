@@ -15,12 +15,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import com.mochyy.mochymusic.ui.theme.QoreOpticalConfig
+import com.mochyy.mochymusic.ui.theme.QoreGlassPolicy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -103,12 +106,12 @@ internal fun ModuleChromeGlass(
 
     Box(
         modifier = modifier
-            .bleed { margin }
-            .onGloballyPositioned { position = it.positionInWindow() },
+            .bleed { margin },
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { position = it.positionInWindow() }
                 .graphicsLayer {
                     clip = true
                     // read here, so the pill's slide and lift only rebuild the effect while they move and never recompose
@@ -118,10 +121,10 @@ internal fun ModuleChromeGlass(
                         cache.pillRect != lit?.rect || cache.pillShown != (lit?.shown ?: 0f) || cache.pillLift != (lit?.lift ?: 0f) ||
                         cache.kind != surface.kind || cache.density != density.density || cache.blur != blurPx || cache.cornerDp != cornerKey
                     ) {
-                        cache.effect = glassEffect(
+                        cache.effect = nativeGlassEffect(
                             glass, shader, size, margin.toFloat(), density.density, low,
                             chrome, accent, surface.kind, blurPx, lit, cornerRadiusDp,
-                        )
+                        ).asComposeRenderEffect()
                         cache.pillRect = lit?.rect
                         cache.pillShown = lit?.shown ?: 0f
                         cache.pillLift = lit?.lift ?: 0f
@@ -152,14 +155,17 @@ internal fun ModuleChromeGlass(
             }
             // a coloured page's wash goes in under the shader, so the glass bends it like everything else
             val wash = accentWash?.invoke()
-            if (wash != null && wash.alpha > 0f) drawRect(wash.copy(alpha = wash.alpha * 0.6f))
+            if (wash != null && wash.alpha > 0f) {
+                val strength = if (glass.moduleId == "hiqore-native-glass") .22f else .6f
+                drawRect(wash.copy(alpha = wash.alpha * strength))
+            }
         }
     }
 }
 
 // mochy's uniforms first, then the module's own; a name the shader doesn't declare is skipped, so a shader only takes what it uses
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun glassEffect(
+internal fun nativeGlassEffect(
     glass: ActiveGlass,
     surfaceShader: Any?,
     size: Size,
@@ -172,8 +178,8 @@ private fun glassEffect(
     blur: Float,
     pill: ChromePill?,
     cornerRadiusDp: Float?,
-): RenderEffect {
-    val shader = surfaceShader ?: return android.graphics.RenderEffect.createOffsetEffect(0f, 0f).asComposeRenderEffect()
+): android.graphics.RenderEffect {
+    val shader = requireNotNull(surfaceShader) { "Optical effect requires a valid shader" }
     fun set(block: () -> Unit) = runCatching(block)
     val maxCorner = (minOf(size.width, size.height) / 2f - margin).coerceAtLeast(1f)
     val radiusPx = if (cornerRadiusDp != null && cornerRadiusDp >= 0f) {
@@ -203,5 +209,85 @@ private fun glassEffect(
             android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.DECAL),
         )
     } else lens
-    return effect.asComposeRenderEffect()
+    return effect
+}
+
+
+/**
+ * A real optical card over the shared ambient display list. This is NOT a screen
+ * capture: a small, cached regional RenderNode samples the already-recorded
+ * background. No offscreen full-screen copies, polling or recurring animation.
+ * Only the card material is refracted; foreground drawContent remains untouched.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+internal fun Modifier.qoreSharedBackdropSurface(
+    state: GlassState,
+    config: QoreOpticalConfig,
+    cornerRadiusDp: Float,
+    foundation: Color,
+    accent: Color,
+): Modifier {
+    val density = LocalDensity.current.density
+    val low = LocalBlurQuality.current == BlurQuality.LOW
+    val chrome = foundation.toArgb()
+    val accentArgb = accent.toArgb()
+    val blur = config.blurDp.coerceIn(0f, 3f) * density * (if (low) .7f else 1f)
+    val material = remember(config) {
+        ActiveGlass(
+            moduleId = "hiqore-shared-card-lens",
+            shader = null, blurDp = config.blurDp, marginDp = config.marginDp,
+            uniforms = config.copy(dispersion = 0f, pillGlass = 0f).toUniformMap(),
+            shaderSource = QoreBackdropGlassSource, outline = false,
+        )
+    }
+    val shader = remember { runCatching { createAgslShader(QoreBackdropGlassSource) }
+        .onFailure { Timber.w(it, "Shared card lens unavailable") }.getOrNull() }
+    var position by remember { mutableStateOf(Offset.Zero) }
+    return onGloballyPositioned { position = it.positionInWindow() }.drawWithCache {
+        val w = ceil(size.width).toInt()
+        val h = ceil(size.height).toInt()
+        val margin = ceil(config.marginDp * density + blur * 2f + 2f).toInt()
+        val node = if (shader != null && QoreGlassPolicy.cardLensRegionAllowed(w, h, margin, density)) {
+            runCatching {
+                android.graphics.RenderNode("QoreCardLens").apply {
+                    setPosition(-margin, -margin, w + margin, h + margin)
+                    setClipToBounds(true)
+                    setRenderEffect(nativeGlassEffect(
+                        material, shader, Size((w + margin * 2).toFloat(), (h + margin * 2).toFloat()),
+                        margin.toFloat(), density, low, chrome, accentArgb,
+                        ChromeSurface.Panel.kind, blur, null, cornerRadiusDp,
+                    ))
+                }
+            }.onFailure { Timber.w(it, "Shared card lens effect unavailable") }.getOrNull()
+        } else null
+        var lastSource: Any? = null
+        var lastOffset: Offset? = null
+        onDrawBehind {
+            val source = state.renderNode
+            if (node == null || source == null || !state.hasBackdropContent ||
+                !glassNodeHasContent(source) || !drawContext.canvas.nativeCanvas.isHardwareAccelerated
+            ) {
+                // Retain a legible translucent fallback, never claim it refracts.
+                drawRect(foundation.copy(alpha = config.tintAlpha.coerceIn(.42f, .85f)))
+                return@onDrawBehind
+            }
+            val relative = position - state.rootPosition
+            // The shared node is live; re-record only when geometry or source
+            // identity changes, not for every draw of a static settled card.
+            if (lastSource !== source || lastOffset != relative || !node.hasDisplayList()) {
+                val canvas = node.beginRecording()
+                try {
+                    canvas.drawColor(chrome)
+                    canvas.translate(margin - relative.x, margin - relative.y)
+                    canvas.drawGlassNode(source)
+                } finally {
+                    node.endRecording()
+                }
+                lastSource = source
+                lastOffset = relative
+            }
+            drawIntoCanvas { it.nativeCanvas.drawRenderNode(node) }
+        }
+    }
 }

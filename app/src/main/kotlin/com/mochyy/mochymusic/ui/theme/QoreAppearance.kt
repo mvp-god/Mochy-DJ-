@@ -52,7 +52,20 @@ internal val QoreGlassGlowModeKey = stringPreferencesKey("hiqore_glass_glow_mode
 internal val QoreGlassGlowStrengthKey = floatPreferencesKey("hiqore_glass_glow_strength")
 internal val QoreGlassNavRoundedKey = booleanPreferencesKey("hiqore_glass_nav_rounded")
 internal val QoreGlassMiniRoundedKey = booleanPreferencesKey("hiqore_glass_mini_rounded")
-internal val QoreGlassPillModeKey = stringPreferencesKey("hiqore_glass_pill_mode")
+private val QoreLegacyGlassPillModeKey = stringPreferencesKey("hiqore_glass_pill_mode")
+internal val QoreGlassPillModeKey = stringPreferencesKey("hiqore_glass_pill_mode_v2")
+
+// 3.4.1–3.4.4.4 shipped or reset the tab lens to Off. Recover the visible
+// optical default once; a new explicit Off/Pressed choice is still authoritative.
+internal fun recoveredPillMode(legacy: String, current: String? = null): String =
+    current?.takeIf { it in setOf("off", "pressed", "always") }
+        ?: if (legacy == "pressed") "pressed" else "always"
+
+@Composable
+internal fun rememberRecoveredGlassPillMode(): androidx.compose.runtime.MutableState<String> {
+    val (legacy) = rememberPreference(QoreLegacyGlassPillModeKey, "off")
+    return rememberPreference(QoreGlassPillModeKey, recoveredPillMode(legacy))
+}
 internal val QoreGlassPillPlainKey = booleanPreferencesKey("hiqore_glass_pill_plain")
 internal val QoreGlassBarsKey = booleanPreferencesKey("hiqore_glass_area_bars")
 internal val QoreGlassPlayerKey = booleanPreferencesKey("hiqore_glass_area_player")
@@ -150,7 +163,7 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (glassGlowStrength) = rememberPreference(QoreGlassGlowStrengthKey, 0.03f)
     val (glassNavRounded) = rememberPreference(QoreGlassNavRoundedKey, false)
     val (glassMiniRounded) = rememberPreference(QoreGlassMiniRoundedKey, true)
-    val (glassPillMode) = rememberPreference(QoreGlassPillModeKey, "always")
+    val (glassPillMode) = rememberRecoveredGlassPillMode()
     val (glassPillPlain) = rememberPreference(QoreGlassPillPlainKey, false)
     val (glassBars) = rememberPreference(QoreGlassBarsKey, true)
     val (glassPlayer) = rememberPreference(QoreGlassPlayerKey, true)

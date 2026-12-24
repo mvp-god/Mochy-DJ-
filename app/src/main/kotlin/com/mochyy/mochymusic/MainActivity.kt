@@ -1231,6 +1231,13 @@ class MainActivity : ComponentActivity() {
                                         // keep the detail-accent colour fade in its own scope and read it at draw time so transitions never recompose BottomSheetPlayer or the nav bar
                                         com.mochyy.mochymusic.ui.utils.OwnScope {
                                             val detailAccent = com.mochyy.mochymusic.ui.theme.LocalDetailAccentState.current
+                                            val glassAppearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
+                                            val (chromeBlurOff) = rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, false)
+                                            val chromeOptical = !pureBlack && !chromeBlurOff &&
+                                                com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars) &&
+                                                com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.nativeOpticalActive(
+                                                    glassAppearance, true, android.os.Build.VERSION.SDK_INT)
+                                            val scrimAmount = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.recoveryScrimAlpha(chromeOptical)
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
@@ -1242,9 +1249,9 @@ class MainActivity : ComponentActivity() {
                                                         val mask = androidx.compose.ui.graphics.Brush.verticalGradient(
                                                             colors = listOf(
                                                                 Color.Transparent,
-                                                                Color.White.copy(alpha = 0.5f),
-                                                                Color.White.copy(alpha = 0.9f),
-                                                                Color.White
+                                                                Color.White.copy(alpha = 0.5f * scrimAmount),
+                                                                Color.White.copy(alpha = 0.9f * scrimAmount),
+                                                                Color.White.copy(alpha = scrimAmount)
                                                             )
                                                         )
                                                         onDrawBehind {

@@ -185,6 +185,9 @@ fun FrostedChromeGlass(
             LocalBlurQuality.current == BlurQuality.HIGH,
         Build.VERSION.SDK_INT,
     )
+    val recoveringBlurPx = with(androidx.compose.ui.platform.LocalDensity.current) { 3.dp.toPx() }
+    val recoveringOptics = custom && !black && !legacyDisableBlur &&
+        QoreGlassPolicy.nativeOpticalActive(appearance, nativeGlass = true, api = Build.VERSION.SDK_INT)
     Box(
         modifier = modifier
             .then(if (!custom || moduleGlass?.outline == true || (tokens.edgeAlpha == 0f && tokens.accentEdge == 0f)) Modifier else Modifier.drawWithCache {
@@ -237,8 +240,8 @@ fun FrostedChromeGlass(
         } else {
             GlassPillBackground(
                 state = state,
-                blurRadius = { GlassChromeBlurRadius },
-                tint = color.copy(alpha = if (custom) QoreGlassPolicy.chromeTint(appearance) else FrostTintAlpha),
+                blurRadius = { if (recoveringOptics) recoveringBlurPx else GlassChromeBlurRadius },
+                tint = color.copy(alpha = if (custom) QoreGlassPolicy.recoveryChromeTint(appearance, recoveringOptics) else FrostTintAlpha),
                 foundationColor = color,
                 accentWash = accentWash,
                 tileMode = android.graphics.Shader.TileMode.CLAMP,
