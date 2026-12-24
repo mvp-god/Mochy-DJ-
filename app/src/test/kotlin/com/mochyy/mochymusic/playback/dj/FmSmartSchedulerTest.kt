@@ -134,4 +134,28 @@ class FmSmartSchedulerTest {
         assertTrue(s.select(1000,emptySet(),false).isEmpty())
         assertEquals(listOf(song),s.select(30000,setOf(song),false))
     }
+    @Test fun freshOpeningWinsWithoutLosingPeriodicEvent() {
+        val s = FmSmartScheduler()
+        assertEquals(listOf(hour), s.select(0, setOf(hour), false))
+        s.finished(listOf(hour), 1_000)
+        assertEquals(listOf(song), s.select(1_500, setOf(song, news), false, preferOpening = true))
+        s.finished(listOf(song), 6_000)
+        assertTrue(s.select(7_000, setOf(news), false).isEmpty())
+        assertEquals(listOf(news), s.select(14_000, setOf(news), false))
+    }
+    @Test fun freshSongWinsOverOverdueEventButAfterSongPeriodicRemains() {
+        val s = FmSmartScheduler()
+        s.select(0, setOf(news), true)
+        assertEquals(listOf(song), s.select(25_000, setOf(song, news), false, preferOpening = true))
+        s.finished(listOf(song), 27_000)
+        assertEquals(listOf(news), s.select(35_000, setOf(news), false))
+    }
+    @Test fun changingTracksClearsOnlyOutgoingSongRetry() {
+        val s = FmSmartScheduler()
+        s.attempted(listOf(song, hour), 1_000)
+        assertTrue(s.select(2_000, setOf(song, hour), false, preferOpening = true).isEmpty())
+        s.trackChanged()
+        assertEquals(listOf(song), s.select(2_001, setOf(song, hour), false, preferOpening = true))
+        assertTrue(s.select(2_002, setOf(hour), false).isEmpty())
+    }
 }

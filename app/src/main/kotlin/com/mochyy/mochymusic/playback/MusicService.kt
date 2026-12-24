@@ -6037,7 +6037,8 @@ class MusicService :
         if (com.mochyy.mochymusic.playback.dj.FmPlaybackEntry.shouldCancel(
                 oldPosition.mediaItem?.mediaId, newPosition.mediaItem?.mediaId,
                 reason == Player.DISCONTINUITY_REASON_SEEK,
-                reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) radioDj?.cancelForTransport()
+                reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) radioDj?.cancelForTransport(
+                    incomingMediaId = newPosition.mediaItem?.mediaId.takeIf { reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION })
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             lyraResumeGuard = null
             adaptiveFallbackJob?.cancel()
@@ -7153,6 +7154,7 @@ class MusicService :
         }
 
         override fun promote(incoming: ExoPlayer, outgoing: ExoPlayer) {
+            radioDj?.cancelForTransport(incomingMediaId = incoming.currentMediaItem?.mediaId)
             fadingPlayer = outgoing
             player = incoming
             _playerFlow.value = incoming

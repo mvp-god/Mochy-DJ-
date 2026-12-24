@@ -243,4 +243,12 @@ class QoreBugReportTest {
         ))
         assertTrue(report.contains("Late UI frames: Unavailable"))
     }
+    @Test fun reportsOnlyNumericAudibleTimingAndRecognizesExpiredOpening() {
+        val report = QoreBugReport.render(base.copy(lastAnnouncementLatencyMs = 520L, lastAnnouncementPositionMs = 2200L))
+        assertTrue(report.contains("Last song announcement decision to audible (ms): 520"))
+        assertTrue(report.contains("Last song announcement music position (ms): 2200"))
+        assertTrue(QoreBugReport.render(base.copy(lastAnnouncementLatencyMs = -1L)).contains("Last song announcement decision to audible (ms): Unavailable"))
+        assertEquals(QoreReportLyraReason.SPEECH_WINDOW, QoreBugReport.lyraReason("FM · anuncio fuera de la ventana de inicio"))
+        assertEquals(QoreReportLyraStatus.DEFERRED, QoreBugReport.lyraStatus("FM · anuncio fuera de la ventana de inicio"))
+    }
 }

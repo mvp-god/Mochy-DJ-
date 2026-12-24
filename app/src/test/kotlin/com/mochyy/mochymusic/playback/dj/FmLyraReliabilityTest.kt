@@ -112,4 +112,15 @@ class FmLyraReliabilityTest {
         assertFalse(h.tick(309_000,309_000,true,true,5,false))
         assertTrue(h.tick(310_000,310_000,true,true,5,false))
     }
+    @Test fun songOpeningExpiresIndependentlyOfProviderBackoff() {
+        assertTrue(FmLyraReliability.songWindow(12_000, false, false))
+        assertFalse(FmLyraReliability.songWindow(12_001, false, false))
+        assertFalse(FmLyraReliability.songWindow(30_000, false, false))
+        assertFalse(FmLyraReliability.songWindow(-1, false, false))
+    }
+    @Test fun boundedCrossmixHandoffAndExplicitOpeningRemainEligible() {
+        assertTrue(FmLyraReliability.songWindow(18_000, false, true))
+        assertFalse(FmLyraReliability.songWindow(18_001, false, true))
+        assertTrue(FmLyraReliability.songWindow(0, true, false))
+    }
 }

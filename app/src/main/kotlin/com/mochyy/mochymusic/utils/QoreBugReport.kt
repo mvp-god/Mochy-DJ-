@@ -52,6 +52,8 @@ internal data class QoreReportSnapshot(
     val visual: com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot? = null,
     val thermalPressure: com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.Pressure? = null,
     val audibleVoices: List<QoreAudibleVoice>? = null,
+    val lastAnnouncementLatencyMs: Long? = null,
+    val lastAnnouncementPositionMs: Long? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -102,7 +104,7 @@ internal object QoreBugReport {
         "Salida remota (Cast)" -> QoreReportLyraReason.CAST
         "Escuchando tu solicitud" -> QoreReportLyraReason.REQUEST_LISTENING
         "Solo introducciones · esperando ventana instrumental" -> QoreReportLyraReason.STRICT_INTRO
-        "FM · esperando ventana antes de la transición", "FM · locución aplazada por transición" -> QoreReportLyraReason.SPEECH_WINDOW
+        "FM · esperando ventana antes de la transición", "FM · locución aplazada por transición", "FM · anuncio fuera de la ventana de inicio" -> QoreReportLyraReason.SPEECH_WINDOW
         "FM · esperando intervalo o reintento", "FM · intervención pendiente" -> QoreReportLyraReason.REENTRY_RETRY
         "Error de locución: reintentos agotados (canción)" -> QoreReportLyraReason.SONG_RETRIES_EXHAUSTED
         "Error de locución: reintentos agotados (saludo)" -> QoreReportLyraReason.GREETING_RETRIES_EXHAUSTED
@@ -153,7 +155,7 @@ internal object QoreBugReport {
         raw == "Canción anunciada" || raw == "Hora anunciada" || raw == "Intervención FM reproducida" || raw == "Respuesta de Lyra reproducida" ||
             raw.startsWith("Boletín anunciado · ") || raw.startsWith("Contexto musical anunciado · ") -> QoreReportLyraStatus.COMPLETED
         raw.startsWith("Preparando ") || raw in setOf("Generando locución…", "Generando respuesta de Lyra…") -> QoreReportLyraStatus.PREPARING
-        raw.startsWith("Hora pendiente · ") || raw == "FM · locución aplazada por transición" ||
+        raw.startsWith("Hora pendiente · ") || raw == "FM · locución aplazada por transición" || raw == "FM · anuncio fuera de la ventana de inicio" ||
             raw.startsWith("Preparación lenta · ") -> QoreReportLyraStatus.DEFERRED
         raw.startsWith("Esperando ") || raw == "FM · intervención pendiente" || raw.startsWith("FM · esperando ") ||
             raw in setOf("Salida BitPerfect: mezcla de voz suspendida", "Salida silenciada", "Salida remota (Cast)", "Escuchando tu solicitud") ||
@@ -246,6 +248,8 @@ internal object QoreBugReport {
         }
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
         appendLine("Lyra wait/operation reason: ${snapshot.lyraReason?.name ?: "Unavailable"}")
+        appendLine("Last song announcement decision to audible (ms): ${value(snapshot.lastAnnouncementLatencyMs?.takeIf { it >= 0L })}")
+        appendLine("Last song announcement music position (ms): ${value(snapshot.lastAnnouncementPositionMs?.takeIf { it >= 0L })}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
         appendLine()

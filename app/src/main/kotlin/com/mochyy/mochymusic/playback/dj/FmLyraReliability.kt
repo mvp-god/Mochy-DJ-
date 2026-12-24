@@ -29,6 +29,12 @@ internal object FmLyraReliability {
                      gateEligible: Boolean): Boolean =
         !skipped && hasTitle && gateEligible && (requested || announceSongs)
 
+    // Bound the useful start of a song presentation independently of Fish retry time.
+    // Incoming CrossMix may need a little longer to release the outgoing deck.
+    // An expressly reserved opening already owns playback at position zero.
+    fun songWindow(positionMs: Long, opening: Boolean, transitionPreparing: Boolean): Boolean =
+        opening || positionMs in 0L..(if (transitionPreparing) 18_000L else 12_000L)
+
     // A request is acknowledged only when real decoded voice progresses, or the listener deliberately skips it.
     fun requestConsumed(started: Boolean, userSkipped: Boolean): Boolean = started || userSkipped
 

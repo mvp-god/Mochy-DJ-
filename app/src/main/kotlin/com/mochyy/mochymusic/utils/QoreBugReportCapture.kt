@@ -58,6 +58,8 @@ internal suspend fun captureQoreBugReport(
             lyraEnabled = prefs.getBoolean("enabled", false),
             lyraProvider = QoreBugReport.voiceProvider(DjVoice.provider(app)),
             audibleVoices = QoreBugReport.audibleVoices(prefs.getString("fmAudibleProviders", null)),
+            lastAnnouncementLatencyMs = prefs.getLong("fmAnnouncementLatencyMs", -1L).takeIf { it >= 0L },
+            lastAnnouncementPositionMs = prefs.getLong("fmAnnouncementPositionMs", -1L).takeIf { it >= 0L },
             lyraCacheCount = cache.first,
             lyraCacheBytes = cache.second,
             installedModules = modules.size,

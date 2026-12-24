@@ -9,6 +9,11 @@ import android.speech.tts.UtteranceProgressListener
 import com.mochyy.mochymusic.utils.SecretVault
 import com.mochyy.mochymusic.modules.security.SecretGuard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -196,6 +201,7 @@ internal object DjVoice {
         prefs(context).edit().remove("lyraLibraryHits").remove("lyraLibraryCloud").remove("lyraLibraryFallback").remove("lyraLibraryMiss").apply()
     }
     private class FishHttp(val status: Int, val retryAfter: String?) : Exception("Fish HTTP $status")
+    private class StageClipTooLarge : Exception("Límite de voz anticipada")
     private class FishUnavailable(val diagnostic: String, val deferredUntil: Long? = null) : Exception(diagnostic)
     internal class SpeechOutputFailure(val diagnostic: String, val corruptClip: Boolean = false, val retryAtElapsed: Long? = null, val attempted: Boolean = true) : IllegalStateException(diagnostic)
     private fun diagnostic(context: Context, value: String) {
@@ -218,17 +224,78 @@ internal object DjVoice {
         fishMutex.withLock { staged.clear(); speech.cacheKeys.forEach { cache(context).invalidate(it) } }
     }
 
-    /** Cache-only preparation of an upcoming candidate; no request, no credit usage. */
-    suspend fun stageCached(context: Context, message: String, personality: FmPersonality) = withContext(Dispatchers.IO) {
-        fishMutex.withLock {
-            val pref=prefs(context)
-            if (!LyraCachePolicy.reuse(LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")), connected(context))) return@withLock
-            val m=model(pref) ?: return@withLock
-            val id=pref.getString("fish_voice","").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withLock
-            val spoken=FmExpressiveVoice.fishText(m,personality,message,pref.getBoolean("fmExpressiveFish",true),false)
-            val key=FishCachePolicy.key(m,id,spoken)
-            staged.clear()
-            cache(context).readForStage(key)?.let { staged.put(key,it,SystemClock.elapsedRealtime()) }
+    /** Cache first; a single authorized upcoming clip may be fetched on an unmetered
+     * link with enough runway. Speculative bytes stay memory-only until ordinary use.
+     * No fallback voice, automatic retry or metadata index for unplayed material. */
+    fun clearStage() = staged.clear()
+
+    suspend fun stageUpcoming(
+        context: Context, message: String, personality: FmPersonality,
+        allowCloud: Boolean, remainingMs: Long,
+    ) {
+        val token = staged.begin()
+        withContext(Dispatchers.IO) {
+            // Actual voice preparation always wins if it already owns the provider.
+            if (!fishMutex.tryLock()) return@withContext
+            try {
+                val pref = prefs(context)
+                if (provider(context) != "fish" || !pref.getBoolean("enabled", false)) return@withContext
+                val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
+                val online = connected(context)
+                if (!LyraCachePolicy.reuse(mode, online)) return@withContext
+                val m = model(pref) ?: return@withContext
+                val id = pref.getString("fish_voice", "").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withContext
+                val spoken = FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false)
+                val cacheKey = FishCachePolicy.key(m, id, spoken)
+                val store = cache(context)
+                store.readForStage(cacheKey)?.let {
+                    staged.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
+                    return@withContext
+                }
+                // An oversized exact hit can be obtained from disk at playback.
+                if (store.contains(cacheKey) || !allowCloud || message.length !in 1..500 || !online) return@withContext
+                val unmetered = runCatching {
+                    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    !manager.isActiveNetworkMetered
+                }.getOrDefault(false)
+                if (!FmCachedStage.mayRequest(mode, remainingMs,
+                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context).audioPrefetch, unmetered)) return@withContext
+                if (retryModel != m || retryVoice != id) { retryModel = m; retryVoice = id; retryAt = 0L }
+                if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)) return@withContext
+                val secret = key(context, "fish")
+                if (secret.isBlank()) return@withContext
+                var file: File? = null
+                try {
+                    withTimeout(10_000L) {
+                        file = requestFish(context, m, id, spoken, secret, opening = true, speculative = true)
+                        val clip = file ?: return@withTimeout
+                        currentCoroutineContext().ensureActive()
+                        // Settings may change while this request is in flight.
+                        if (provider(context) != "fish" || !pref.getBoolean("enabled", false) ||
+                            LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")) != "auto" ||
+                            model(pref) != m || pref.getString("fish_voice", "").orEmpty().trim() != id ||
+                            FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false) != spoken) return@withTimeout
+                        if (clip.length() in 4L..FmCachedStage.MaxBytes.toLong()) {
+                            staged.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
+                        }
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    // Optional preparation has a deadline; never retry it.
+                } catch (_: StageClipTooLarge) {
+                    // The memory/transfer limit is local, not a provider failure.
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    val http = error as? FishHttp
+                    retryAt = maxOf(retryAt, SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
+                        http?.status ?: 0, http?.retryAfter, System.currentTimeMillis(), true,
+                        error is java.net.SocketTimeoutException))
+                } finally {
+                    file?.let { removeTemporary(context, it) }
+                }
+            } finally {
+                fishMutex.unlock()
+            }
         }
     }
 
@@ -297,8 +364,8 @@ internal object DjVoice {
                         } finally { if (!complete) found.forEach { removeTemporary(context,it) } }
                     }
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
-                    val stagedBytes=if (reuseCache) staged.take(fullKey,SystemClock.elapsedRealtime()) else null
-                    val stagedFile=stagedBytes?.let { bytes ->
+                    val anticipated = if (reuseCache) staged.takeClip(fullKey,SystemClock.elapsedRealtime()) else null
+                    val stagedFile=anticipated?.bytes?.let { bytes ->
                         val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
                         try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
                     }
@@ -306,8 +373,10 @@ internal object DjVoice {
                     if (fullHit != null) {
                         clips += fullHit
                         usedKeys += fullKey
+                        val prefetchedCloud = stagedFile != null && anticipated?.cloud == true
+                        if (prefetchedCloud) runCatching { store.put(fullKey, fullHit) }
                         store.rememberVoice(fullKey, scopeKey, message); store.rememberIdentity(fullKey,model,id)
-                        return@withLock if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
+                        return@withLock if (prefetchedCloud) "Fish Audio · anticipada" else if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
                     if (reuseCache) {
                         // Choose an unused compatible alternative before older audio.
@@ -442,49 +511,65 @@ internal object DjVoice {
         }
     }
 
-    /** Only official HTTPS endpoint; no credential redirects, automatic retries or pre-generation. */
-    private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String, opening: Boolean): File {
+    /** Only official HTTPS endpoint; no credential redirects or automatic retries. */
+    private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String,
+        opening: Boolean, speculative: Boolean = false): File {
         val payload = JSONObject().put("text", message).put("reference_id", voice).put("format", "mp3")
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
-        val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
         try {
-            conn.instanceFollowRedirects = false
-            conn.requestMethod = "POST"
-            conn.connectTimeout = if (opening) 3500 else 5000
-            conn.readTimeout = if (opening) 6500 else 12000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("Accept", "audio/mpeg")
-            conn.setRequestProperty("Authorization", "Bearer " + secret)
-            conn.setRequestProperty("model", model)
-            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val status = conn.responseCode
-            if (status !in 200..299) throw FishHttp(status, conn.getHeaderField("Retry-After"))
-            conn.inputStream.use { input ->
-                output.outputStream().use { out ->
-                    val buffer = ByteArray(8192)
-                    var total = 0L
-                    val started = SystemClock.elapsedRealtime()
-                    val job = currentCoroutineContext()
-                    val expectedBytes = conn.contentLengthLong.takeIf { conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true) }
-                    while (true) {
-                        job.ensureActive()
-                        check(SystemClock.elapsedRealtime() - started < (if (opening) 8_000L else 20_000L)) { "Tiempo de descarga de voz" }
-                        val count = input.read(buffer)
-                        if (count == -1) break
-                        total += count
-                        check(total <= FishCachePolicy.MaxClip) { "Clip demasiado grande" }
-                        out.write(buffer, 0, count)
+            coroutineScope {
+                val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
+                // Disconnect a speculative blocking HTTP call on cancellation so a skip
+                // or a pending real announcement can take the provider lock promptly.
+                val watcher = if (speculative) launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                    try { awaitCancellation() } finally { runCatching { conn.disconnect() } }
+                } else null
+                try {
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = if (opening) 3500 else 5000
+                    conn.readTimeout = if (opening) 6500 else 12000
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    conn.setRequestProperty("Accept", "audio/mpeg")
+                    conn.setRequestProperty("Authorization", "Bearer " + secret)
+                    conn.setRequestProperty("model", model)
+                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = conn.responseCode
+                    if (status !in 200..299) throw FishHttp(status, conn.getHeaderField("Retry-After"))
+                    conn.inputStream.use { input ->
+                        output.outputStream().use { out ->
+                            val buffer = ByteArray(8192)
+                            var total = 0L
+                            val started = SystemClock.elapsedRealtime()
+                            val job = currentCoroutineContext()
+                            val expectedBytes = conn.contentLengthLong.takeIf { conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true) }
+                            if (speculative && expectedBytes != null && expectedBytes > FmCachedStage.MaxBytes) throw StageClipTooLarge()
+                            while (true) {
+                                job.ensureActive()
+                                check(SystemClock.elapsedRealtime() - started < (if (opening) 8_000L else 20_000L)) { "Tiempo de descarga de voz" }
+                                val count = input.read(buffer)
+                                if (count == -1) break
+                                total += count
+                                if (speculative && total > FmCachedStage.MaxBytes) throw StageClipTooLarge()
+                                check(total <= FishCachePolicy.MaxClip) { "Clip demasiado grande" }
+                                out.write(buffer, 0, count)
+                            }
+                            check(expectedBytes == null || expectedBytes < 0 || total == expectedBytes) { "Descarga de voz incompleta" }
+                        }
                     }
-                    check(expectedBytes == null || expectedBytes < 0 || total == expectedBytes) { "Descarga de voz incompleta" }
-                }
+                    check(FishCachePolicy.valid(output)) { "Audio API no válido" }
+                } finally { watcher?.cancel(); conn.disconnect() }
             }
-            check(FishCachePolicy.valid(output)) { "Audio API no válido" }
+            currentCoroutineContext().ensureActive()
             return output
         } catch (e: Throwable) {
+            // Also catches cancellation during coroutineScope completion, before
+            // the caller has received ownership of the temporary file.
             output.delete()
+            currentCoroutineContext().ensureActive()
             throw e
-        } finally { conn.disconnect() }
+        }
     }
 
     fun removeTemporary(context: Context, file: File) {

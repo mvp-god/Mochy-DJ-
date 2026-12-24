@@ -33,7 +33,10 @@ class FmMilestoneStageTest {
         assertArrayEquals(byteArrayOf(1,2,3,4),stage.take("a",200))
         assertNull(stage.take("a",201))
         stage.put("a",byteArrayOf(1,2,3,4),100)
-        assertNull(stage.take("other",200)); assertNull(stage.take("a",201))
+        assertNull(stage.take("other",200))
+        // A periodic message with another identity cannot evict a reserved song.
+        assertArrayEquals(byteArrayOf(1,2,3,4),stage.take("a",201))
+        assertNull(stage.take("a",202))
     }
     @Test fun stageExpiryAndSizeLimit() {
         val s=FmCachedStage()
@@ -41,6 +44,31 @@ class FmMilestoneStageTest {
         assertNull(s.take("a",90101))
         s.put("a",ByteArray(FmCachedStage.MaxBytes+1),100)
         assertNull(s.take("a",101))
+    }
+
+    @Test fun cloudStageRequiresAutoModeLongRunwayAndBudget() {
+        assertTrue(FmCachedStage.mayRequest("auto",35000,true,true))
+        assertTrue(FmCachedStage.mayRequest("auto",60000,true,true))
+        assertFalse(FmCachedStage.mayRequest("auto",34999,true,true))
+        assertFalse(FmCachedStage.mayRequest("auto",60001,true,true))
+        assertFalse(FmCachedStage.mayRequest("collect",40000,true,true))
+        assertFalse(FmCachedStage.mayRequest("offline",40000,true,true))
+        assertFalse(FmCachedStage.mayRequest("auto",40000,false,true))
+        assertFalse(FmCachedStage.mayRequest("auto",40000,true,false))
+    }
+
+    @Test fun staleCompletionCannotReplaceNewReservationOrSurviveClear() {
+        val stage=FmCachedStage()
+        val old=stage.begin()
+        val next=stage.begin()
+        stage.put("b",byteArrayOf(2,2,2,2),100,cloud=true,token=next)
+        stage.put("old",byteArrayOf(1,1,1,1),101,cloud=true,token=old)
+        assertNull(stage.takeClip("old",200))
+        assertEquals(true,stage.takeClip("b",200)?.cloud)
+        val cleared=stage.begin()
+        stage.clear()
+        stage.put("c",byteArrayOf(3,3,3,3),100,token=cleared)
+        assertNull(stage.takeClip("c",200))
     }
 
     @Test fun awardStoryUsesDocumentedYearAndWork() {

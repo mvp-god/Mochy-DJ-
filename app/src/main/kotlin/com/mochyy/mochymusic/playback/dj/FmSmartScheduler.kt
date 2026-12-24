@@ -55,13 +55,17 @@ internal class FmSmartScheduler {
             hasEntry && (opening || ownedPause || audible || (playIntent && playableState))
     }
 
-    fun select(now: Long, ready: Set<FmIntervention>, transition: Boolean): List<FmIntervention> {
+    fun select(now: Long, ready: Set<FmIntervention>, transition: Boolean, preferOpening: Boolean = false): List<FmIntervention> {
         since.keys.retainAll(ready)
         ready.forEach { since.putIfAbsent(it, now) }
-        if (now < nextSpeechAt) return emptyList()
         val eligible = ready.filter { now >= (retry[it] ?: 0L) }.toSet()
         val song = FmIntervention.SONG in eligible
         val greeting = FmIntervention.GREETING in eligible
+        // A fresh entry has a short useful opening. Existing ownership checks ensure
+        // this bypasses only the inter-intervention cooldown, never concurrent speech.
+        if (preferOpening && song) return if (greeting) listOf(FmIntervention.GREETING, FmIntervention.SONG) else listOf(FmIntervention.SONG)
+        if (preferOpening && greeting && !transition) return listOf(FmIntervention.GREETING)
+        if (now < nextSpeechAt) return emptyList()
         // Greeting is one per session and may share the first song request.
         if (greeting && (!transition || song))
             return if (song) listOf(FmIntervention.GREETING, FmIntervention.SONG) else listOf(FmIntervention.GREETING)
@@ -72,6 +76,12 @@ internal class FmSmartScheduler {
         if (oldest != null && (!song || now - (since[oldest] ?: now) >= 20_000L)) return listOf(oldest)
         if (song) return listOf(FmIntervention.SONG)
         return oldest?.let { listOf(it) }.orEmpty()
+    }
+
+    // A canceled/failed outgoing entry must not throttle a different incoming entry.
+    fun trackChanged() {
+        since.remove(FmIntervention.SONG)
+        retry.remove(FmIntervention.SONG)
     }
 
     fun attempted(kinds: List<FmIntervention>, now: Long) {
