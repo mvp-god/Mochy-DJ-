@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-          fetch-depth: 3
+          fetch-depth: 10
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -431,12 +431,16 @@ jobs:
           assert "recoveryScrimAlpha(" in read("MainActivity.kt")
           print("Verified optical routes, regional bounds, repaired capsule default, static water and real speech glow")
           PY4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Compile and rasterize actual Liquid Glass shader
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/qore-skia" 'skia-python==138.0' 'numpy==2.5.5'
-          PYTHONPATH="$RUNNER_TEMP/qore-skia" python3 scripts/verify_qore_optics.py --output "$RUNNER_TEMP/qore-optical-proof"
+          python --version
+          python -m pip install --disable-pip-version-check --only-binary=:all: --target "$RUNNER_TEMP/qore-skia" 'skia-python==144.1' 'numpy==2.5.5' 'pybind11==3.1.0'
+          PYTHONPATH="$RUNNER_TEMP/qore-skia" python scripts/verify_qore_optics.py --output "$RUNNER_TEMP/qore-optical-proof"
       - uses: actions/upload-artifact@v6
         with:
           name: HiQore-Music-3.4.4.5-optical-pixel-proof
