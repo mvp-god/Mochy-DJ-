@@ -24,8 +24,10 @@ internal object SignaturePlayerPolicy {
     fun liveAllowed(dataSaving: Boolean, economy: Boolean, motion: Boolean): Boolean =
         !dataSaving && !economy && motion
 
-    fun videoAllowed(mode: SignatureBackdropMode, automaticLive: Boolean, explicitVideo: Boolean): Boolean =
-        explicitVideo || (automaticLive && mode.wantsVideo)
+    fun videoAllowed(mode: SignatureBackdropMode, automaticLive: Boolean, explicitVideo: Boolean,
+                     automaticVideoPreference: Boolean): Boolean =
+        explicitVideo || (automaticLive && (mode == SignatureBackdropMode.VIDEO ||
+            (mode == SignatureBackdropMode.AUTO && automaticVideoPreference)))
 
     fun canvasAllowed(mode: SignatureBackdropMode, automaticLive: Boolean, videoAvailable: Boolean): Boolean =
         automaticLive && !videoAvailable && mode.wantsCanvas

@@ -4,6 +4,28 @@ package com.mochyy.mochymusic.ui.player.video
 internal object VideoRecoveryPolicy {
     const val MaxRefreshes = 3
     const val LookupTimeoutMs = 10_000L
+    const val RecoveryCooldownMs = 30_000L
+    const val MappingStartupMs = 5_000L
+    const val HardSyncCooldownMs = 2_500L
+
+    fun mayAdoptTimeline(songMs: Long, oldTarget: Long?, newTarget: Long?, discontinuity: Boolean): Boolean =
+        songMs <= MappingStartupMs || discontinuity ||
+            (oldTarget != null && newTarget != null && kotlin.math.abs(oldTarget - newTarget) <= 1_200L)
+
+    fun mayHardSync(now: Long, lastSeek: Long, discontinuity: Boolean): Boolean =
+        discontinuity || lastSeek == 0L || now - lastSeek >= HardSyncCooldownMs
+
+    fun loopDrift(positionMs: Long, targetMs: Long, durationMs: Long): Long {
+        val delta = positionMs - targetMs
+        if (durationMs <= 0) return delta
+        return when {
+            delta > durationMs / 2 -> delta - durationMs
+            delta < -durationMs / 2 -> delta + durationMs
+            else -> delta
+        }
+    }
+
+    fun allowCooldownRetry(exhausted: Boolean, consumed: Boolean): Boolean = exhausted && !consumed
     private const val FrameTimeoutMs = 15_000L
 
     // The separate muted video player must not claim the full Media3 default video budget.
@@ -55,4 +77,44 @@ internal object VideoRecoveryPolicy {
         durationMs > 0L && targetMs < (durationMs - EndToleranceMs).coerceAtLeast(1L)
 
     fun nextFailure(current: Int): Int = (current + 1).coerceAtMost(MaxRefreshes + 1)
+}
+
+/** A delayed match may be accepted at startup, a user seek/pause, or when close enough
+ * to the existing clock. A late match cannot jump the background mid-song. */
+internal class StableVideoTimeline {
+    private var observed = false
+    private var selected: ((Long) -> Long)? = null
+    private var previousSong = 0L
+    private var previousTime = 0L
+
+    fun target(songMs: Long, durationMs: Long, candidate: ((Long) -> Long)?, playing: Boolean, nowMs: Long): Long? {
+        val elapsed = (nowMs - previousTime).coerceAtLeast(0L)
+        val jumped = observed && kotlin.math.abs(songMs - previousSong) > elapsed * 3L + 1_200L
+        val old = VideoRecoveryPolicy.synchronizedTarget(songMs, durationMs, selected)
+        val next = VideoRecoveryPolicy.synchronizedTarget(songMs, durationMs, candidate)
+        if (!observed || candidate !== selected && candidate != null &&
+            VideoRecoveryPolicy.mayAdoptTimeline(songMs, old, next, jumped || !playing)) {
+            selected = candidate
+        }
+        observed = true
+        previousSong = songMs
+        previousTime = nowMs
+        return VideoRecoveryPolicy.synchronizedTarget(songMs, durationMs, selected)
+    }
+}
+
+/** A tiny lease registry: full-screen wins over a background for the same or a new
+ * video; most-recent visible driver wins a tie. Tokens are compared by identity. */
+internal class VideoDriverArbiter<T> {
+    data class Driver<T>(val token: Any, val session: T, val priority: Int)
+    private val drivers = ArrayList<Driver<T>>()
+    fun register(token: Any, session: T, priority: Int) {
+        unregister(token)
+        drivers.add(Driver(token, session, priority))
+    }
+    fun unregister(token: Any) { drivers.removeAll { it.token === token } }
+    fun selected(): Driver<T>? {
+        val highest = drivers.maxOfOrNull { it.priority }
+        return drivers.lastOrNull { it.priority == highest }
+    }
 }

@@ -163,4 +163,71 @@ class VideoRecoveryPolicyTest {
         assertEquals(before.activeVideoPlayers, stopped.activeVideoPlayers)
         if (before.activeVideoPlayers == 0L) assertEquals(0L, stopped.effectiveVideoLines)
     }
+    @Test fun recoveredLateMapCannotJumpThePictureAtFiftyOrSeventyFivePercent() {
+        val gate = StableVideoTimeline()
+        val late: (Long) -> Long = { it + 12_000L }
+        assertEquals(0L, gate.target(0, 180_000L, null, true, 0L))
+        assertEquals(90_000L, gate.target(90_000L, 180_000L, late, true, 90_000L))
+        assertEquals(135_000L, gate.target(135_000L, 180_000L, late, true, 135_000L))
+        // Accept the verified map at a deliberate seek rather than an arbitrary mid-song jump.
+        assertEquals(32_000L, gate.target(20_000L, 180_000L, late, true, 135_250L))
+    }
+
+    @Test fun earlyOrSmallAlignmentAndPausedAdjustmentCanApply() {
+        val gate = StableVideoTimeline()
+        val small: (Long) -> Long = { it + 700L }
+        val larger: (Long) -> Long = { it + 6_000L }
+        gate.target(0L, 180_000L, null, true, 0L)
+        assertEquals(60_700L, gate.target(60_000L, 180_000L, small, true, 60_000L))
+        assertEquals(66_000L, gate.target(60_000L, 180_000L, larger, false, 60_250L))
+        val early = StableVideoTimeline()
+        early.target(0L, 180_000L, null, true, 0L)
+        assertEquals(8_000L, early.target(2_000L, 180_000L, larger, true, 2_000L))
+    }
+
+    @Test fun shortLoopBoundaryDoesNotCauseHardSeek() {
+        assertEquals(-200L, VideoRecoveryPolicy.loopDrift(59_900L, 100L, 60_000L))
+        assertEquals(200L, VideoRecoveryPolicy.loopDrift(100L, 59_900L, 60_000L))
+        assertFalse(VideoRecoveryPolicy.mayHardSync(2_000L, 1_000L, false))
+        assertTrue(VideoRecoveryPolicy.mayHardSync(2_000L, 1_000L, true))
+        assertTrue(VideoRecoveryPolicy.mayHardSync(4_000L, 1_000L, false))
+    }
+
+    @Test fun exhaustedVisibleSessionAllowsOnlyOneCooldownBatch() {
+        assertTrue(VideoRecoveryPolicy.allowCooldownRetry(true, false))
+        assertFalse(VideoRecoveryPolicy.allowCooldownRetry(true, true))
+        assertFalse(VideoRecoveryPolicy.allowCooldownRetry(false, false))
+        assertEquals(30_000L, VideoRecoveryPolicy.RecoveryCooldownMs)
+    }
+    @Test fun driverLeasePrefersVisibleFullscreenAndRejectsStaleRemoval() {
+        val arbiter = VideoDriverArbiter<String>()
+        val background = Any(); val full = Any(); val next = Any()
+        arbiter.register(background, "video-a", 0)
+        arbiter.register(full, "video-a", 1)
+        arbiter.register(next, "video-b", 0)
+        assertEquals(full, arbiter.selected()?.token)
+        arbiter.unregister(background)
+        assertEquals(full, arbiter.selected()?.token)
+        arbiter.unregister(full)
+        assertEquals(next, arbiter.selected()?.token)
+        arbiter.unregister(next)
+        assertEquals(null, arbiter.selected())
+    }
+
+    @Test fun refreshDiagnosticsTrackOnlyQuartilesNotSongIdentifiers() {
+        val before = VisualPlaybackDiagnostics.snapshot()
+        VisualPlaybackDiagnostics.expiredSource()
+        VisualPlaybackDiagnostics.refreshAttempt(90_000L, 180_000L)
+        VisualPlaybackDiagnostics.refreshAttempt(135_000L, 180_000L)
+        VisualPlaybackDiagnostics.refreshAttempt(0L, -1L)
+        VisualPlaybackDiagnostics.refreshSuccess()
+        VisualPlaybackDiagnostics.recoveryExhausted()
+        val after = VisualPlaybackDiagnostics.snapshot()
+        assertEquals(before.expiredSources + 1, after.expiredSources)
+        assertEquals(before.refreshAttempts + 3, after.refreshAttempts)
+        assertEquals(before.refreshSuccesses + 1, after.refreshSuccesses)
+        assertEquals(before.recoveryExhaustions + 1, after.recoveryExhaustions)
+        assertEquals(before.refreshQuartiles[2] + 1, after.refreshQuartiles[2])
+        assertEquals(before.refreshQuartiles[3] + 1, after.refreshQuartiles[3])
+    }
 }

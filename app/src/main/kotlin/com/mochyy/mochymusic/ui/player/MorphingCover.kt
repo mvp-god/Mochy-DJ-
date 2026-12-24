@@ -513,7 +513,8 @@ fun MorphingCover(
     val playVideoBackground = when {
         alternateStyle -> miniVideo
         signatureBackdrop -> signatureLookupReady &&
-            SignaturePlayerPolicy.videoAllowed(signatureMode, automaticLive, forceVideoBackground)
+            SignaturePlayerPolicy.videoAllowed(signatureMode, automaticLive, forceVideoBackground,
+                automaticVideoPreference = !disableVideoAutoplay && (playVideoPref || songIsVideo))
         else -> forceVideoBackground || (automaticLive && (playVideoPref || trackIsVideo))
     }
     // a video track's audio is that very video so it lines up with no search, and the full video mode plays its own even with autoplay off
@@ -521,7 +522,7 @@ fun MorphingCover(
         mediaId = trackInfo.mediaId,
         title = trackInfo.title,
         artist = trackInfo.artist,
-        isVideoSong = if (miniVideo || forceVideoBackground) songIsVideo else trackIsVideo,
+        isVideoSong = if (miniVideo || forceVideoBackground || signatureBackdrop && signatureMode == SignatureBackdropMode.VIDEO) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
     )
     val candidateVideo = candidateVideoLookup.video

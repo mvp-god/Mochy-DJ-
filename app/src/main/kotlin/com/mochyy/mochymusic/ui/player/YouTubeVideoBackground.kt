@@ -5,7 +5,6 @@ package com.mochyy.mochymusic.ui.player
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.currentStateAsState
@@ -45,31 +44,7 @@ fun YouTubeVideoBackground(
     if (settledId != video.videoId) return
     val session = rememberYouTubeVideoSession(settledId)
     val currentOnShowing by rememberUpdatedState(onShowingChange)
-    androidx.compose.runtime.LaunchedEffect(session) {
-        androidx.compose.runtime.snapshotFlow { session.hasFrame }.collect { currentOnShowing?.invoke(it) }
-    }
-    androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
     val currentFailure by rememberUpdatedState(onFailure)
-    // Give each real recovery attempt its own bounded window. Pause/hidden/mapped
-    // lead-in states must not count as failures, and a recovered frame cancels backoff.
-    androidx.compose.runtime.LaunchedEffect(session, isPlaying, video.songId, video.selectionRevision, video.syncWithSong) {
-        if (isPlaying) {
-            fun waiting() = VideoRecoveryPolicy.shouldRecover(session.expectsFrame, session.hasFrame, session.isStalled) ||
-                (session.failures > 0 && !session.hasFrame)
-            androidx.compose.runtime.snapshotFlow { Triple(waiting(), session.failures, session.frameRevision) }
-                .collectLatest { (needsFrame, failures, revision) ->
-                    if (!needsFrame) return@collectLatest
-                    if (VideoRecoveryPolicy.exhausted(failures)) {
-                        currentFailure?.invoke()
-                        return@collectLatest
-                    }
-                    kotlinx.coroutines.delay(VideoRecoveryPolicy.recoveryWaitMs(failures))
-                    if (waiting() && session.failures == failures && session.frameRevision == revision) {
-                        session.requestRecovery(watchdog = true)
-                    }
-                }
-        }
-    }
     val playing by rememberUpdatedState(isPlaying)
     val economy = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current.economy
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -88,11 +63,20 @@ fun YouTubeVideoBackground(
         }
     }
     val cap = VideoRecoveryPolicy.backgroundAutoCap(economy || constrained)
-    DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = !video.syncWithSong)
+    val driverToken = DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = !video.syncWithSong,
+        onExhausted = { currentFailure?.invoke() })
+    androidx.compose.runtime.LaunchedEffect(session, driverToken) {
+        androidx.compose.runtime.snapshotFlow {
+            session.hasFrameFor(driverToken) && driverToken != null &&
+                com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.activeDriver === driverToken
+        }.collect { currentOnShowing?.invoke(it) }
+    }
+    androidx.compose.runtime.DisposableEffect(session, driverToken) { onDispose { currentOnShowing?.invoke(false) } }
     Box(modifier = modifier) {
         YouTubeVideoSurface(
             session = session,
             isPlaying = isPlaying,
+            driverToken = driverToken,
             glassState = glassState,
             glassActive = { playing },
             onFrameColors = onFrameColors,
@@ -102,7 +86,8 @@ fun YouTubeVideoBackground(
         )
         // the cover shows until the first picture, so only a picture that froze mid-song gets a loader
         VideoLoadingIndicator(
-            loading = session.hasFrame && session.isStalled,
+            loading = session.hasFrameFor(driverToken) && session.isStalled && driverToken != null &&
+                com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.activeDriver === driverToken,
             modifier = Modifier.align(Alignment.Center),
         )
     }

@@ -3,8 +3,8 @@ package com.mochyy.mochymusic.ui.component
 /** A luminous speech envelope, never a generated waveform or rotating clock. */
 internal object LyraGlowPolicy {
     fun mayObserve(foreground: Boolean, visible: Boolean, economy: Boolean,
-                   motion: Boolean, systemScale: Float): Boolean =
-        foreground && visible && !economy && motion && systemScale.isFinite() && systemScale > 0f
+                   motion: Boolean, systemScale: Float, severe: Boolean = false): Boolean =
+        foreground && visible && !economy && !severe && motion && systemScale.isFinite() && systemScale > 0f
 
     /** Keep unavailable PCM distinct from a genuinely measured silent sample. */
     fun level(measured: Float?): Float? = measured?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)

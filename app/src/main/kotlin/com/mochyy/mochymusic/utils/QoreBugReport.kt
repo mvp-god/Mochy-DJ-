@@ -51,9 +51,11 @@ internal data class QoreReportSnapshot(
     val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
     val visual: com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot? = null,
     val thermalPressure: com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.Pressure? = null,
+    val audibleVoices: List<QoreAudibleVoice>? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
+internal enum class QoreAudibleVoice { FISH_CLOUD, FISH_CACHE, ANDROID_EXPLICIT, UNKNOWN }
 internal enum class QoreReportLyraStatus {
     DISABLED, WAITING, PREPARING, SPEAKING, COMPLETED, DEFERRED, CANCELLED, FAILED, OTHER
 }
@@ -77,6 +79,18 @@ internal enum class QoreReportLyraReason {
 }
 
 internal object QoreBugReport {
+    // Report only a bounded list of fixed provider labels, never private text, URLs or timestamps.
+    fun audibleVoices(raw: String?): List<QoreAudibleVoice>? = raw?.takeLast(4096)?.split(';')?.takeLast(32)?.mapNotNull { entry ->
+        val match = Regex("[0-9]+:(fish-cloud|fish-cache|android-explicit|unknown)").matchEntire(entry) ?: return@mapNotNull null
+        when (match.groupValues[1]) {
+            "fish-cloud" -> QoreAudibleVoice.FISH_CLOUD
+            "fish-cache" -> QoreAudibleVoice.FISH_CACHE
+            "android-explicit" -> QoreAudibleVoice.ANDROID_EXPLICIT
+            "unknown" -> QoreAudibleVoice.UNKNOWN
+            else -> null
+        }
+    }
+
     fun lyraReason(raw: String?): QoreReportLyraReason? = when (raw) {
         null -> null
         "Locutor desactivado" -> QoreReportLyraReason.DISABLED
@@ -135,16 +149,16 @@ internal object QoreBugReport {
     fun lyraStatus(raw: String?): QoreReportLyraStatus? = when {
         raw == null -> null
         raw == "Locutor desactivado" || raw == "Locutor suspendido por el perfil de audio" -> QoreReportLyraStatus.DISABLED
-        raw == "Anunciando hora" || raw == "Reproduciendo locución" -> QoreReportLyraStatus.SPEAKING
-        raw == "Canción anunciada" || raw == "Hora anunciada" || raw == "Intervención FM reproducida" ||
+        raw == "Anunciando hora" || raw == "Reproduciendo locución" || raw == "Reproduciendo respuesta de Lyra" -> QoreReportLyraStatus.SPEAKING
+        raw == "Canción anunciada" || raw == "Hora anunciada" || raw == "Intervención FM reproducida" || raw == "Respuesta de Lyra reproducida" ||
             raw.startsWith("Boletín anunciado · ") || raw.startsWith("Contexto musical anunciado · ") -> QoreReportLyraStatus.COMPLETED
-        raw.startsWith("Preparando ") || raw == "Generando locución…" -> QoreReportLyraStatus.PREPARING
+        raw.startsWith("Preparando ") || raw in setOf("Generando locución…", "Generando respuesta de Lyra…") -> QoreReportLyraStatus.PREPARING
         raw.startsWith("Hora pendiente · ") || raw == "FM · locución aplazada por transición" ||
             raw.startsWith("Preparación lenta · ") -> QoreReportLyraStatus.DEFERRED
         raw.startsWith("Esperando ") || raw == "FM · intervención pendiente" || raw.startsWith("FM · esperando ") ||
             raw in setOf("Salida BitPerfect: mezcla de voz suspendida", "Salida silenciada", "Salida remota (Cast)", "Escuchando tu solicitud") ||
             raw == "Solo introducciones · esperando ventana instrumental" -> QoreReportLyraStatus.WAITING
-        raw.startsWith("Error del disparador: ") || raw.startsWith("Error de locución: ") ||
+        raw.startsWith("Error del disparador: ") || raw.startsWith("Error de locución: ") || raw.startsWith("Error de respuesta: ") ||
             raw == "Tiempo de espera de locución agotado" -> QoreReportLyraStatus.FAILED
         raw == "Salida de audio cambiada · locución cancelada" || raw == "Introducción omitida" ||
             raw == "Ventana instrumental terminada" -> QoreReportLyraStatus.CANCELLED
@@ -226,6 +240,10 @@ internal object QoreBugReport {
         appendLine("[Lyra]")
         appendLine("Enabled: ${value(snapshot.lyraEnabled)}")
         appendLine("Voice engine: ${snapshot.lyraProvider?.name ?: "Unavailable"}")
+        appendLine("Last audible voice: ${snapshot.audibleVoices?.lastOrNull()?.name ?: "Unavailable"}")
+        for (engine in QoreAudibleVoice.entries) {
+            appendLine("Recent audible ${engine.name}: ${value(snapshot.audibleVoices?.count { it == engine })}")
+        }
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
         appendLine("Lyra wait/operation reason: ${snapshot.lyraReason?.name ?: "Unavailable"}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
@@ -244,6 +262,13 @@ internal object QoreBugReport {
         appendLine("Other video errors: ${value(visual?.otherErrors)}")
         appendLine("Video quality reloads: ${value(visual?.qualityReloads)}")
         appendLine("Video watchdog recoveries: ${value(visual?.watchdogRecoveries)}")
+        appendLine("Video expired sources: ${value(visual?.expiredSources)}")
+        appendLine("Video source refresh attempts: ${value(visual?.refreshAttempts)}")
+        appendLine("Video source refresh successes: ${value(visual?.refreshSuccesses)}")
+        appendLine("Video recovery exhaustions: ${value(visual?.recoveryExhaustions)}")
+        for ((index, label) in listOf("0–25%", "25–50%", "50–75%", "75–100%").withIndex()) {
+            appendLine("Video refresh at ${label}: ${value(visual?.refreshQuartiles?.getOrNull(index))}")
+        }
         appendLine("Active video player sessions: ${value(visual?.activeVideoPlayers)}")
         appendLine("Dropped video frames: ${value(visual?.droppedVideoFrames)}")
         appendLine("Effective video lines: ${value(visual?.effectiveVideoLines?.takeIf { it > 0L })}")

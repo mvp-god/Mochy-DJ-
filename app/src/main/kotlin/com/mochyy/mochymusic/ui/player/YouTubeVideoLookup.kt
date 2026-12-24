@@ -50,6 +50,17 @@ object YouTubeVideoUrlCache {
     @Synchronized
     fun get(mediaId: String): OfficialMusicVideo? = map[mediaId]
 
+    // Refresh only existing aliases for this exact video. No new keys or persistent cache.
+    @Synchronized
+    fun refresh(videoId: String, streams: VideoStreams) {
+        if (streams.isExpired || streams.videoId != videoId) return
+        map.entries.forEach { entry ->
+            if (entry.value.videoId == videoId && entry.value.streams.expiresAtMs <= streams.expiresAtMs) {
+                entry.setValue(OfficialMusicVideo(videoId, streams))
+            }
+        }
+    }
+
     @Synchronized
     fun put(mediaId: String, video: OfficialMusicVideo) {
         if (mediaId.isBlank()) return

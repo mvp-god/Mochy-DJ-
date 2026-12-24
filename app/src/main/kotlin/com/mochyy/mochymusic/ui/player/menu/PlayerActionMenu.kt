@@ -102,7 +102,6 @@ import com.mochyy.mochymusic.ui.component.sheetHandleRoom
 @Composable
 fun PlayerActionMenu(
     onDismiss: () -> Unit,
-    onEditPlayer: () -> Unit,
     modifier: Modifier = Modifier,
     fromLyrics: Boolean = false,
 
@@ -644,17 +643,6 @@ fun PlayerActionMenu(
                         },
                     )
                 }
-
-                Spacer(modifier = Modifier.height(SectionGap))
-
-                MenuRow(
-                    icon = R.drawable.edit,
-                    title = stringResource(R.string.menu_edit_player),
-                    onClick = {
-                        onDismiss()
-                        onEditPlayer()
-                    },
-                )
 
                 ModuleMenuRows(currentMetadata, onDismiss, onOpenRoute, onCustomise = { showSkinCustomise = true })
                 }

@@ -215,6 +215,20 @@ class QoreBugReportTest {
         )) assertTrue(expected, report.contains(expected))
     }
 
+    @Test fun spokenProviderAndVideoRecoveryEvidenceContainsOnlyFixedCounters() {
+        val report = QoreBugReport.render(base.copy(
+            audibleVoices = QoreBugReport.audibleVoices("123456789:fish-cloud;987654321:fish-cache;3:android-explicit;https://private.example/secret;4:fish-cache"),
+            visual = com.mochyy.mochymusic.ui.player.video.VisualPlaybackSnapshot(0, 0, 0, 0, 0, 0, 0,
+                expiredSources = 2, refreshAttempts = 4, refreshSuccesses = 3, recoveryExhaustions = 1,
+                refreshQuartiles = listOf(0L, 1L, 1L, 2L))
+        ))
+        listOf("123456789", "987654321", "private.example", "secret").forEach { assertFalse(report.contains(it)) }
+        listOf("Last audible voice: FISH_CACHE", "Recent audible FISH_CLOUD: 1", "Recent audible FISH_CACHE: 2",
+            "Recent audible ANDROID_EXPLICIT: 1", "Video expired sources: 2", "Video source refresh attempts: 4",
+            "Video source refresh successes: 3", "Video recovery exhaustions: 1", "Video refresh at 50–75%: 1",
+            "Video refresh at 75–100%: 2").forEach { assertTrue(it, report.contains(it)) }
+    }
+
     @Test fun timingCounterExcludesFirstDrawAndUnknownDeadlines() {
         val counter = QoreFrameTimingCounter()
         counter.record(99_000_000, 16_000_000, 2, true)

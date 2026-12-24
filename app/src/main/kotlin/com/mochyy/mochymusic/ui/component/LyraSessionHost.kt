@@ -1,6 +1,5 @@
 package com.mochyy.mochymusic.ui.component
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -20,8 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -90,10 +87,12 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
             else label("Finalizando…", "Finishing…")
     }
     val motion = if (com.mochyy.mochymusic.ui.theme.qoreMotionActive(respectGlobal = false)) AppMotion.durationScale.scaleFactor else 0f
-    val visual = when {
-        frame.stage == LyraSessionStage.SPEAKING -> if (speaking) LyraVisualState.Speaking else LyraVisualState.Ready
-        frame.stage == LyraSessionStage.READY -> LyraVisualState.Ready
-        else -> LyraVisualState.Thinking
+    val visual = when (frame.stage) {
+        LyraSessionStage.SELECTING -> LyraVisualState.Searching
+        LyraSessionStage.CONTEXT -> LyraVisualState.Thinking
+        LyraSessionStage.VOICE -> LyraVisualState.Generating
+        LyraSessionStage.READY -> LyraVisualState.Ready
+        LyraSessionStage.SPEAKING -> if (speaking) LyraVisualState.Speaking else LyraVisualState.Ready
     }
     val hide = { hiddenId = frame.id }
     val shape = RoundedCornerShape(28.dp)
@@ -180,27 +179,14 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
     }
 }
 
-/** One lightweight, stage-driven ring. No guessed percentage and no delay of real audio. */
+/** Same Crystal Pulse as the player and Home; the segmented status bar below is still real. */
 @Composable
 private fun SessionEmblem(stage: LyraSessionStage, visual: LyraVisualState, modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        LyraEmblem(
-            visual,
-            Modifier.fillMaxSize(.86f),
-            preparing = stage == LyraSessionStage.CONTEXT || stage == LyraSessionStage.VOICE,
-        )
-        Canvas(Modifier.fillMaxSize()) {
-            val inset = 2.dp.toPx()
-            drawCircle(LyraPalette.lime.copy(alpha = .12f), radius = size.minDimension / 2f - inset,
-                style = Stroke(1.5.dp.toPx()))
-            // Each segment corresponds to an actual completed stage, never guessed progress.
-            val sweep = 360f * (stage.ordinal + 1) / LyraSessionStage.values().size
-            drawArc(LyraPalette.colors(visual).second, -90f, sweep, false,
-                topLeft = androidx.compose.ui.geometry.Offset(inset,inset),
-                size = androidx.compose.ui.geometry.Size(size.width - inset*2,size.height - inset*2),
-                style = Stroke(1.5.dp.toPx(),cap = StrokeCap.Round))
-        }
-    }
+    LyraEmblem(
+        visual,
+        modifier,
+        preparing = stage == LyraSessionStage.CONTEXT || stage == LyraSessionStage.VOICE,
+    )
 }
 
 /** Reserve the final line breaks and expose one complete utterance to screen readers. */

@@ -178,7 +178,8 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
     val video = lookup.video
     // collapsed, the mini player plays this same session; the mode only holds it while any of it shows
     val session = if (sheetShowing) video?.let { rememberYouTubeVideoSession(it.videoId) } else null
-    if (session != null && video != null) DriveYouTubeVideo(session, video, running, ModeAutoCap)
+    val driverToken = if (session != null && video != null)
+        DriveYouTubeVideo(session, video, running, ModeAutoCap, fullScreen = true) else null
     // once the player is all the way open the window turns sideways and stays that way until it closes to the mini player, and until the window has turned or for good with landscape locked the mode turns itself so it's sideways from the first frame
     var holdSideways by remember { mutableStateOf(sheet == null) }
     LaunchedEffect(sheet) {
@@ -223,6 +224,7 @@ private fun VideoModeScreen(actions: StyleActions, modifier: Modifier) {
                         track = track,
                         video = video,
                         session = session,
+                        driverToken = driverToken,
                         searching = lookup.searching,
                         isPlaying = transport.isPlaying,
                         running = running,
@@ -283,6 +285,7 @@ private fun VideoModeLayout(
     track: TrackInfo,
     video: SongVideo?,
     session: YouTubeVideoSession?,
+    driverToken: Any?,
     searching: Boolean,
     isPlaying: Boolean,
     running: Boolean,
@@ -356,13 +359,12 @@ private fun VideoModeLayout(
                     },
             ) {
                 // the cover stays under the video until its first picture is up, so it never flashes black
-                if (session == null || !session.hasFrame) {
-                    VideoArtwork(thumbnailUrl = track.thumbnailUrl)
-                }
+                VideoArtwork(thumbnailUrl = track.thumbnailUrl)
                 if (session != null) {
                     YouTubeVideoSurface(
                         session = session,
                         isPlaying = running,
+                        driverToken = driverToken,
                         fit = fit,
                         fillMaxLoss = ModeFillMaxLoss,
                         keepScreenOn = running,
@@ -372,7 +374,9 @@ private fun VideoModeLayout(
                 }
             }
 
-            val loading = searching || (session != null && (!session.hasFrame || session.isStalled))
+            val loading = searching || (session != null && driverToken != null &&
+                YouTubeVideoSessions.activeDriver === driverToken && !session.recoveryExhausted &&
+                (!session.hasFrameFor(driverToken) || session.isStalled))
             VideoLoadingIndicator(
                 loading = loading && running,
                 modifier = Modifier
@@ -381,6 +385,7 @@ private fun VideoModeLayout(
             )
             // what's happening while there's no picture: still looking, or there's none to find
             val status = when {
+                session?.recoveryExhausted == true -> R.string.video_mode_no_video
                 video != null -> null
                 searching -> R.string.video_mode_finding
                 else -> R.string.video_mode_no_video

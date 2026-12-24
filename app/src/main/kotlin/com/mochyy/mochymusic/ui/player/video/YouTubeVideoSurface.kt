@@ -39,6 +39,8 @@ import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.player.LetterboxStabilizer
 import com.mochyy.mochymusic.ui.player.SongVideo
+import com.mochyy.mochymusic.ui.player.YouTubeVideoUrlCache
+import com.mochyy.mochymusic.utils.VideoStreams
 import com.mochyy.mochymusic.ui.player.VideoLetterbox
 import com.mochyy.mochymusic.ui.player.videoCropTransform
 import com.mochyy.mochymusic.backend.CatalogBackend
@@ -82,86 +84,131 @@ fun DriveYouTubeVideo(
     isPlaying: Boolean,
     autoCap: Int,
     independentVisual: Boolean = false,
-) {
-    val playerConnection = LocalPlayerConnection.current ?: return
+    fullScreen: Boolean = false,
+    onExhausted: (() -> Unit)? = null,
+): Any? {
+    val playerConnection = LocalPlayerConnection.current ?: return null
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
-    // nothing to show with the app in the background, so the picture stops there too
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val running by rememberUpdatedState(isPlaying && lifecycle.isAtLeast(Lifecycle.State.STARTED))
+    val syncLifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycle by syncLifecycle.currentStateAsState()
+    val started = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val running by rememberUpdatedState(isPlaying && started)
     val positionAt by rememberUpdatedState(video.positionAt)
+    val inputStreams by rememberUpdatedState(video.streams)
     val currentQuality by rememberUpdatedState(quality)
     val currentAutoCap by rememberUpdatedState(autoCap)
+    val currentFailure by rememberUpdatedState(onExhausted)
     val visualKey = if (independentVisual) VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision) else null
-    var streams by remember(video.songId, video.videoId, video.selectionRevision) { mutableStateOf(video.streams) }
-    LaunchedEffect(video.streams, video.selectionRevision) { if (!video.streams.isExpired) streams = video.streams }
+    val token = remember(session, video.songId, video.selectionRevision, visualKey, fullScreen) { Any() }
+    DisposableEffect(token, started) {
+        if (started) YouTubeVideoSessions.registerDriver(token, session, if (fullScreen) 1 else 0)
+        onDispose { YouTubeVideoSessions.unregisterDriver(token) }
+    }
+    val active = YouTubeVideoSessions.activeDriver === token && started
+    var streams by remember(token) { mutableStateOf(video.streams) }
+    var cooldownUsed by remember(token) { mutableStateOf(false) }
+    val timeline = remember(token) { StableVideoTimeline() }
 
     fun target(songMs: Long): Long? {
-        val duration = streams.durationMs
-        return VideoRecoveryPolicy.synchronizedTarget(songMs, duration, positionAt)
+        return timeline.target(songMs, streams.durationMs, positionAt, running, SystemClock.elapsedRealtime())
     }
 
-    val syncLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, streams, video.songId, video.selectionRevision, visualKey, syncLifecycle) {
-        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (streams.isExpired) {
-                val fresh = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
-                    CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
-                }
-                if (fresh != null && !fresh.isExpired && fresh != streams) {
-                    streams = fresh
-                    return@repeatOnLifecycle
-                }
-            }
-            session.load(streams, currentQuality, currentAutoCap,
-                if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-                video.selectionRevision, songId = video.songId, visualKey = visualKey, playIndependent = running)
+    suspend fun freshStreams(): VideoStreams? {
+        val audio = playerConnection.player
+        VisualPlaybackDiagnostics.refreshAttempt(audio.currentPosition, audio.duration)
+        val result = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
+            CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
+        }?.takeIf { !it.isExpired && it.videoId == session.videoId }
+        if (result != null && session.ownsDriver(token)) {
+            VisualPlaybackDiagnostics.refreshSuccess()
+            YouTubeVideoUrlCache.refresh(session.videoId, result)
         }
-    }
-    LaunchedEffect(session, quality, autoCap, syncLifecycle) {
-        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.setQuality(quality, autoCap) }
+        return result?.takeIf { session.ownsDriver(token) }
     }
 
-    LaunchedEffect(session, video.songId, video.selectionRevision, visualKey, syncLifecycle) {
-        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // A recovered first frame cancels any pending backoff, and a failed lookup also consumes a retry.
-            snapshotFlow { session.failures to running }.collectLatest { (count, active) ->
-                if (!active || count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
-                delay(VideoRecoveryPolicy.retryBackoffMs(count))
-                val refreshed = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
-                    CatalogBackend.resolveVideoStreams(session.videoId).getOrNull()?.toVideoStreams()
-                }
-                if (refreshed != null && !refreshed.isExpired) {
-                    streams = refreshed
-                    // Explicit retry even when the backend returned the very same URL/source.
-                    session.load(refreshed, currentQuality, currentAutoCap,
-                        if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-                        video.selectionRevision, retry = true, songId = video.songId, visualKey = visualKey, playIndependent = running)
-                } else {
-                    if (session.failures == count) session.requestRecovery()
-                }
-            }
-        }
+    fun load(source: VideoStreams, retry: Boolean) {
+        if (!session.ownsDriver(token) || source.isExpired) return
+        streams = source
+        session.load(token, source, currentQuality, currentAutoCap,
+            if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
+            video.selectionRevision, retry = retry, songId = video.songId, visualKey = visualKey, playIndependent = running)
     }
-    LaunchedEffect(session, video.selectionRevision, visualKey, syncLifecycle) {
+
+    // One owner loads once per acquisition. Changing local streams after a refresh no
+    // longer restarts a second loading effect or throws away a healthy buffered player.
+    LaunchedEffect(token, active, syncLifecycle) {
+        if (!active) return@LaunchedEffect
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try {
-                if (visualKey != null) {
-                    // No song seek, speed, or periodic clock reads in independent background mode.
-                    snapshotFlow { running }.collect { session.setIndependentPlayback(visualKey, it) }
-                } else {
-                    while (isActive) {
-                        val player = playerConnection.player
-                        session.sync(target(player.currentPosition), player.playbackParameters.speed, running)
-                        delay(SyncIntervalMs)
+            if (session.recoveryExhausted) session.resetRecoveryForVisibleSession()
+            val previous = session.loaded?.takeIf { it.videoId == video.videoId }
+            val source = listOfNotNull(previous, inputStreams).maxByOrNull { it.expiresAtMs } ?: inputStreams
+            if (!source.isExpired) load(source, retry = false)
+            else {
+                VisualPlaybackDiagnostics.expiredSource()
+                val fresh = freshStreams()
+                if (fresh != null) load(fresh, retry = false)
+                else session.requestRecovery(token, onlyIfNoFailure = true)
+            }
+            // All recovery goes through this single owner (full screen and background).
+            snapshotFlow { session.failures to running }.collectLatest { (count, playing) ->
+                if (!playing || !session.ownsDriver(token)) return@collectLatest
+                if (VideoRecoveryPolicy.exhausted(count)) {
+                    if (VideoRecoveryPolicy.allowCooldownRetry(true, cooldownUsed)) {
+                        delay(VideoRecoveryPolicy.RecoveryCooldownMs)
+                        if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
+                        cooldownUsed = true
+                        session.resetRecoveryForVisibleSession()
+                        session.requestRecovery(token)
+                    } else {
+                        session.stopAfterRecovery(token)
+                        currentFailure?.invoke()
                     }
+                    return@collectLatest
                 }
-            } finally {
-                if (visualKey != null) session.setIndependentPlayback(visualKey, false)
-                else if (!syncLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-                    session.sync(null, 1f, false)
+                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
+                delay(VideoRecoveryPolicy.retryBackoffMs(count))
+                val refreshed = freshStreams()
+                if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
+                if (refreshed != null) load(refreshed, retry = true)
+                else session.requestRecovery(token)
             }
         }
     }
+
+    LaunchedEffect(token, active, quality, autoCap) {
+        if (active) session.setQuality(token, quality, autoCap)
+    }
+
+    LaunchedEffect(token, active, syncLifecycle) {
+        if (!active) return@LaunchedEffect
+        syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (visualKey != null) {
+                snapshotFlow { running }.collect { session.setIndependentPlayback(token, visualKey, it) }
+            } else {
+                while (isActive && session.ownsDriver(token)) {
+                    val player = playerConnection.player
+                    session.sync(token, target(player.currentPosition), player.playbackParameters.speed, running)
+                    delay(SyncIntervalMs)
+                }
+            }
+        }
+    }
+
+    // First-frame/stall watchdog belongs to the same active lease, not two mounted views.
+    LaunchedEffect(token, active) {
+        if (!active) return@LaunchedEffect
+        snapshotFlow {
+            Triple(running && (VideoRecoveryPolicy.shouldRecover(session.expectsFrame, session.hasFrame, session.isStalled) ||
+                session.failures > 0), session.failures, session.frameRevision)
+        }.collectLatest { (waiting, count, revision) ->
+            if (!waiting || VideoRecoveryPolicy.exhausted(count)) return@collectLatest
+            delay(VideoRecoveryPolicy.recoveryWaitMs(count))
+            if (session.ownsDriver(token) && running && session.failures == count && session.frameRevision == revision) {
+                session.requestRecovery(token, watchdog = true)
+            }
+        }
+    }
+    return token
 }
 
 // the session's picture, centre-cropped past any black bars baked into the video; fades in once the first frame is up
@@ -169,6 +216,7 @@ fun DriveYouTubeVideo(
 fun YouTubeVideoSurface(
     session: YouTubeVideoSession,
     isPlaying: Boolean,
+    driverToken: Any?,
     modifier: Modifier = Modifier,
     // 0 zooms the picture to fill the view, 1 shows all of it with room round it; anything between eases from one to the other
     fit: () -> Float = { 0f },
@@ -185,16 +233,17 @@ fun YouTubeVideoSurface(
     val context = LocalContext.current
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val playing by rememberUpdatedState(isPlaying)
+    val activeSurface = driverToken != null && YouTubeVideoSessions.activeDriver === driverToken
     val currentOnAmbient by rememberUpdatedState(onAmbient)
     val currentOnFrameColors by rememberUpdatedState(onFrameColors)
 
     // the view is stretched over the frame and then scaled as a whole, so the texture itself stays the untouched frame the sampling reads
-    val textureView = remember(session) {
+    val textureView = remember(session, driverToken) {
         TextureView(context).apply {
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
             pivotX = 0f
             pivotY = 0f
-            surfaceTextureListener = VideoTexture(session)
+            surfaceTextureListener = VideoTexture(session, driverToken)
         }
     }
     val videoFrame = remember(textureView) {
@@ -222,8 +271,9 @@ fun YouTubeVideoSurface(
 
     val lyraVideoContext = androidx.compose.ui.platform.LocalContext.current
     val surfaceLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(session, surfaceLifecycle) {
-        snapshotFlow { session.hasFrame }.first { it }
+    LaunchedEffect(session, surfaceLifecycle, activeSurface, textureView) {
+        if (!activeSurface) return@LaunchedEffect
+        snapshotFlow { session.hasFrameFor(driverToken) }.first { it }
         val sampler = VideoFrameSampler(SampleSize)
         val pixels = IntArray(SampleSize * SampleSize)
         val vertical = LetterboxStabilizer()
@@ -244,7 +294,8 @@ fun YouTubeVideoSurface(
                 if (budget.studioSearches == 0 && (!stableBackgroundCrop || cropLock.isLocked)) continue
                 if (stableBackgroundCrop && cropLock.isLocked && currentOnAmbient == null && currentOnFrameColors == null) continue
                 // a paused frame never changes, so it's read once and then left alone
-                if ((read && !playing) || !textureView.isAvailable) continue
+                if ((read && !playing) || !textureView.isAvailable || driverToken == null ||
+                    !session.ownsDriver(driverToken) || !session.hasFrameFor(driverToken)) continue
                 if (!sampler.read(session.frameSurface, textureView)) continue
                 read = true
 
@@ -268,8 +319,10 @@ fun YouTubeVideoSurface(
                     if (vertical.offer(reading.vertical, now)) launch { barInsetY.animateTo(vertical.inset, zoomSpec) }
                     if (horizontal.offer(reading.horizontal, now)) launch { barInsetX.animateTo(horizontal.inset, zoomSpec) }
                 }
-                edges?.let { currentOnAmbient?.invoke(it) }
-                tones?.let { currentOnFrameColors?.invoke(it) }
+                if (driverToken != null && session.ownsDriver(driverToken)) {
+                    edges?.let { currentOnAmbient?.invoke(it) }
+                    tones?.let { currentOnFrameColors?.invoke(it) }
+                }
             }
         }
     }
@@ -297,7 +350,7 @@ fun YouTubeVideoSurface(
     }
 
     val alpha by animateFloatAsState(
-        targetValue = if (session.hasFrame) 1f else 0f,
+        targetValue = if (session.hasFrameFor(driverToken) && activeSurface) 1f else 0f,
         animationSpec = tween(400),
         label = "youtubeVideoAlpha",
     )
@@ -327,9 +380,9 @@ private fun com.mochyy.mochymusic.ui.player.VideoTransform.lerpTo(
 )
 
 // hands the view's texture to the session, and only frees it once the decoder has let go of it
-private class VideoTexture(private val session: YouTubeVideoSession) : TextureView.SurfaceTextureListener {
+private class VideoTexture(private val session: YouTubeVideoSession, private val driverToken: Any?) : TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        session.attach(texture)
+        session.attach(texture, driverToken)
     }
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {

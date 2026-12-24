@@ -5,20 +5,25 @@ import org.junit.Test
 
 class SignaturePlayerPolicyTest {
     @Test fun automaticPrefersVideoThenCanvas() {
-        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.AUTO, true, false))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.AUTO, true, false, true))
         assertFalse(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.AUTO, true, true))
         assertTrue(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.AUTO, true, false))
     }
+    @Test fun automaticHonorsBackgroundAndAutoplayPreferences() {
+        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.AUTO, true, false, false))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.VIDEO, true, false, false))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.COVER, false, true, false))
+    }
     @Test fun coverNeverRequestsAutomaticVideoOrCanvas() {
-        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.COVER, true, false))
+        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.COVER, true, false, true))
         assertFalse(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.COVER, true, false))
     }
     @Test fun explicitCanvasNeverRequestsVideo() {
-        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.CANVAS, true, false))
+        assertFalse(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.CANVAS, true, false, true))
         assertTrue(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.CANVAS, true, false))
     }
     @Test fun explicitVideoFallsBackToArtwork() {
-        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.VIDEO, true, false))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.VIDEO, true, false, true))
         assertFalse(SignaturePlayerPolicy.canvasAllowed(SignatureBackdropMode.VIDEO, true, false))
     }
     @Test fun economyDataSaverAndMotionDisabledSuppressAutomaticLiveMedia() {
@@ -28,7 +33,7 @@ class SignaturePlayerPolicyTest {
         assertTrue(SignaturePlayerPolicy.liveAllowed(false, false, true))
     }
     @Test fun explicitVideoCanStillBeRequestedByExistingPlayerAction() {
-        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.COVER, false, true))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(SignatureBackdropMode.COVER, false, true, true))
     }
     @Test fun shadeStopsAreFiniteAndLegibleAtExtremes() {
         for (shade in listOf(-1f, 0f, .32f, 1f, 2f, Float.NaN)) {
@@ -46,7 +51,7 @@ class SignaturePlayerPolicyTest {
     @Test fun removedTerminalPreferenceMigratesToAutomatic() {
         val mode = SignatureBackdropMode.stored("TERMINAL")
         assertEquals(SignatureBackdropMode.AUTO, mode)
-        assertTrue(SignaturePlayerPolicy.videoAllowed(mode, true, false))
+        assertTrue(SignaturePlayerPolicy.videoAllowed(mode, true, false, true))
         assertTrue(SignaturePlayerPolicy.canvasAllowed(mode, true, false))
     }
     @Test fun selectorContainsOnlySupportedModesAndKeepsExplicitChoices() {

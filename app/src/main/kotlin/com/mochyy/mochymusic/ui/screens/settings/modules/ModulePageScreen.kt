@@ -723,7 +723,6 @@ private fun PageNativeSheetHost(kind: SheetKind, page: PageContext, onDismiss: (
             onEqualizer = { onDismiss(); page.navController.navigate("equalizer") },
             onOpenRoute = { route -> onDismiss(); page.navController.navigate(route) },
             onDismiss = onDismiss,
-            onEditPlayer = onDismiss,
             modifier = Modifier.fillMaxSize(),
         )
         else -> onDismiss()

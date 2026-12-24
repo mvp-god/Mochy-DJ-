@@ -23,6 +23,11 @@ internal data class VisualPlaybackSnapshot(
     val activeVideoPlayers: Long = 0L,
     val droppedVideoFrames: Long = 0L,
     val effectiveVideoLines: Long = 0L,
+    val expiredSources: Long = 0L,
+    val refreshAttempts: Long = 0L,
+    val refreshSuccesses: Long = 0L,
+    val recoveryExhaustions: Long = 0L,
+    val refreshQuartiles: List<Long> = listOf(0L, 0L, 0L, 0L),
 )
 
 /** Fixed counters only: no media IDs, origins, URLs or persistent telemetry. */
@@ -47,6 +52,22 @@ internal object VisualPlaybackDiagnostics {
     private val activeVideoPlayers = AtomicLong()
     private val droppedVideoFrames = AtomicLong()
     private val effectiveVideoLines = AtomicLong()
+    private val expiredSources = AtomicLong()
+    private val refreshAttempts = AtomicLong()
+    private val refreshSuccesses = AtomicLong()
+    private val recoveryExhaustions = AtomicLong()
+    private val refreshQuartiles = Array(4) { AtomicLong() }
+
+    fun expiredSource() { expiredSources.incrementAndGet() }
+    fun recoveryExhausted() { recoveryExhaustions.incrementAndGet() }
+    fun refreshSuccess() { refreshSuccesses.incrementAndGet() }
+    fun refreshAttempt(songPositionMs: Long, songDurationMs: Long) {
+        refreshAttempts.incrementAndGet()
+        if (songDurationMs > 0 && songPositionMs >= 0) {
+            val quarter = (songPositionMs.toDouble() / songDurationMs * 4).toInt().coerceIn(0, 3)
+            refreshQuartiles[quarter].incrementAndGet()
+        }
+    }
 
     fun load(independent: Boolean, retry: Boolean, restored: Boolean) {
         if (independent) this.independent.incrementAndGet() else synced.incrementAndGet()
@@ -85,5 +106,7 @@ internal object VisualPlaybackDiagnostics {
         retries.get(), restores.get(), errors.get(), manualFailures.get(),
         canvasLoads.get(), canvasRetries.get(), canvasErrors.get(), canvasFallbacks.get(), canvasPolicySkips.get(),
         decoderErrors.get(), networkErrors.get(), otherErrors.get(), qualityReloads.get(), watchdogRecoveries.get(),
-        activeVideoPlayers.get(), droppedVideoFrames.get(), effectiveVideoLines.get())
+        activeVideoPlayers.get(), droppedVideoFrames.get(), effectiveVideoLines.get(),
+        expiredSources.get(), refreshAttempts.get(), refreshSuccesses.get(), recoveryExhaustions.get(),
+        refreshQuartiles.map { it.get() })
 }

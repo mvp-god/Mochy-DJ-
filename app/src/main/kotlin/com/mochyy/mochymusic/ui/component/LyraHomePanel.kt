@@ -81,6 +81,7 @@ import com.mochyy.mochymusic.utils.NotRecommended
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -121,6 +122,23 @@ internal fun LyraHomePanel(
         microphonePause = null
         if (resume != null) player.service.handOffLyraListening(resume, action) else action()
     }
+    val crystalFeedback = remember(player.service) { LyraCrystalFeedbacks.forService(player.service) }
+    val crystalFrame by crystalFeedback.state.collectAsState()
+    LaunchedEffect(crystalFrame) {
+        val frame = crystalFrame ?: return@LaunchedEffect
+        kotlinx.coroutines.delay((frame.expiresAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        crystalFeedback.expire(frame.sequence, SystemClock.elapsedRealtime())
+    }
+    LaunchedEffect(player.service) {
+        player.service.lyraSessionCompleted.collect { completion ->
+            crystalFeedback.complete(completion.id, SystemClock.elapsedRealtime())
+        }
+    }
+    fun respond(text: String, result: LyraVisualState, announce: Boolean = true) {
+        message = text
+        crystalFeedback.show(result, SystemClock.elapsedRealtime())
+        if (announce) player.service.queueLyraReply(text)
+    }
     val preRollPreparing by player.service.lyraPreparing.collectAsState()
     val prefs = remember(context) { DjVoice.prefs(context) }
     var fmEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean("enabled", false)) }
@@ -152,7 +170,7 @@ internal fun LyraHomePanel(
                     LyraCommandGuide.Transport.Previous -> { player.skipToPreviousSong(); if (resume) player.play() }
                 }
             }
-            message = localized("Petición recibida", "Request received")
+            respond(localized("Petición recibida", "Request received"), LyraVisualState.Confirmed)
             open = false
             return
         }
@@ -163,19 +181,20 @@ internal fun LyraHomePanel(
             scope.launch {
                 try {
                     if (LyraQueueEdits.apply(edit, player, context, database, familiar + recommendations)) {
-                        message = localized("Cola actualizada", "Queue updated")
+                        respond(localized("Cola actualizada", "Queue updated"), LyraVisualState.Confirmed, announce = false)
                         open = false
                     } else {
-                        message = localized("No encontré coincidencias para cambiar la cola", "No matching queue changes")
+                        respond(localized("No encontré coincidencias para cambiar la cola", "No matching queue changes"), LyraVisualState.Error, announce = false)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    message = localized("No pude actualizar la cola", "Could not update the queue")
+                    respond(localized("No pude actualizar la cola", "Could not update the queue"), LyraVisualState.Error, announce = false)
                 } finally {
                     finishCapture()
                     busy = false
                 }
+                if (message.isNotBlank()) player.service.queueLyraReply(message)
             }
             return
         }
@@ -186,7 +205,7 @@ internal fun LyraHomePanel(
         val available = (familiar + recommendations + currentItems).distinctBy { it.id }
         if (refinement != null && previousContext == null) {
             finishCapture()
-            message = localized("Primero pide un artista o género", "First request an artist or genre")
+            respond(localized("Primero pide un artista o género", "First request an artist or genre"), LyraVisualState.Error)
             return
         }
         busy = true
@@ -195,6 +214,7 @@ internal fun LyraHomePanel(
             val selection = if (refinement == null && request != LyraRequest.Resume)
                 player.service.selectingLyraSession() else null
             var handedOff = false
+            var replyHandledByTrack = false
             try {
                 val queue = if (refinement != null && previousContext != null) {
                     val selected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -252,20 +272,25 @@ internal fun LyraHomePanel(
                     startPlayback { player.playQueue(resolved) }
                     handedOff = true
                 }
-                message = if (queue != null || request == LyraRequest.Resume)
-                    localized("Petición recibida", "Request received")
+                val succeeded = queue != null || request == LyraRequest.Resume
+                val reply = if (succeeded) localized("Petición recibida", "Request received")
                 else if (refinement != null) localized("No encontré coincidencias verificadas; conservo tu música", "No verified matches; keeping your music")
                 else localized("No encontré canciones disponibles", "No available songs found")
+                respond(reply, if (succeeded) LyraVisualState.Confirmed else LyraVisualState.Error, announce = false)
+                // The ordinary track selection already registers its own song-linked voice request.
+                // For all other outcomes, enqueue only after capture/session selection has finished.
+                if (queue != null && refinement == null) replyHandledByTrack = true
                 if (queue != null || request == LyraRequest.Resume) open = false
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                message = localized("No pude completar la petición", "Could not complete the request")
+                respond(localized("No pude completar la petición", "Could not complete the request"), LyraVisualState.Error, announce = false)
             } finally {
                 if (!handedOff) selection?.let { player.service.finishLyraSelection(it) }
                 finishCapture()
                 busy = false
             }
+            if (!replyHandledByTrack && message.isNotBlank()) player.service.queueLyraReply(message)
         }
     }
     val latestSubmit by rememberUpdatedState<(String) -> Unit> { heard -> query = heard; submit(heard) }
@@ -306,10 +331,10 @@ internal fun LyraHomePanel(
             else null
         }.getOrNull()
         if (engine == null) {
-            if (offline) { message = localized("Reconocimiento local no disponible", "On-device recognition unavailable"); return }
+            if (offline) { respond(localized("Reconocimiento local no disponible", "On-device recognition unavailable"), LyraVisualState.Error, announce = false); return }
             microphonePause = player.service.beginLyraListening()
             try { listening = true; voiceLauncher.launch(speechIntent()) }
-            catch (_: Exception) { stopVoice(); message = localized("Reconocimiento de voz no disponible", "Speech recognition unavailable") }
+            catch (_: Exception) { stopVoice(); respond(localized("Reconocimiento de voz no disponible", "Speech recognition unavailable"), LyraVisualState.Error, announce = false) }
             return
         }
         microphonePause = player.service.beginLyraListening()
@@ -336,7 +361,7 @@ internal fun LyraHomePanel(
                 override fun onError(error: Int) {
                     if (recognizer !== engine) return
                     stopVoice()
-                    message = localized("No pude reconocer la voz. Intenta de nuevo o escribe.", "Voice recognition failed. Try again or type.")
+                    respond(localized("No pude reconocer la voz. Intenta de nuevo o escribe.", "Voice recognition failed. Try again or type."), LyraVisualState.Error, announce = false)
                 }
                 override fun onResults(results: Bundle?) {
                     if (recognizer !== engine) return
@@ -351,12 +376,12 @@ internal fun LyraHomePanel(
             })
             engine.startListening(speechIntent().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline))
         }
-        catch (_: Exception) { stopVoice(); message = localized("Reconocimiento no disponible", "Recognition unavailable") }
+        catch (_: Exception) { stopVoice(); respond(localized("Reconocimiento no disponible", "Recognition unavailable"), LyraVisualState.Error, announce = false) }
     }
     val latestStartVoice by rememberUpdatedState<() -> Unit> { startVoice() }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed && open) latestStartVoice()
-        else if (!allowed) message = localized("Permite el micrófono o escribe tu petición", "Allow microphone or type your request")
+        else if (!allowed) respond(localized("Permite el micrófono o escribe tu petición", "Allow microphone or type your request"), LyraVisualState.Error, announce = false)
     }
     fun requestVoice() {
         if (busy) return
@@ -378,7 +403,7 @@ internal fun LyraHomePanel(
         kotlinx.coroutines.delay(25_000L)
         if (recognizer === current) {
             stopVoice()
-            message = localized("Se agotó el tiempo de escucha", "Listening timed out")
+            respond(localized("Se agotó el tiempo de escucha", "Listening timed out"), LyraVisualState.Error, announce = false)
         }
     }
     DisposableEffect(lifecycle, player) {
@@ -398,7 +423,8 @@ internal fun LyraHomePanel(
         }
     }
     val state = LyraActivityPolicy.visual(listening, decodingVoice, speaking, fmEnabled,
-        searching, preparing, sessionReady)
+        searching, preparing, sessionReady, generating = sessionStage == LyraSessionStage.VOICE,
+        feedback = crystalFrame?.takeIf { SystemClock.elapsedRealtime() < it.expiresAtMs }?.state)
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }
     if (compact) {
         LyraHoldButton(state, fmEnabled, { query = ""; message = ""; guideOpen = false; open = true }, { toggleFm() }, modifier,
@@ -414,9 +440,13 @@ internal fun LyraHomePanel(
             listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
             listening -> localized("Escuchando…", "Listening…")
             speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+            sessionStage == LyraSessionStage.VOICE -> localized("Generando voz…", "Generating voice…")
             preparing -> localized("Preparando tu sesión…", "Preparing your session…")
             searching -> localized("Buscando…", "Searching…")
             sessionReady -> localized("Tu sesión está lista", "Your session is ready")
+            state == LyraVisualState.Finished -> localized("Presentación finalizada", "Introduction finished")
+            state == LyraVisualState.Confirmed -> localized("Petición recibida", "Request received")
+            state == LyraVisualState.Error && message.isBlank() -> localized("No se pudo completar", "Could not complete")
             message.isNotBlank() -> message
             !fmEnabled -> localized("Locutor silenciado", "DJ muted")
             else -> localized("Tu asistente musical", "Your music assistant")
@@ -564,13 +594,17 @@ internal fun LyraHomePanel(
                         else -> localized("Hablar", "Speak")
                     })
                 }
-                if (listening || searching || preparing || sessionReady || (speaking && fmEnabled) || message.isNotBlank()) Text(when {
+                if (listening || searching || preparing || sessionReady || (speaking && fmEnabled) || state.terminal || message.isNotBlank()) Text(when {
                     listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
                     listening -> localized("Escuchando…", "Listening…")
                     speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+                    sessionStage == LyraSessionStage.VOICE -> localized("Generando voz…", "Generating voice…")
                     preparing -> localized("Preparando tu sesión…", "Preparing your session…")
                     searching -> localized("Buscando tu música…", "Finding your music…")
                     sessionReady -> localized("Tu sesión está lista", "Your session is ready")
+                    state == LyraVisualState.Finished -> localized("Presentación finalizada", "Introduction finished")
+                    state == LyraVisualState.Confirmed -> localized("Petición recibida", "Request received")
+                    state == LyraVisualState.Error && message.isBlank() -> localized("No se pudo completar", "Could not complete")
                     else -> message
                 }, style = MaterialTheme.typography.bodySmall)
                 TextButton(enabled = !busy && !listening, onClick = { guideOpen = true }) {

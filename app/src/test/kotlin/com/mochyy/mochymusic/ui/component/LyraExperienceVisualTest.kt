@@ -167,5 +167,54 @@ class LyraExperienceVisualTest {
         assertTrue(LyraBarPolicy.height(LyraVisualState.Thinking, 3, 0f, preparing = true) >
             LyraBarPolicy.height(LyraVisualState.Thinking, 3, 0f))
     }
+    @Test fun crystalDistinctSearchContextGenerationAndRealPlayback() {
+        assertEquals(LyraVisualState.Searching,
+            LyraActivityPolicy.visual(false, false, false, true, true, false, false))
+        assertEquals(LyraVisualState.Thinking,
+            LyraActivityPolicy.visual(false, false, false, true, false, true, false))
+        assertEquals(LyraVisualState.Generating,
+            LyraActivityPolicy.visual(false, false, false, true, false, true, false, generating = true))
+        assertEquals(LyraVisualState.Speaking,
+            LyraActivityPolicy.visual(false, false, true, true, true, true, true, generating = true))
+        assertEquals(LyraVisualState.Listening,
+            LyraActivityPolicy.visual(true, false, true, true, true, true, true, generating = true))
+    }
+
+    @Test fun feedbackIsFiniteAndDoesNotSupplantLiveVoiceOrCapture() {
+        for (terminal in listOf(LyraVisualState.Confirmed, LyraVisualState.Finished, LyraVisualState.Error)) {
+            assertFalse(LyraMotionPolicy.active(terminal))
+            assertEquals(terminal, LyraActivityPolicy.visual(false, false, false, true, false, false, false,
+                feedback = terminal))
+            assertEquals(LyraVisualState.Speaking,
+                LyraActivityPolicy.visual(false, false, true, true, false, false, false, feedback = terminal))
+            assertEquals(LyraVisualState.Thinking,
+                LyraActivityPolicy.visual(true, true, false, true, false, false, false, feedback = terminal))
+        }
+    }
+
+    @Test fun sharedFeedbackExpiryCannotClearNewerRequestOrRepeatOldCompletion() {
+        val state = LyraCrystalFeedbackState()
+        state.show(LyraVisualState.Confirmed, 100L)
+        val first = requireNotNull(state.state.value)
+        state.show(LyraVisualState.Error, 300L)
+        state.expire(first.sequence, 1100L)
+        assertEquals(LyraVisualState.Error, state.current(1100L))
+        assertNull(state.current(2100L))
+        state.complete(12L, 2100L)
+        val completed = state.state.value
+        state.complete(12L, 2200L)
+        state.complete(11L, 2300L)
+        assertEquals(completed, state.state.value)
+        assertEquals(LyraVisualState.Finished, state.current(3099L))
+        state.expire(requireNotNull(completed).sequence, 3100L)
+        assertNull(state.state.value)
+    }
+
+    @Test fun speechObservationRespectsSevereThermalStatus() {
+        assertFalse(LyraGlowPolicy.mayObserve(true, true, false, true, 1f, severe = true))
+        assertTrue(LyraGlowPolicy.mayObserve(true, true, false, true, 1f, severe = false))
+        assertEquals(0f, LyraGlowPolicy.glowAlpha(null), .001f)
+        assertEquals(0f, LyraGlowPolicy.glowAlpha(0f), .001f)
+    }
 }
 

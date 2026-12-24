@@ -1993,10 +1993,6 @@ private fun PlayerSheet(
                     showActionMenu = false
                     menuReveal.floatValue = 0f
                 },
-                onEditPlayer = {
-                    // same destination as a long press, the selector, since jumping straight into the editor skipped the choice of style
-                    openStudio()
-                },
                 onReveal = { menuReveal.floatValue = it },
                 modifier = Modifier.fillMaxSize(),
             )
