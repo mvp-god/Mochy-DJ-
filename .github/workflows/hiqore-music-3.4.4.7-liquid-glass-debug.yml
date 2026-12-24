@@ -1,0 +1,251 @@
+name: HiQore Music 3.4.4.7 Liquid Glass Debug ARM64
+on:
+  push:
+    branches: [hiqore-music-3.4.4.7-liquid-glass]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mochy-dj-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arm64_debug:
+    if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/hiqore-music-3.4.4.7-liquid-glass'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 10
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK and debug signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          if [ ! -f "$sdk/platforms/android-37/android.jar" ] && [ ! -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            "$manager" --sdk_root="$sdk" --channel=3 --install "platforms;android-37.0"
+          fi
+          if [ ! -e "$sdk/platforms/android-37" ] && [ -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            ln -s android-37.0 "$sdk/platforms/android-37"
+          fi
+          if [ ! -f "$sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" ]; then
+            "$manager" --sdk_root="$sdk" --install "ndk;27.0.12077973"
+          fi
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          chmod +x gradlew
+      - name: Verify HiQore identity, attribution and 3.4.1 Liquid Glass restoration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("app/src/main")
+          identity = ET.parse(root / "res/values/mochy_dj_identity.xml").getroot()
+          strings = {e.attrib["name"]: e.text for e in identity.findall("string")}
+          assert strings["mochy_dj_application_name"] == "HiQore Music"
+          debug_identity = ET.parse(Path("app/src/debug/res/values/hiqore_debug_identity.xml")).getroot()
+          debug_strings = {e.attrib["name"]: e.text for e in debug_identity.findall("string")}
+          assert debug_strings["mochy_dj_application_name"] == "HiQore Music Debug"
+          upstream = "https://github.com/realidkroo/mochy-music"
+          assert upstream in strings["hiqore_about_attribution"]
+          readme = Path("README.md").read_text()
+          assert "mochy-credit:start" in readme and "mochy-credit:end" in readme and upstream in readme
+          assert upstream in Path("NOTICE").read_text()
+          source = root / "kotlin/com/mochyy/mochymusic"
+          optics = (source / "ui/component/QoreOpticalLens.kt").read_text()
+          assert "shoulderShade" not in optics and "controlLuma" not in optics
+          frosted = (source / "ui/component/FrostedGlass.kt").read_text()
+          assert "if (liveSupported || installed.fallback != null) return installed" in frosted
+          mod_glass = (source / "ui/component/ModuleGlass.kt").read_text()
+          assert "wash.alpha * 0.6f" in mod_glass
+          print("Verified HiQore Debug identity, upstream attribution, and 3.4.1 Liquid Glass optics restoration")
+          PY
+      - name: Check Spanish coverage of primary string resources
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("app/src/main/res")
+          spanish = {}
+          for file in (root / "values-es").glob("*.xml"):
+              for element in ET.parse(file).getroot().findall("string"):
+                  spanish[element.attrib.get("name")] = element
+          required = set()
+          for name in ("strings.xml", "mochy_strings.xml", "hiqore_native_analysis.xml", "hiqore_completion331.xml", "qore_diagnostics.xml", "qore_glass_studio.xml", "qore_visual_34.xml", "hiqore_video3432.xml", "hiqore_welcome344.xml", "hiqore_settings_344.xml", "qore_flow.xml", "open_audio_strings.xml", "search_patch_strings.xml"):
+              required.update(e.attrib["name"] for e in ET.parse(root / "values" / name).getroot().findall("string") if e.attrib.get("translatable") != "false")
+          missing = required - spanish.keys()
+          assert not missing, sorted(missing)
+          print("Primary Spanish resources:", len(required), "strings covered")
+          PY
+      - name: Verify absence of optional ONNX runtime and worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("app/src/main")
+          manifest = ET.parse(root / "AndroidManifest.xml").getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          services = manifest.findall("./application/service")
+          assert all("NeuralWorkerService" not in e.get(ns + "name", "") and e.get(ns + "process") != ":neural_analysis" for e in services)
+          for p in Path(".").rglob("*.gradle.kts"):
+              assert "com.microsoft.onnxruntime" not in p.read_text(), p
+          assert not any(p.suffix.lower() == ".onnx" for p in root.rglob("*") if p.is_file())
+          print("Verified absence of ONNX runtime, models and worker service")
+          PY
+      - name: Compile Kotlin and run ARM64 unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          free -m
+          df -h .
+          if ! curl --fail --silent --show-error --retry 4 --retry-all-errors --retry-delay 5 --max-time 20 \
+            https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.3.10/org.jetbrains.kotlin.jvm.gradle.plugin-2.3.10.pom \
+            -o "$RUNNER_TEMP/kotlin-jvm-plugin.pom" || [ ! -s "$RUNNER_TEMP/kotlin-jvm-plugin.pom" ]; then
+            echo "::warning::Maven Central probe failed; Gradle will still try its configured official repositories."
+          fi
+          log="$RUNNER_TEMP/compile-test.log"
+          args=(:app:compileArm64FossDebugKotlin :app:testArm64FossDebugUnitTest :modules:open-audio:test --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace)
+          for attempt in 1 2 3; do
+            extra=()
+            if [ "$attempt" -gt 1 ]; then
+              extra=(--refresh-dependencies --info)
+            fi
+            if ./gradlew "${args[@]}" "${extra[@]}" 2>&1 | tee "$log"; then
+              break
+            fi
+            cp "$log" "$RUNNER_TEMP/compile-test-attempt-$attempt.log"
+            if [ "$attempt" -lt 3 ] && grep -Eq 'Plugin \[id: .*was not found|could not resolve plugin artifact|Could not resolve all (files|dependencies)|Could not (GET|HEAD) .*https?://' "$log" && ! grep -Eq '^e: |> Task .*:test[^ ]* FAILED|AssertionError|There were failing tests|Compilation error' "$log"; then
+              echo "::warning::Gradle dependency resolution failed on attempt $attempt; retrying pinned dependencies."
+              sleep "$((attempt * 20))"
+              continue
+            fi
+            { grep -E '^e: |FAILED$|What went wrong|AssertionError|Unresolved reference' -A2 "$log" | head -n 9 | tr '\n' '|' | sed 's/^/::error::/' || true; echo; }
+            exit 1
+          done
+      - name: Release memory after regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --stop
+          free -m
+      - name: Verify regression test results
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path("app/build/test-results/testArm64FossDebugUnitTest").glob("TEST-*.xml"))
+          module_reports = list(pathlib.Path("modules/open-audio/build/test-results/test").glob("TEST-*.xml"))
+          assert module_reports, "No open-audio provider reports"
+          app_total = sum(int(ET.parse(p).getroot().attrib.get("tests", "0")) for p in reports)
+          mod_total = sum(int(ET.parse(p).getroot().attrib.get("tests", "0")) for p in module_reports)
+          assert app_total >= 1268, f"App regression floor not met: {app_total}"
+          assert mod_total >= 14, f"Provider regression floor not met: {mod_total}"
+          reports += module_reports
+          roots = [ET.parse(p).getroot() for p in reports]
+          total = sum(int(r.attrib.get("tests", "0")) for r in roots)
+          failures = sum(int(r.attrib.get("failures", "0")) + int(r.attrib.get("errors", "0")) for r in roots)
+          skipped = sum(int(r.attrib.get("skipped", "0")) for r in roots)
+          assert total >= 1282 and failures == 0 and skipped == 0, (total, failures, skipped)
+          counts = {}
+          for r in roots:
+              for c in r.findall(".//testcase"):
+                  name = c.attrib.get("classname", "").split(".")[-1]
+                  if not any(c.find(t) is not None for t in ("skipped", "failure", "error")):
+                      counts[name] = counts.get(name, 0) + 1
+          required = {
+              "QoreGlassEngineTest": 27,
+              "QoreAmbientPolicyTest": 15,
+              "QorePalettePolicyTest": 22,
+              "QoreVisualPolicyTest": 16,
+              "VideoRecoveryPolicyTest": 20,
+              "PlaybackWorkBudgetTest": 17,
+              "QoreBugReportTest": 14,
+              "NativeCrossmixPolicyTest": 43,
+              "OpenAudioModuleTest": 14,
+              "LyraSessionTest": 21,
+          }
+          for name, minimum in required.items():
+              assert counts.get(name, 0) >= minimum, (name, counts.get(name, 0), minimum)
+              print(f"{name}: {counts[name]} passed")
+          print(f"{total} tests passed ({app_total} app + {mod_total} open-audio); zero skipped; zero failures")
+          PY
+      - name: Build ARM64 Debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/assemble-debug.log"
+          if ! ./gradlew :app:assembleArm64FossDebug --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$log"; then
+            { grep -E '^e: |FAILED$|What went wrong|Unresolved reference' -A2 "$log" | head -n 9 | tr '\n' '|' | sed 's/^/::error::/' || true; echo; }
+            exit 1
+          fi
+      - name: Verify Debug ARM64 package, identity and certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/arm64Foss/debug -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          mkdir -p output
+          cp "$apk" "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          aapt="$(dirname "$signer")/aapt"
+          test -x "$signer" && test -x "$aapt"
+          "$signer" verify --verbose --print-certs "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          "$aapt" dump badging "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" > output/APK-INFO.txt
+          grep -Fq "package: name='com.mvpgod.mochydj.debug'" output/APK-INFO.txt
+          grep -Fq "versionCode='30414'" output/APK-INFO.txt
+          grep -Fq "versionName='3.4.4.7'" output/APK-INFO.txt
+          grep -Fq "application-label:'HiQore Music Debug'" output/APK-INFO.txt
+          grep -q "^application-debuggable" output/APK-INFO.txt
+          unzip -t "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" >/dev/null
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk") as apk:
+              abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
+              assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
+              assert not any("onnxruntime" in name.lower() or name.lower().endswith(".onnx") for name in apk.namelist()), "Unexpected ONNX runtime or model in APK"
+              print("Verified ARM64-only Debug APK and no ONNX runtime or models:", abis)
+          PY
+          sha256sum output/*.apk > output/SHA256SUMS.txt
+          ls -lh output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HiQore-Music-3.4.4.7-DEBUG-ARM64
+          path: output/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: HiQore-Music-3.4.4.7-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/testArm64FossDebugUnitTest/
+            modules/open-audio/build/reports/tests/
+            modules/open-audio/build/test-results/test/
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: HiQore-Music-3.4.4.7-build-diagnostics
+          path: |
+            ${{ runner.temp }}/compile-test.log
+            ${{ runner.temp }}/assemble-debug.log
+          retention-days: 14
+          if-no-files-found: ignore

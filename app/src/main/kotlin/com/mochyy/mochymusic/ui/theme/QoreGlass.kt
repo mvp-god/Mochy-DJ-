@@ -683,22 +683,7 @@ fun Modifier.qoreGlassSurface(
         else if (appearance.mode == "amoled") Color(QoreAmoledTones.Container)
         else lerp(tones.surface, Color.Black, appearance.shade * .26f)
     }
-    val ambient = LocalAmbientGlassState.current
-    val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
-    val visible = !LocalAppContentObscured.current.value
-    if (Build.VERSION.SDK_INT >= 33 && area == QoreGlassArea.Cards && ambient != null &&
-        QoreGlassPolicy.sharedCardLens(appearance, ambient.hasBackdropContent, visible,
-            blurOff, moduleGlass != null && !QoreGlassPolicy.isRecoveredVitro(moduleGlass), Build.VERSION.SDK_INT)
-    ) {
-        // The ambient RenderNode contains ONLY background (never this card), so
-        // these small clipped lenses cannot recapture themselves or the screen.
-        return clip(shape).qoreSharedBackdropSurface(
-            state = ambient, config = config, cornerRadiusDp = cornerRadiusDp,
-            foundation = foundation, accent = tones.accent,
-        )
-    }
-    if (QoreGlassPolicy.surfaceOpticsAllowed(lightweight, moduleGlass != null) &&
-        Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
+    if (Build.VERSION.SDK_INT >= 33 && !appearance.economy && appearance.mode != "amoled" &&
         (moduleGlass != null || (appearance.glassBlur && appearance.glassStyle != "classic"))
     ) {
         return clip(shape).qoreNativeOpticalSurface(

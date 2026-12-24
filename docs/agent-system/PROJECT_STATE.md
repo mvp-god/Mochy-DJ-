@@ -308,3 +308,8 @@ CI dependency resolution correction (2026-12-24): run 51580852657/job 1594222540
 Based on 3.4.4.5 (7c923df2). Restores 3.4.1 regular lens parameters and transmitted color, adds a spring-driven pressure wave and touch feedback, and connects wide navigation to the live capsule. See [handoff](3.4.4.6-handoff.md) for host evidence and device checks. Skia comparisons and 25 focused host tests passed. Android CI pending after local dependency HTTP 403.
 
 B takes A at 445afc28dc83689ebfd6dbeea8594fac9799734b on hiqore-music-3.4.4.6-liquid-glass. Version 30413. A successful candidate requires the original signing checks and at least 1,281 passing tests, including 26 glass tests. Device acceptance remains open.
+
+## HiQore Music 3.4.4.7 — 3.4.1 Liquid Glass 2.0 Restoration (Debug ARM64, 2026-12-24)
+
+User authorized new branch `hiqore-music-3.4.4.7-liquid-glass` from `hiqore-music-3.4.4.6-liquid-glass` (`3e4a2b0621712466c5d43d734d44d4ede2446070`) and a Debug ARM64 build (`versionName = 3.4.4.7`, `versionCode = 30414`, `com.mvpgod.mochydj.debug`, `HiQore Music Debug`). Restores exact 3.4.1 clean-room AGSL backdrop/surface shaders in `QoreOpticalLens.kt` (removing `shoulderShade` and `controlLuma` compression), removes the `qoreSharedBackdropSurface` 280dp flat-fallback hijack and `lightweight` suppression in `QoreGlass.kt`, lets installed Look modules (`vitroglass-global-pp4bvl.zip`) execute unmodified in `FrostedGlass.kt`, and restores `accentWash = 0.6f` in `ModuleGlass.kt`. Adds `restored341BackdropShaderRemainsCleanWithoutCloudyShade` in `QoreGlassEngineTest.kt` (27 glass tests; >= 1,282 combined gate). Local Gradle unavailable (network); CI compilation, unit tests, Debug ARM64 APK packaging and physical device visual/thermal validation pending.
+

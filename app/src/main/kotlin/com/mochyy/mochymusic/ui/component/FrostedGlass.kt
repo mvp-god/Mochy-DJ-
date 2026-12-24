@@ -273,12 +273,7 @@ internal fun rememberChromeModuleGlass(pureBlack: Boolean = false): ActiveGlass?
             installed.isNative -> installed.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             else -> installed.shader is TranspiledAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         }
-        if (liveSupported || installed.fallback != null) {
-            return remember(installed, appearance, pureBlack) {
-                if (pureBlack) installed else QoreGlassPolicy.recoveredVitro(
-                    installed, appearance, QoreGlassPolicy.isOriginalVitro(installed), Build.VERSION.SDK_INT)
-            }
-        }
+        if (liveSupported || installed.fallback != null) return installed
     }
     val nativeActive = !pureBlack && qoreAreaGlassEnabled(QoreGlassArea.Bars) &&
         QoreGlassPolicy.nativeOpticalActive(appearance, nativeGlass = true, api = Build.VERSION.SDK_INT)

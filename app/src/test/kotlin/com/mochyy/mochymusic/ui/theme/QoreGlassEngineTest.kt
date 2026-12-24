@@ -380,4 +380,10 @@ class QoreGlassEngineTest {
         assertFalse(QoreGlassPolicy.isOriginalVitro(original)) // source is not the pinned archive
     }
 
+    @Test fun restored341BackdropShaderRemainsCleanWithoutCloudyShade() {
+        assertFalse(QoreBackdropGlassSource.contains("shoulderShade"))
+        assertFalse(QoreBackdropGlassSource.contains("controlLuma"))
+        assertNull(ShaderSecurityGuard.validate(QoreBackdropGlassSource))
+    }
+
 }
