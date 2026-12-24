@@ -14,22 +14,121 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.flickerOf
+import com.mochyy.mochymusic.ui.theme.QoreGlassPolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/** A transient glass reflection. No pointer input, no backdrop recording and no idle clock. */
+internal val LocalQoreAquaTouch = staticCompositionLocalOf { false }
+
+internal val QoreAquaTouch = AquaTouchIndication(showFocus = true)
+
+internal data class AquaTouchIndication(private val showFocus: Boolean) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        AquaTouchNode(interactionSource, showFocus)
+}
+
+private class AquaReflection {
+    private val strength = Animatable(0f)
+    private var location by mutableStateOf(Offset.Unspecified)
+    private var pulse: Job? = null
+    private var lastLocation = Offset.Unspecified
+    private var lastSize = Size.Zero
+    private var reflection: Brush? = null
+
+    fun press(scope: CoroutineScope, position: Offset) {
+        location = position
+        pulse?.cancel()
+        pulse = scope.launch {
+            strength.snapTo(0f)
+            strength.animateTo(1f, tween(QoreGlassPolicy.AquaTouchRiseMillis))
+            strength.animateTo(0f, tween(QoreGlassPolicy.AquaTouchFadeMillis))
+        }
+    }
+
+    fun draw(scope: ContentDrawScope) = with(scope) {
+        val s = strength.value
+        if (s <= 0f || size.minDimension <= 0f) return@with
+        val point = if (location != Offset.Unspecified && location.x.isFinite() && location.y.isFinite()) {
+            Offset(location.x.coerceIn(0f, size.width), location.y.coerceIn(0f, size.height))
+        } else center
+        if (lastLocation != point || lastSize != size || reflection == null) {
+            lastLocation = point
+            lastSize = size
+            reflection = Brush.radialGradient(
+                0f to Color.White.copy(alpha = .36f),
+                .32f to Color.White.copy(alpha = .15f),
+                .72f to Color.White.copy(alpha = .04f),
+                1f to Color.Transparent,
+                center = point,
+                radius = maxOf(size.minDimension * .85f, 1f),
+            )
+        }
+        val corner = CornerRadius(minOf(size.minDimension / 2f, 24.dp.toPx()))
+        reflection?.let { drawRoundRect(it, cornerRadius = corner, alpha = s) }
+    }
+}
+
+private class AquaTouchNode(
+    private val source: InteractionSource,
+    private val showFocus: Boolean,
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private val reflection = AquaReflection()
+    private val focusStrength = Animatable(0f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> if (currentValueOf(LocalQoreAquaTouch)) {
+                        reflection.press(coroutineScope, interaction.pressPosition)
+                    }
+                    is FocusInteraction.Focus -> if (showFocus) launch { focusStrength.animateTo(1f, tween(120)) }
+                    is FocusInteraction.Unfocus -> if (showFocus) launch { focusStrength.animateTo(0f, tween(200)) }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (currentValueOf(LocalQoreAquaTouch)) reflection.draw(this)
+        drawContent()
+        val focus = focusStrength.value
+        val stroke = RemoteFocusStroke.toPx()
+        if (focus > 0f && size.minDimension > stroke) {
+            val corner = CornerRadius(minOf(size.minDimension / 2f, RemoteFocusCorner.toPx()))
+            drawRoundRect(color = Color.White.copy(alpha = .16f * focus), cornerRadius = corner)
+            drawRoundRect(color = Color.White.copy(alpha = .85f * focus),
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = corner, style = Stroke(stroke))
+        }
+    }
+}
 
 /** the pressed row from the Figma: #1E1E1E on the black pages, and the same lift on any darker colour */
 val HighlightColor = Color.White.copy(alpha = 0.12f)
@@ -67,7 +166,8 @@ private class RoundedHighlightNode(
     private val spillX: Dp,
     private val spillY: Dp,
     private val color: Color,
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private val aqua = AquaReflection()
     private val strength = Animatable(0f)
 
     override fun onAttach() {
@@ -76,9 +176,15 @@ private class RoundedHighlightNode(
             var focused = false
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
-                    is PressInteraction.Press -> presses.add(interaction)
-                    is PressInteraction.Release -> presses.remove(interaction.press)
-                    is PressInteraction.Cancel -> presses.remove(interaction.press)
+                    is PressInteraction.Press -> {
+                        if (currentValueOf(LocalQoreAquaTouch)) {
+                            aqua.press(coroutineScope, interaction.pressPosition)
+                            return@collect
+                        }
+                        presses.add(interaction)
+                    }
+                    is PressInteraction.Release -> if (!presses.remove(interaction.press)) return@collect
+                    is PressInteraction.Cancel -> if (!presses.remove(interaction.press)) return@collect
                     // the tv remote resting on it keeps the box lit, so people can see where they are
                     is FocusInteraction.Focus -> focused = true
                     is FocusInteraction.Unfocus -> focused = false
@@ -98,6 +204,7 @@ private class RoundedHighlightNode(
     }
 
     override fun ContentDrawScope.draw() {
+        if (currentValueOf(LocalQoreAquaTouch)) aqua.draw(this)
         val s = strength.value
         if (s > 0f) {
             val dx = spillX.toPx()
@@ -131,45 +238,11 @@ val FlickerTap: IndicationNodeFactory = RoundedHighlight(cornerRadius = 0.dp)
 
 /** a soft wash and a thin outline on whatever the tv remote rests on, fingers never focus so phones never see it */
 object RemoteFocus : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = RemoteFocusNode(interactionSource)
+    override fun create(interactionSource: InteractionSource): DelegatableNode = AquaTouchNode(interactionSource, showFocus = true)
 
     override fun equals(other: Any?): Boolean = other === this
 
     override fun hashCode(): Int = javaClass.hashCode()
-}
-
-private class RemoteFocusNode(private val interactionSource: InteractionSource) : Modifier.Node(), DrawModifierNode {
-    private val strength = Animatable(0f)
-
-    override fun onAttach() {
-        coroutineScope.launch {
-            interactionSource.interactions.collect { interaction ->
-                val target = when (interaction) {
-                    is FocusInteraction.Focus -> 1f
-                    is FocusInteraction.Unfocus -> 0f
-                    else -> return@collect
-                }
-                launch { strength.animateTo(target, tween(if (target > 0f) 120 else 200)) }
-            }
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        drawContent()
-        val s = strength.value
-        if (s <= 0f) return
-        // round enough to hug a circle icon, capped so a big card keeps roughly its own corners
-        val corner = CornerRadius(minOf(size.minDimension / 2f, RemoteFocusCorner.toPx()))
-        drawRoundRect(color = Color.White.copy(alpha = 0.16f * s), cornerRadius = corner)
-        val stroke = RemoteFocusStroke.toPx()
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.85f * s),
-            topLeft = Offset(stroke / 2f, stroke / 2f),
-            size = Size(size.width - stroke, size.height - stroke),
-            cornerRadius = corner,
-            style = Stroke(stroke),
-        )
-    }
 }
 
 private val RemoteFocusCorner = 20.dp

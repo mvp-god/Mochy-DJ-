@@ -141,16 +141,28 @@ fun MochyTheme(
         typography = typography,
         shapes = if (LookShapes.square) SquareShapes else DefaultShapes,
     ) {
+        // Native click indications read the same finite touch policy; explicit Looks retain
+        // their own press language. The indication never consumes a pointer or changes semantics.
+        val aquaTouch = QoreGlassPolicy.aquaTouchAllowed(
+            effectiveQore,
+            qoreMotionActive(),
+            lookOverride = look != null || ActiveSkin.appBackground != null ||
+                ActiveSkin.bar != null || ActiveSkin.glass != null || ActiveSkin.sheet != null,
+        )
         // material put its ripple here; a theme that flickers taps puts its flash on every plain tap instead
         if (look?.flickerPress == true) {
             CompositionLocalProvider(LocalIndication provides FlickerTap) {
                 ProvideTextStyle(value = typography.bodyLarge, content = content)
             }
+        } else if (aquaTouch) {
+            CompositionLocalProvider(
+                com.mochyy.mochymusic.ui.component.LocalQoreAquaTouch provides true,
+                LocalIndication provides com.mochyy.mochymusic.ui.component.QoreAquaTouch,
+            ) {
+                ProvideTextStyle(value = typography.bodyLarge, content = content)
+            }
         } else {
-            ProvideTextStyle(
-                value = typography.bodyLarge,
-                content = content
-            )
+            ProvideTextStyle(value = typography.bodyLarge, content = content)
         }
     }
     }

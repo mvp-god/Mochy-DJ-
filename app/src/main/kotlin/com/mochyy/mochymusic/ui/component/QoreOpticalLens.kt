@@ -159,7 +159,7 @@ internal const val QoreBackdropGlassSource = """
                 float curve = pow(max(rimSlope, 0.0001), max(falloff, 1.0));
                 // A rounded shoulder instead of a narrow flat bevel. Still one
                 // background sample unless the user explicitly enables dispersion.
-                curve = mix(curve, rimSlope * rimSlope * (3.0 - 2.0 * rimSlope), 0.22);
+                curve = mix(curve, rimSlope * sqrt(max(rimSlope, 0.0)), 0.57);
                 offset = -n * (depth * density * curve);
                 float facing = lightMode > 0.5 ? -n.y : -0.70710678 * (n.x + n.y);
                 float shoulder = rimSlope * (1.0 - rimSlope) * 4.0;
@@ -231,13 +231,16 @@ internal const val QoreBackdropGlassSource = """
         if (dimming > 0.0) {
             body *= 1.0 - clamp(dimming, 0.0, 1.0);
         }
-        // Local contrast for white controls over brilliant video, not a fixed dark
-        // veil over the entire screen. Preserve normal/dark scenes and edge detail.
+        // Soft highlight compression leaves middle tones and the refracted scene
+        // intact. Panels retain a darker upper limit for dense text, while floating
+        // chrome keeps visibly clear artwork. Add the rounded shoulder after contrast.
         float controlLuma = dot(clamp(body, float3(0.0), float3(1.0)), lumaWeights);
-        float controlCap = 0.58;
-        body *= min(1.0, controlCap / max(controlLuma, controlCap));
-        body *= 1.0 - 0.10 * shoulderShade;
-        body = mix(body, float3(1.0), 0.12 * shoulderSpec);
+        float excess = max(controlLuma - 0.44, 0.0);
+        float compression = kind > 2.5 ? 0.64 : 0.42;
+        float compressed = controlLuma - compression * excess * smoothstep(0.0, 0.35, excess);
+        body *= min(1.0, compressed / max(controlLuma, 0.001));
+        body *= 1.0 - 0.15 * shoulderShade;
+        body = mix(body, float3(1.0), 0.22 * shoulderSpec);
 
         if (pillShown > 0.0 && pill.z > pill.x) {
             float liftGrow = pillLift * 3.0 * density;
@@ -263,12 +266,20 @@ internal const val QoreBackdropGlassSource = """
                 float pillSlope = 1.0 - clamp(pillInset / pillBevel, 0.0, 1.0);
                 float2 pillOffset = float2(0.0);
                 if (pillSlope > 0.0 && frosted < 0.5 && depth > 0.0) {
-                    pillOffset = -pillNormal * (depth * 0.60 * density * pow(max(pillSlope, 0.0001), max(falloff, 1.0)) * (1.0 + 0.5 * pillLift));
+                    float pillCurve = mix(pow(max(pillSlope, 0.0001), max(falloff, 1.0)), pillSlope, 0.60);
+                    pillOffset = -pillNormal * (depth * 0.85 * density * pillCurve * (1.0 + 0.35 * pillLift));
                 }
                 float3 unbent = float3(content.eval(clamp(coord, minUv, maxUv)).rgb);
                 float3 refracted = float3(content.eval(clamp(coord + pillOffset, minUv, maxUv)).rgb);
                 float3 pillBody = body + (refracted - unbent) * weight;
-                pillBody = mix(pillBody, float3(1.0), 0.05 * (1.0 + 0.70 * pillLift) * weight);
+                float3 clearPill = mix(refracted, float3(chrome.rgb), 0.65 * tintAlpha);
+                pillBody = mix(pillBody, clearPill, 0.48 * weight);
+                float pFacing = max(-0.70710678 * (pillNormal.x + pillNormal.y), 0.0);
+                float pShoulder = pillSlope * (1.0 - pillSlope) * 4.0;
+                if (rimThick > 0.0 && pillOwn < 0.5 && frosted < 0.5 && depth > 0.0) {
+                    pillBody = mix(pillBody, float3(1.0), 0.19 * pFacing * pShoulder * weight);
+                }
+                pillBody = mix(pillBody, float3(1.0), 0.045 * (1.0 + 0.70 * pillLift) * weight);
                 float vGrad = clamp((coord.y - (pillCenter.y - pillHalf.y)) / max(2.0 * pillHalf.y, 1.0), 0.0, 1.0);
                 pillBody += float3(0.045 * (1.0 - vGrad) * weight);
                 if (pillOwn > 0.5) {
@@ -352,7 +363,7 @@ internal const val QoreSurfaceMaterialSource = """
         float3 base = mix(float3(chrome.rgb), float3(glowColor.rgb), diag * clamp(0.18 + veil * 0.42, 0.0, 0.56));
         base += float3(veil * 0.055 * (0.35 + 0.65 * (1.0 - uv.y)));
 
-        float alpha = clamp(tintAlpha, 0.48, 0.98);
+        float alpha = clamp(tintAlpha, 0.38, 0.98);
         float2 n = qoreCardNormal(p, halfExt, r);
 
         if (glowShape > 0.5 && glow > 0.0) {

@@ -17,5 +17,5 @@ val HubCardColor = Color(0xFF222225)
 fun Modifier.hubCard(interaction: MutableInteractionSource, corner: Dp, onClick: () -> Unit, color: Color = HubCardColor): Modifier = this
     .pressBounce(interaction, pressedScale = 0.97f)
     .qoreGlassSurface(RoundedCornerShape(corner), color, cornerRadiusDp = corner.value, lightweight = true)
-    .clickable(interaction, null, onClick = onClick)
+    .clickable(interaction, if (LocalQoreAquaTouch.current) QoreAquaTouch else null, onClick = onClick)
     .damageBoundary()

@@ -7,6 +7,8 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.modules.skin.ActiveGlass
 import kotlin.math.ceil
+import timber.log.Timber
 
 /** the effect a bar last built from a glass, kept while nothing it depends on changes */
 private class GlassEffectCache {
@@ -74,8 +77,27 @@ internal fun ModuleChromeGlass(
     var position by remember { mutableStateOf(Offset.Zero) }
     val cache = remember { GlassEffectCache() }
     // each surface owns its RuntimeShader; keyed by source so slider moves update uniforms without recompiling SkSL
-    val shader = remember(glass.shaderSource) {
-        glass.shaderSource?.let { runCatching { createAgslShader(it) }.getOrNull() } ?: glass.shader
+    val shader = remember(glass.shaderSource, glass.shader) {
+        glass.shaderSource?.let { source ->
+            runCatching { createAgslShader(source) }
+                .onFailure { Timber.w(it, "Glass shader unavailable: %s", glass.moduleId) }
+                .getOrNull()
+        } ?: glass.shader
+    }
+    // An API/vendor shader rejection must never silently return an identity effect and
+    // pretend the lens is active; retain a shaped, readable shared-backdrop fallback.
+    if (shader == null) {
+        val fallbackShape = cornerRadiusDp?.let { RoundedCornerShape(it.coerceAtLeast(0f).dp) } ?: CircleShape
+        GlassPillBackground(
+            state = state,
+            blurRadius = { blurPx },
+            tint = Color(chrome).copy(alpha = .52f),
+            foundationColor = Color(chrome),
+            shape = fallbackShape,
+            accentWash = accentWash,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
     }
     val cornerKey = cornerRadiusDp ?: -1f
 

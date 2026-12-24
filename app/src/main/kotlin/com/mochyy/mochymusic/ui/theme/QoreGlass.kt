@@ -170,6 +170,33 @@ internal object QoreGlassPolicy {
     fun chromeLegacyOutline(moduleOutline: Boolean?, qoreOwnsRim: Boolean): Boolean =
         moduleOutline ?: !qoreOwnsRim
 
+    // Native appearance defaults follow the original Vitro clear lens. Explicit Frosted,
+    // Classic and installed module materials retain their stronger privacy/contrast tint.
+    fun nativeLensTint(appearance: QoreAppearance, area: QoreGlassArea): Float {
+        val opacity = qoreUnit(appearance.glassOpacity)
+        val frosted = appearance.glassStyle == "frosted" || appearance.glassStyle == "classic"
+        if (frosted) return legibleTintAlpha(when (area) {
+            QoreGlassArea.Bars -> .15f + opacity * .70f
+            QoreGlassArea.Player -> .24f + opacity * .64f
+            QoreGlassArea.Cards -> .56f + opacity * .38f
+            QoreGlassArea.Overlays -> .68f + opacity * .28f
+        }, area)
+        return when (area) {
+            QoreGlassArea.Bars -> .08f + opacity * .44f
+            QoreGlassArea.Player -> .16f + opacity * .48f
+            QoreGlassArea.Cards -> .38f + opacity * .40f
+            QoreGlassArea.Overlays -> .42f + opacity * .48f
+        }
+    }
+
+    fun aquaTouchAllowed(appearance: QoreAppearance, motionAllowed: Boolean, lookOverride: Boolean): Boolean =
+        appearance.glassEnabled && appearance.global && appearance.motion && !appearance.economy &&
+            appearance.mode != "amoled" && appearance.glassStyle != "classic" &&
+            motionAllowed && !lookOverride
+
+    const val AquaTouchRiseMillis = 60
+    const val AquaTouchFadeMillis = 160
+
     fun signatureLensDemand(
         visible: Boolean,
         appearance: QoreAppearance,
@@ -246,17 +273,17 @@ internal object QoreGlassPolicy {
         lowQuality: Boolean = false,
     ): QoreOpticalConfig {
         val (baseBlur, frosted, saturation) = when (appearance.glassStyle) {
-            "clear" -> Triple(1.8f, 0f, 1.0f)
+            "clear" -> Triple(1.5f, 0f, 1.0f)
             "frosted" -> Triple(14f, 1f, 1.1f)
             "classic" -> Triple(16f, 1f, 1.0f)
-            else -> Triple(3.5f, 0f, 1.05f)
+            else -> Triple(3f, 0f, 1.0f)
         }
         val edgeScale = edgeMultiplier(appearance).coerceIn(0f, 1.5f)
         val (bevel, baseDepth, falloff) = when (appearance.glassBend) {
             "subtle" -> Triple(12f, 10f, 2f)
-            "strong" -> Triple(12f, 26f, 3f)
+            "strong" -> Triple(18f, 26f, 3f)
             "off" -> Triple(12f, 0f, 2f)
-            else -> Triple(14f, 20f, 2f)
+            else -> Triple(18f, 20f, 2f)
         }
         val depth = if (frosted >= 0.5f || appearance.economy) 0f else baseDepth * edgeScale.coerceAtMost(1.35f)
 
@@ -294,16 +321,9 @@ internal object QoreGlassPolicy {
             else -> 0f
         }
         val glow = qoreRange(appearance.glassGlowStrength, 0f, 0.12f, 0.03f)
-        val opacityUnit = qoreUnit(appearance.glassOpacity)
-        val rawTint = when (area) {
-            QoreGlassArea.Bars -> opacityUnit * 0.60f
-            QoreGlassArea.Player -> 0.20f + opacityUnit * 0.52f
-            QoreGlassArea.Cards -> 0.54f + opacityUnit * 0.36f
-            QoreGlassArea.Overlays -> 0.66f + opacityUnit * 0.28f
-        }
-        val tintAlpha = legibleTintAlpha(rawTint, area)
+        val tintAlpha = nativeLensTint(appearance, area)
         val areaBlur = when (area) {
-            QoreGlassArea.Overlays -> maxOf(baseBlur, 12f)
+            QoreGlassArea.Overlays -> maxOf(baseBlur, if (frosted >= .5f) 12f else 6f)
             QoreGlassArea.Player -> if (appearance.glassStyle == "clear" || appearance.glassStyle == "regular") baseBlur else maxOf(baseBlur, 6f)
             else -> baseBlur
         }
@@ -581,12 +601,15 @@ fun Modifier.qoreGlassSurface(
         if (appearance.mode == "amoled" && moduleGlass == null) Color(QoreAmoledTones.High)
         else lerp(foundation, tones.glow, (tokens.glowMix * appearance.intensity + config.veil * 0.25f).coerceIn(0f, 0.65f))
     }
-    val fillAlpha = if (appearance.economy || appearance.mode == "amoled") 1f else config.tintAlpha.coerceIn(0.72f, 1f)
-    val fill = remember(top, foundation, fillAlpha, config.glow, config.glowShape) {
+    val fillAlpha = if (appearance.economy || appearance.mode == "amoled") 1f
+        else if (moduleGlass != null) config.tintAlpha.coerceIn(0.72f, 1f)
+        else config.tintAlpha.coerceIn(0.44f, 1f)
+    val fill = remember(top, foundation, fillAlpha, config.glow, config.glowShape, appearance.economy, appearance.mode) {
         val innerBoost = if (config.glowShape > 0.5f) config.glow * 1.4f else 0f
         Brush.verticalGradient(
             listOf(
                 lerp(top, Color.White, innerBoost.coerceIn(0f, 0.16f)).copy(alpha = fillAlpha),
+                top.copy(alpha = fillAlpha * if (appearance.economy || appearance.mode == "amoled") 1f else .82f),
                 foundation.copy(alpha = fillAlpha),
             ),
         )

@@ -41,6 +41,46 @@ class QoreGlassEngineTest {
         wholeApp = wholeApp,
     )
 
+    @Test fun nativeGlassRestoresOriginalSmallBlurAndLowersTintWithoutChangingExplicitFrost() {
+        val regular = QoreAppearance(glassStyle = "regular")
+        val clear = regular.copy(glassStyle = "clear")
+        val frost = regular.copy(glassStyle = "frosted")
+        assertEquals(3f, QoreGlassPolicy.opticalConfig(regular).blurDp, .001f)
+        assertEquals(1.5f, QoreGlassPolicy.opticalConfig(clear).blurDp, .001f)
+        assertTrue(QoreGlassPolicy.opticalConfig(regular).bevelDp >= 18f)
+        for (area in QoreGlassArea.entries) {
+            assertTrue(QoreGlassPolicy.nativeLensTint(regular, area) < QoreGlassPolicy.nativeLensTint(frost, area))
+            assertTrue(QoreGlassPolicy.nativeLensTint(regular.copy(glassOpacity = 0f), area) <
+                QoreGlassPolicy.nativeLensTint(regular.copy(glassOpacity = 1f), area))
+        }
+        assertEquals(6f, QoreGlassPolicy.opticalConfig(regular, QoreGlassArea.Overlays).blurDp, .001f)
+        assertEquals(14f, QoreGlassPolicy.opticalConfig(frost, QoreGlassArea.Overlays).blurDp, .001f)
+    }
+
+    @Test fun activeCapsuleRefractionRespectsExplicitOffPressedAndAlwaysPreferences() {
+        val appearance = QoreAppearance()
+        assertEquals(0f, QoreGlassPolicy.opticalConfig(appearance.copy(glassPillMode = "off")).pillGlass, 0f)
+        assertEquals(1f, QoreGlassPolicy.opticalConfig(appearance.copy(glassPillMode = "pressed")).pillGlass, 0f)
+        assertEquals(2f, QoreGlassPolicy.opticalConfig(appearance.copy(glassPillMode = "always")).pillGlass, 0f)
+        assertEquals(1f, QoreGlassPolicy.opticalConfig(appearance.copy(glassPillPlain = true)).pillOwn, 0f)
+    }
+
+    @Test fun aquaTouchIsFiniteAndRetainsThermalMotionAndLookOverrides() {
+        val appearance = QoreAppearance()
+        fun allowed(a: QoreAppearance = appearance, motion: Boolean = true, look: Boolean = false) =
+            QoreGlassPolicy.aquaTouchAllowed(a, motion, look)
+        assertTrue(allowed())
+        assertFalse(allowed(motion = false))
+        assertFalse(allowed(look = true))
+        assertFalse(allowed(appearance.copy(motion = false)))
+        assertFalse(allowed(appearance.copy(profile = "economy")))
+        assertFalse(allowed(appearance.copy(mode = "amoled")))
+        assertFalse(allowed(appearance.copy(glassStyle = "classic")))
+        assertFalse(allowed(appearance.copy(global = false)))
+        assertFalse(allowed(appearance.copy(glassEnabled = false)))
+        assertTrue(QoreGlassPolicy.AquaTouchRiseMillis + QoreGlassPolicy.AquaTouchFadeMillis in 180..250)
+    }
+
     @Test fun chromeRimHasExactlyOneOwner() {
         assertFalse(QoreGlassPolicy.chromeLegacyOutline(null, qoreOwnsRim = true))
         assertTrue(QoreGlassPolicy.chromeLegacyOutline(null, qoreOwnsRim = false))
