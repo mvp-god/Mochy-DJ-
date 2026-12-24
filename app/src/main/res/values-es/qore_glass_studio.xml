@@ -42,4 +42,5 @@
     <string name="qore_glass_area_overlays">Menús, hojas inferiores y diálogos</string>
     <string name="qore_glass_area_cards">Tarjetas, paneles y Lyra en Inicio</string>
     <string name="qore_glass_credit">Modelo óptico inspirado en Vitro (Apache-2.0, Hedi Missaoui). El texto y los iconos permanecen nítidos sin deformación.</string>
+    <string name="qore_glass_blur_global_hint">Al activar esta opción también se habilita el desenfoque en toda la aplicación.</string>
 </resources>

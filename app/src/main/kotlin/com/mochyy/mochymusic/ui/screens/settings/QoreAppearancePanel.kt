@@ -33,6 +33,7 @@ import com.mochyy.mochymusic.LocalAmbientGlassState
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.BlurQuality
 import com.mochyy.mochymusic.constants.BlurQualityKey
+import com.mochyy.mochymusic.constants.DisableBlurKey
 import com.mochyy.mochymusic.ui.component.DefaultBlurQuality
 import com.mochyy.mochymusic.ui.component.QoreBackdropGlassBox
 import com.mochyy.mochymusic.ui.component.SwitchPreference
@@ -95,6 +96,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (glassEnabled, setGlassEnabled) = rememberPreference(QoreGlassEnabledKey, true)
     val (glassOpacity, setGlassOpacity) = rememberPreference(QoreGlassOpacityKey, .5f)
     val (glassEdge, setGlassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
+    val (blurDisabled, setBlurDisabled) = rememberPreference(DisableBlurKey, false)
     val (glassBlur, setGlassBlur) = rememberPreference(QoreGlassBlurKey, true)
     val (motionSpeed, setMotionSpeed) = rememberPreference(QoreMotionSpeedKey, .5f)
     val (waves, setWaves) = rememberPreference(QoreAmbientWavesKey, true)
@@ -331,8 +333,13 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                     )
                     SwitchPreference(
                         title = { Text(stringResource(R.string.qore_glass_blur)) },
-                        checked = glassBlur,
-                        onCheckedChange = setGlassBlur,
+                        description = if (blurDisabled) stringResource(R.string.qore_glass_blur_global_hint) else null,
+                        checked = glassBlur && !blurDisabled,
+                        onCheckedChange = { enabled ->
+                            // Respect global blur-off until the user explicitly enables glass blur.
+                            if (enabled && blurDisabled) setBlurDisabled(false)
+                            setGlassBlur(enabled)
+                        },
                     )
                     SwitchPreference(
                         title = { Text(stringResource(R.string.qore_glass_nav_rounded)) },

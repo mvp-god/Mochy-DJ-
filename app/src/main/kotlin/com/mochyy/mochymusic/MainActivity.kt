@@ -1296,9 +1296,16 @@ class MainActivity : ComponentActivity() {
                                         )
                                         val withPlayerNow = remember(withPlayer) { { withPlayer.value } }
 
-                                        if (wideBar != null) {
+                                        val widePill = if (wideBar != null) {
+                                            com.mochyy.mochymusic.ui.component.rememberNavPill(
+                                                navigationItems.indexOfFirst { it.route == selectedTabRoute }
+                                            )
+                                        } else null
+                                        if (wideBar != null && widePill != null) {
                                             com.mochyy.mochymusic.ui.component.WideBarBackground(
                                                 bar = wideBar,
+                                                pill = widePill,
+                                                tabCount = navigationItems.size,
                                                 withPlayer = withPlayerNow,
                                                 pureBlack = pureBlack,
                                                 modifier = barMotion.fillMaxWidth(),
@@ -1315,9 +1322,11 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
 
-                                        if (wideBar != null) {
+                                        if (wideBar != null && widePill != null) {
                                             com.mochyy.mochymusic.ui.component.WideBarTabs(
                                                 bar = wideBar,
+                                                pill = widePill,
+                                                pureBlack = pureBlack,
                                                 withPlayer = withPlayerNow,
                                                 navigationItems = navigationItems,
                                                 selectedTabRoute = selectedTabRoute,

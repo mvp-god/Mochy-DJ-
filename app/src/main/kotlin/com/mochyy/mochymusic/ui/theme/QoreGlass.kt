@@ -197,9 +197,10 @@ internal object QoreGlassPolicy {
             (glass.uniforms["depth"] ?: 20f) <= 0f
         ) return glass
         val u = glass.uniforms.toMutableMap()
-        if ((u["depth"] ?: 20f) == 20f) u["depth"] = 24f
-        if ((u["bevel"] ?: 14f) == 14f) u["bevel"] = 18f
-        if ((u["tintAlpha"] ?: .30f) == .30f) u["tintAlpha"] = .23f
+        // Keep explicit module settings. Missing uniforms use the 3.4.1 lens.
+        u.putIfAbsent("depth", 20f)
+        u.putIfAbsent("bevel", 14f)
+        u.putIfAbsent("tintAlpha", .30f)
         if ((u["pillGlass"] ?: 0f) == 0f) {
             u["pillGlass"] = when (appearance.glassPillMode) {
                 "always" -> 2f
@@ -249,6 +250,15 @@ internal object QoreGlassPolicy {
             QoreGlassArea.Cards -> .56f + opacity * .38f
             QoreGlassArea.Overlays -> .68f + opacity * .28f
         }, area)
+        // Restore 3.4.1's regular material. Clear remains a separate, lighter option.
+        if (appearance.glassStyle == "regular" && appearance.glassBend != "off" && appearance.glassEdge > 0f) {
+            return legibleTintAlpha(when (area) {
+                QoreGlassArea.Bars -> .60f * opacity
+                QoreGlassArea.Player -> .20f + .52f * opacity
+                QoreGlassArea.Cards -> .54f + .36f * opacity
+                QoreGlassArea.Overlays -> .66f + .28f * opacity
+            }, area)
+        }
         return when (area) {
             QoreGlassArea.Bars -> .04f + opacity * .38f
             QoreGlassArea.Player -> .10f + opacity * .42f
@@ -264,6 +274,18 @@ internal object QoreGlassPolicy {
 
     const val AquaTouchRiseMillis = 60
     const val AquaTouchFadeMillis = 160
+    const val AquaTouchDuration = AquaTouchRiseMillis + AquaTouchFadeMillis
+
+    fun aquaWaveScale(progress: Float): Float {
+        val remaining = 1f - progress.coerceIn(0f, 1f)
+        return 1f - .86f * remaining * remaining
+    }
+
+    fun aquaWaveAlpha(progress: Float): Float {
+        val elapsed = progress.coerceIn(0f, 1f) * AquaTouchDuration
+        return if (elapsed < AquaTouchRiseMillis) elapsed / AquaTouchRiseMillis
+        else (AquaTouchDuration - elapsed) / AquaTouchFadeMillis
+    }
 
     fun signatureLensDemand(
         visible: Boolean,
@@ -340,18 +362,20 @@ internal object QoreGlassPolicy {
         area: QoreGlassArea = QoreGlassArea.Bars,
         lowQuality: Boolean = false,
     ): QoreOpticalConfig {
+        val refracting = appearance.glassBend != "off" && appearance.glassEdge > 0f &&
+            appearance.glassStyle in setOf("regular", "clear")
         val (baseBlur, frosted, saturation) = when (appearance.glassStyle) {
-            "clear" -> Triple(1.5f, 0f, 1.0f)
+            "clear" -> Triple(if (refracting) 1.8f else 1.5f, 0f, 1.0f)
             "frosted" -> Triple(14f, 1f, 1.1f)
             "classic" -> Triple(16f, 1f, 1.0f)
-            else -> Triple(3f, 0f, 1.0f)
+            else -> if (refracting) Triple(3.5f, 0f, 1.05f) else Triple(3f, 0f, 1.0f)
         }
         val edgeScale = edgeMultiplier(appearance).coerceIn(0f, 1.5f)
         val (bevel, baseDepth, falloff) = when (appearance.glassBend) {
             "subtle" -> Triple(12f, 10f, 2f)
-            "strong" -> Triple(18f, 26f, 3f)
+            "strong" -> Triple(12f, 26f, 3f)
             "off" -> Triple(12f, 0f, 2f)
-            else -> Triple(18f, 24f, 2f)
+            else -> Triple(14f, 20f, 2f)
         }
         val depth = if (frosted >= 0.5f || appearance.economy) 0f else baseDepth * edgeScale.coerceAtMost(1.35f)
 
@@ -372,7 +396,10 @@ internal object QoreGlassPolicy {
                 rimCorners = 0.5f; rimReach = 0f; lightMode = 1f
             }
             else -> {
-                highlight = 1.0f; rimFloor = 0.13f; rimWidth = 1.25f; rimVivid = 0.68f
+                highlight = if (refracting) .8f else 1f
+                rimFloor = if (refracting) .11f else .13f
+                rimWidth = if (refracting) 1.1f else 1.25f
+                rimVivid = if (refracting) .58f else .68f
                 rimCorners = 0f; rimReach = 0f; lightMode = 0f
             }
         }
@@ -391,8 +418,8 @@ internal object QoreGlassPolicy {
         val glow = qoreRange(appearance.glassGlowStrength, 0f, 0.12f, 0.03f)
         val tintAlpha = nativeLensTint(appearance, area)
         val areaBlur = when (area) {
-            QoreGlassArea.Overlays -> maxOf(baseBlur, if (frosted >= .5f) 12f else 6f)
-            QoreGlassArea.Player -> if (appearance.glassStyle == "clear" || appearance.glassStyle == "regular") baseBlur else maxOf(baseBlur, 6f)
+            QoreGlassArea.Overlays -> maxOf(baseBlur, if (frosted >= .5f || (refracting && appearance.glassStyle == "regular")) 12f else 6f)
+            QoreGlassArea.Player -> if (appearance.glassStyle == "clear" || !refracting) baseBlur else maxOf(baseBlur, 6f)
             else -> baseBlur
         }
         val pillGlass = when (appearance.glassPillMode) {

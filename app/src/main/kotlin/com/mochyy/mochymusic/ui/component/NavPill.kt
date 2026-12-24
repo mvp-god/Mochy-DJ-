@@ -161,6 +161,7 @@ private fun Modifier.navPillGesture(
     tabCount: Int,
     selectedIndex: () -> Int,
     animate: () -> Boolean,
+    liquidTouch: () -> Boolean,
     onPick: (Int) -> Unit,
 ): Modifier =
     pointerInput(pill, tabCount) {
@@ -189,8 +190,13 @@ private fun Modifier.navPillGesture(
                     }
                 }
                 launch {
-                    if (animate()) smoothFrames { pill.lift.animateTo(0f, PillSettle) }
-                    else pill.lift.snapTo(0f)
+                    if (animate()) smoothFrames {
+                        // Even a tap shorter than one spring frame must move the lens.
+                        if (liquidTouch() && pill.lift.value < .65f) {
+                            pill.lift.animateTo(.65f, tween(55))
+                        }
+                        pill.lift.animateTo(0f, PillSettle)
+                    } else pill.lift.snapTo(0f)
                 }
                 val target = tabAt(x).roundToInt()
                 launch { pill.moveTo(target.toFloat(), animate()) }
@@ -213,5 +219,6 @@ internal fun Modifier.navPillDrag(pill: NavPillState, tabCount: Int, selectedInd
     val lit by rememberUpdatedState(selectedIndex)
     val pick by rememberUpdatedState(onPick)
     val animate by rememberUpdatedState(qoreMotionActive())
-    return navPillGesture(pill, tabCount, { lit }, { animate }) { pick(it) }
+    val liquid by rememberUpdatedState(LocalQoreAquaTouch.current)
+    return navPillGesture(pill, tabCount, { lit }, { animate }, { liquid }) { pick(it) }
 }

@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
@@ -22,10 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -52,7 +57,9 @@ internal data class AquaTouchIndication(private val showFocus: Boolean) : Indica
 }
 
 private class AquaReflection {
-    private val strength = Animatable(0f)
+    private val progress = Animatable(1f)
+    private var mask: Path? = null
+    private var radius = 0f
     private var location by mutableStateOf(Offset.Unspecified)
     private var pulse: Job? = null
     private var lastLocation = Offset.Unspecified
@@ -63,32 +70,42 @@ private class AquaReflection {
         location = position
         pulse?.cancel()
         pulse = scope.launch {
-            strength.snapTo(0f)
-            strength.animateTo(1f, tween(QoreGlassPolicy.AquaTouchRiseMillis))
-            strength.animateTo(0f, tween(QoreGlassPolicy.AquaTouchFadeMillis))
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(QoreGlassPolicy.AquaTouchDuration, easing = LinearEasing))
         }
     }
 
     fun draw(scope: ContentDrawScope) = with(scope) {
-        val s = strength.value
-        if (s <= 0f || size.minDimension <= 0f) return@with
+        val t = progress.value
+        if (t >= 1f || size.minDimension <= 0f) return@with
         val point = if (location != Offset.Unspecified && location.x.isFinite() && location.y.isFinite()) {
             Offset(location.x.coerceIn(0f, size.width), location.y.coerceIn(0f, size.height))
         } else center
         if (lastLocation != point || lastSize != size || reflection == null) {
             lastLocation = point
             lastSize = size
+            val corner = CornerRadius(minOf(size.minDimension / 2f, 24.dp.toPx()))
+            mask = Path().apply { addRoundRect(RoundRect(0f, 0f, lastSize.width, lastSize.height, corner)) }
+            // A bright moving crest with a darker trough stays visible on light and dark artwork.
+            radius = (size.minDimension * 1.25f).coerceIn(1f, 120.dp.toPx())
             reflection = Brush.radialGradient(
-                0f to Color.White.copy(alpha = .36f),
-                .32f to Color.White.copy(alpha = .15f),
-                .72f to Color.White.copy(alpha = .04f),
+                0f to Color.White.copy(alpha = .14f),
+                .42f to Color.Transparent,
+                .61f to Color.Black.copy(alpha = .14f),
+                .72f to Color.White.copy(alpha = .34f),
+                .82f to Color.White.copy(alpha = .09f),
                 1f to Color.Transparent,
                 center = point,
-                radius = maxOf(size.minDimension * .85f, 1f),
+                radius = radius,
             )
         }
-        val corner = CornerRadius(minOf(size.minDimension / 2f, 24.dp.toPx()))
-        reflection?.let { drawRoundRect(it, cornerRadius = corner, alpha = s) }
+        val brush = reflection ?: return@with
+        val clip = mask ?: return@with
+        clipPath(clip) {
+            scale(QoreGlassPolicy.aquaWaveScale(t), pivot = point) {
+                drawCircle(brush, radius = radius, center = point, alpha = QoreGlassPolicy.aquaWaveAlpha(t))
+            }
+        }
     }
 }
 
@@ -115,8 +132,8 @@ private class AquaTouchNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (currentValueOf(LocalQoreAquaTouch)) reflection.draw(this)
         drawContent()
+        if (currentValueOf(LocalQoreAquaTouch)) reflection.draw(this)
         val focus = focusStrength.value
         val stroke = RemoteFocusStroke.toPx()
         if (focus > 0f && size.minDimension > stroke) {
@@ -204,7 +221,6 @@ private class RoundedHighlightNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (currentValueOf(LocalQoreAquaTouch)) aqua.draw(this)
         val s = strength.value
         if (s > 0f) {
             val dx = spillX.toPx()
@@ -227,6 +243,7 @@ private class RoundedHighlightNode(
             }
         }
         drawContent()
+        if (currentValueOf(LocalQoreAquaTouch)) aqua.draw(this)
     }
 }
 

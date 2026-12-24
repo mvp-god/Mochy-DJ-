@@ -42,4 +42,5 @@
     <string name="qore_glass_area_overlays">Menus, bottom sheets and dialogs</string>
     <string name="qore_glass_area_cards">Cards, panels and Home Lyra</string>
     <string name="qore_glass_credit">Optical model inspired by Vitro (Apache-2.0, Hedi Missaoui). Foreground text and icons stay crisp without lens distortion.</string>
+    <string name="qore_glass_blur_global_hint">Turning this on also enables blur across the app.</string>
 </resources>

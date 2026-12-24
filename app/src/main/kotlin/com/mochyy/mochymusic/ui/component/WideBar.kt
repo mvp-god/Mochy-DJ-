@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -155,8 +156,10 @@ fun rememberWideBar(screenWidth: Dp, screenHeight: Dp, tabCount: Int): WideBar {
 
 // the wide bar's one pill of glass, under the mini player and the tabs so the two read as one; with nothing playing it shrinks onto the tabs
 @Composable
-fun WideBarBackground(
+internal fun WideBarBackground(
     bar: WideBar,
+    pill: NavPillState,
+    tabCount: Int,
     withPlayer: () -> Float,
     pureBlack: Boolean,
     modifier: Modifier = Modifier,
@@ -166,6 +169,19 @@ fun WideBarBackground(
     val accentWash = rememberChromeAccentWash()
     // a look's glass that draws its own edge leaves mochy's hairline and shadow out
     val moduleGlass = rememberChromeModuleGlass(pureBlack = pureBlack)
+    val density = LocalDensity.current
+    // The tab row moves relative to the glass as the mini player expands.
+    // Use the same spring and bounds as the icons, reading them at draw time.
+    val glassPill = remember(bar, pill, density, tabCount, withPlayer) {
+        { bounds: Size ->
+            val width = with(density) { bar.tabsWidth.toPx() }
+            val padding = with(density) { NavRowPadding.toPx() }
+            val shift = with(density) { bar.miniWidth.toPx() } * withPlayer()
+            pill.forGlass(Size(width, bounds.height), padding, tabCount, density)?.let {
+                ChromePill(it.rect.translate(shift, 0f), it.shown, it.lift)
+            }
+        }
+    }
     val legacyChromeOutline = com.mochyy.mochymusic.ui.theme.QoreGlassPolicy.chromeLegacyOutline(
         moduleGlass?.outline,
         com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled(com.mochyy.mochymusic.ui.theme.QoreGlassArea.Bars) &&
@@ -195,6 +211,7 @@ fun WideBarBackground(
                 accentWash = accentWash,
                 modifier = Modifier.fillMaxSize(),
                 surface = ChromeSurface.WideBar,
+                pill = if (moduleGlass?.shaderSource == QoreBackdropGlassSource) glassPill else null,
                 obscured = obscured,
             )
         }
@@ -203,8 +220,10 @@ fun WideBarBackground(
 
 // the wide bar's tabs, over its glass at the pill's right end, or centred on their own while nothing is playing
 @Composable
-fun WideBarTabs(
+internal fun WideBarTabs(
     bar: WideBar,
+    pill: NavPillState,
+    pureBlack: Boolean,
     withPlayer: () -> Float,
     navigationItems: List<Screens>,
     // from owningTab: the tab the page on screen belongs to
@@ -215,7 +234,9 @@ fun WideBarTabs(
     onSearchDoubleTap: (() -> Unit)? = null,
 ) {
     val selectedIndex = navigationItems.indexOfFirst { it.route == selectedTabRoute }
-    val pill = rememberNavPill(selectedIndex)
+    val glass = rememberChromeModuleGlass(pureBlack = pureBlack)
+    val state = LocalGlassState.current
+    val opticalPill = glass?.drawsPill == true && glass.shaderSource == QoreBackdropGlassSource
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -223,8 +244,7 @@ fun WideBarTabs(
                 .width(bar.tabsWidth)
                 .height(bar.height)
                 .padding(horizontal = NavRowPadding)
-                // the wide bar's tabs sit apart from its glass, so mochy draws this pill even when the look's glass draws the nav bar's
-                .navHighlight(pill, navigationItems.size)
+                .navHighlight(pill, navigationItems.size) { !opticalPill || state?.hasBackdropContent != true }
                 .navPillDrag(pill, navigationItems.size, selectedIndex) { index ->
                     navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
                 },

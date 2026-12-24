@@ -41,20 +41,46 @@ class QoreGlassEngineTest {
         wholeApp = wholeApp,
     )
 
-    @Test fun nativeGlassRestoresOriginalSmallBlurAndLowersTintWithoutChangingExplicitFrost() {
+    @Test fun nativeGlassUses341BlurAndBevelWithoutChangingExplicitFrost() {
         val regular = QoreAppearance(glassStyle = "regular")
         val clear = regular.copy(glassStyle = "clear")
         val frost = regular.copy(glassStyle = "frosted")
-        assertEquals(3f, QoreGlassPolicy.opticalConfig(regular).blurDp, .001f)
-        assertEquals(1.5f, QoreGlassPolicy.opticalConfig(clear).blurDp, .001f)
-        assertTrue(QoreGlassPolicy.opticalConfig(regular).bevelDp >= 18f)
+        assertEquals(3.5f, QoreGlassPolicy.opticalConfig(regular).blurDp, .001f)
+        assertEquals(1.8f, QoreGlassPolicy.opticalConfig(clear).blurDp, .001f)
+        assertEquals(14f, QoreGlassPolicy.opticalConfig(regular).bevelDp, .001f)
         for (area in QoreGlassArea.entries) {
             assertTrue(QoreGlassPolicy.nativeLensTint(regular, area) < QoreGlassPolicy.nativeLensTint(frost, area))
             assertTrue(QoreGlassPolicy.nativeLensTint(regular.copy(glassOpacity = 0f), area) <
                 QoreGlassPolicy.nativeLensTint(regular.copy(glassOpacity = 1f), area))
         }
-        assertEquals(6f, QoreGlassPolicy.opticalConfig(regular, QoreGlassArea.Overlays).blurDp, .001f)
+        assertEquals(12f, QoreGlassPolicy.opticalConfig(regular, QoreGlassArea.Overlays).blurDp, .001f)
         assertEquals(14f, QoreGlassPolicy.opticalConfig(frost, QoreGlassArea.Overlays).blurDp, .001f)
+    }
+
+    @Test fun defaultLensMatches341GeometryAndTransmission() {
+        val regular = QoreAppearance()
+        val lens = QoreGlassPolicy.opticalConfig(regular)
+        assertEquals(20f, lens.depthDp, .001f)
+        assertEquals(2f, lens.falloff, .001f)
+        assertEquals(1.05f, lens.saturation, .001f)
+        assertEquals(.8f, lens.highlight, .001f)
+        assertEquals(1.1f, lens.rimWidthDp, .001f)
+        assertEquals(.30f, lens.tintAlpha, .001f)
+        assertEquals(.46f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Player), .001f)
+        assertEquals(.72f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Cards), .001f)
+        assertEquals(.80f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Overlays), .001f)
+        assertEquals(12f, QoreGlassPolicy.opticalConfig(regular.copy(glassBend = "strong")).bevelDp, .001f)
+    }
+
+    @Test fun touchWaveTravelsOutwardThenDisappears() {
+        val peak = QoreGlassPolicy.AquaTouchRiseMillis.toFloat() / QoreGlassPolicy.AquaTouchDuration
+        assertEquals(0f, QoreGlassPolicy.aquaWaveAlpha(0f), 0f)
+        assertEquals(1f, QoreGlassPolicy.aquaWaveAlpha(peak), .001f)
+        assertEquals(0f, QoreGlassPolicy.aquaWaveAlpha(1f), 0f)
+        assertTrue(QoreGlassPolicy.aquaWaveAlpha(.75f) in 0.1f..0.5f)
+        val radii = (0..10).map { QoreGlassPolicy.aquaWaveScale(it / 10f) }
+        assertTrue(radii.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(1f, radii.last(), 0f)
     }
 
     @Test fun activeCapsuleRefractionRespectsExplicitOffPressedAndAlwaysPreferences() {
@@ -345,8 +371,8 @@ class QoreGlassEngineTest {
         val a = QoreAppearance()
         val recovered = QoreGlassPolicy.recoveredVitro(original, a, verified = true, api = 33)
         assertEquals(2f, recovered.uniforms["pillGlass"]!!, 0f)
-        assertEquals(24f, recovered.uniforms["depth"]!!, 0f)
-        assertEquals(.23f, recovered.uniforms["tintAlpha"]!!, 0f)
+        assertEquals(20f, recovered.uniforms["depth"]!!, 0f)
+        assertEquals(.30f, recovered.uniforms["tintAlpha"]!!, 0f)
         assertFalse(QoreGlassPolicy.moduleGlobalAllowed(recovered, QoreGlassArea.Cards))
         assertTrue(QoreGlassPolicy.recoveredVitro(original, a, false, 33) === original)
         assertTrue(QoreGlassPolicy.recoveredVitro(original, a.copy(profile = "economy"), true, 33) === original)
