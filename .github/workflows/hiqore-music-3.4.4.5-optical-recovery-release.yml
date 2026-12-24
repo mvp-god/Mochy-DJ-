@@ -439,7 +439,17 @@ jobs:
         run: |
           set -euo pipefail
           python --version
+          # The headless raster wheel still links GLVND/EGL/GL and system XML/zlib.
+          # Install the runtime libraries explicitly on minimal hosted runner images.
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libexpat1 zlib1g
           python -m pip install --disable-pip-version-check --only-binary=:all: --target "$RUNNER_TEMP/qore-skia" 'skia-python==144.1' 'numpy==2.5.5' 'pybind11==3.1.0'
+          ldd "$RUNNER_TEMP"/qore-skia/skia*.so | tee "$RUNNER_TEMP/qore-skia-libraries.txt"
+          if grep -Fq 'not found' "$RUNNER_TEMP/qore-skia-libraries.txt"; then
+            echo "::error::Skia native runtime dependency missing"
+            exit 1
+          fi
+          PYTHONPATH="$RUNNER_TEMP/qore-skia" python -c 'import skia, numpy; print("Skia and NumPy imported successfully", skia.__version__, numpy.__version__)'
           PYTHONPATH="$RUNNER_TEMP/qore-skia" python scripts/verify_qore_optics.py --output "$RUNNER_TEMP/qore-optical-proof"
       - uses: actions/upload-artifact@v6
         with:
