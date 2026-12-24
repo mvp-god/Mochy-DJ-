@@ -110,7 +110,7 @@ fun FrostedChromeGlass(
     val black = pureBlack || (custom && appearance.mode == "amoled")
     val moduleGlass = rememberChromeModuleGlass(pureBlack = black)
     if (moduleGlass != null) {
-        val nativeTint = if (moduleGlass.moduleId == NativeQoreGlassId && appearance.mode != "original") {
+        val nativeTint = if ((moduleGlass.moduleId == NativeQoreGlassId || QoreGlassPolicy.isRecoveredVitro(moduleGlass)) && appearance.mode != "original") {
             lerp(tones.surface, GlassChromeColor, 0.55f)
         } else null
         if (moduleGlass.isNative && (moduleGlass.shader != null || moduleGlass.shaderSource != null) &&
@@ -266,15 +266,20 @@ internal fun rememberChromeModuleGlass(pureBlack: Boolean = false): ActiveGlass?
     val (style) = rememberEnumPreference(ChromeGlassStyleKey, defaultValue = ChromeGlassStyle.FROSTED)
     val (blurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
     if (blurOff || LookTheme.noBlur) return null
+    val appearance = LocalQoreAppearance.current
     val installed = ActiveSkin.glass
     if (style == ChromeGlassStyle.MODULE && installed != null) {
         val liveSupported = when {
             installed.isNative -> installed.shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             else -> installed.shader is TranspiledAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         }
-        if (liveSupported || installed.fallback != null) return installed
+        if (liveSupported || installed.fallback != null) {
+            return remember(installed, appearance, pureBlack) {
+                if (pureBlack) installed else QoreGlassPolicy.recoveredVitro(
+                    installed, appearance, QoreGlassPolicy.isOriginalVitro(installed), Build.VERSION.SDK_INT)
+            }
+        }
     }
-    val appearance = LocalQoreAppearance.current
     val nativeActive = !pureBlack && qoreAreaGlassEnabled(QoreGlassArea.Bars) &&
         QoreGlassPolicy.nativeOpticalActive(appearance, nativeGlass = true, api = Build.VERSION.SDK_INT)
     if (!nativeActive) return null

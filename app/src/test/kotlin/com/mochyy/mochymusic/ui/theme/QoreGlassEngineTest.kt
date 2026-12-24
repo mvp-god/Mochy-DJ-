@@ -340,4 +340,18 @@ class QoreGlassEngineTest {
         assertEquals(1f, QoreGlassPolicy.recoveryScrimAlpha(false), 0f)
     }
 
+    @Test fun exactVitroCompatibilityRetainsCoverageAndRejectsUnverifiedOrDisabledSources() {
+        val original = sampleModuleGlass(uniforms = mapOf("pillGlass" to 0f, "areaCards" to 0f, "tintAlpha" to .30f))
+        val a = QoreAppearance()
+        val recovered = QoreGlassPolicy.recoveredVitro(original, a, verified = true, api = 33)
+        assertEquals(2f, recovered.uniforms["pillGlass"]!!, 0f)
+        assertEquals(24f, recovered.uniforms["depth"]!!, 0f)
+        assertEquals(.23f, recovered.uniforms["tintAlpha"]!!, 0f)
+        assertFalse(QoreGlassPolicy.moduleGlobalAllowed(recovered, QoreGlassArea.Cards))
+        assertTrue(QoreGlassPolicy.recoveredVitro(original, a, false, 33) === original)
+        assertTrue(QoreGlassPolicy.recoveredVitro(original, a.copy(profile = "economy"), true, 33) === original)
+        assertTrue(QoreGlassPolicy.recoveredVitro(original, a, true, 32) === original)
+        assertFalse(QoreGlassPolicy.isOriginalVitro(original)) // source is not the pinned archive
+    }
+
 }

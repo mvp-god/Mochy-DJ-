@@ -4,6 +4,7 @@ import android.os.Build
 import com.mochyy.mochymusic.LocalAmbientGlassState
 import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.ui.component.qoreSharedBackdropSurface
+import com.mochyy.mochymusic.ui.component.QoreBackdropGlassSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,6 +176,48 @@ internal object QoreGlassPolicy {
         ready && visible && !blurDisabled && !moduleGlass &&
             appearance.glassStyle in setOf("regular", "clear") &&
             nativeOpticalActive(appearance, nativeGlass = true, api = api)
+
+    // The user's original 2.4.0 archive is already part of the repository. If
+    // it is still selected as a Look, native changes would otherwise be bypassed.
+    // Only this exact, fingerprinted legacy source is eligible; no other module
+    // source or its settings is replaced, and deliberate frost/no-bend remains.
+    fun isOriginalVitro(glass: ActiveGlass): Boolean {
+        if (glass.moduleId != "vitro-glass-global" || !glass.isNative) return false
+        val source = glass.shaderSource ?: return false
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(source.trim().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return hash == "e1b7fa6ce16b4bf5109a9ef771328fe7be6665761ba9d7b4549372df23fa908e"
+    }
+
+    fun recoveredVitro(glass: ActiveGlass, appearance: QoreAppearance,
+                       verified: Boolean, api: Int): ActiveGlass {
+        if (!verified || api < 33 || appearance.economy || appearance.mode == "amoled" ||
+            (glass.uniforms["frosted"] ?: 0f) >= .5f ||
+            (glass.uniforms["depth"] ?: 20f) <= 0f
+        ) return glass
+        val u = glass.uniforms.toMutableMap()
+        if ((u["depth"] ?: 20f) == 20f) u["depth"] = 24f
+        if ((u["bevel"] ?: 14f) == 14f) u["bevel"] = 18f
+        if ((u["tintAlpha"] ?: .30f) == .30f) u["tintAlpha"] = .23f
+        if ((u["pillGlass"] ?: 0f) == 0f) {
+            u["pillGlass"] = when (appearance.glassPillMode) {
+                "always" -> 2f
+                "pressed" -> 1f
+                else -> 0f
+            }
+        }
+        return ActiveGlass(
+            moduleId = glass.moduleId, shader = glass.shader, blurDp = glass.blurDp,
+            marginDp = glass.marginDp, uniforms = u, outline = glass.outline,
+            shadow = glass.shadow, drawsPill = glass.drawsPill, isNative = true,
+            fallback = glass.fallback, shaderSource = QoreBackdropGlassSource,
+            wholeApp = glass.wholeApp,
+        )
+    }
+
+    fun isRecoveredVitro(glass: ActiveGlass?): Boolean =
+        glass?.moduleId == "vitro-glass-global" && glass.shaderSource == QoreBackdropGlassSource
 
     fun recoveryChromeTint(appearance: QoreAppearance, optical: Boolean): Float =
         if (optical) nativeLensTint(appearance, QoreGlassArea.Bars) else chromeTint(appearance)
@@ -478,7 +521,10 @@ internal fun rememberActiveModuleGlassForArea(area: QoreGlassArea): ActiveGlass?
     val glass = ActiveSkin.glass ?: return null
     if (style != ChromeGlassStyle.MODULE || blurOff || LookTheme.noBlur) return null
     if (!QoreGlassPolicy.moduleGlobalAllowed(glass, area)) return null
-    return glass
+    val appearance = LocalQoreAppearance.current
+    return remember(glass, appearance) {
+        QoreGlassPolicy.recoveredVitro(glass, appearance, QoreGlassPolicy.isOriginalVitro(glass), Build.VERSION.SDK_INT)
+    }
 }
 
 @Composable
@@ -615,7 +661,7 @@ fun Modifier.qoreGlassSurface(
     val visible = !LocalAppContentObscured.current.value
     if (Build.VERSION.SDK_INT >= 33 && area == QoreGlassArea.Cards && ambient != null &&
         QoreGlassPolicy.sharedCardLens(appearance, ambient.hasBackdropContent, visible,
-            blurOff, moduleGlass != null, Build.VERSION.SDK_INT)
+            blurOff, moduleGlass != null && !QoreGlassPolicy.isRecoveredVitro(moduleGlass), Build.VERSION.SDK_INT)
     ) {
         // The ambient RenderNode contains ONLY background (never this card), so
         // these small clipped lenses cannot recapture themselves or the screen.

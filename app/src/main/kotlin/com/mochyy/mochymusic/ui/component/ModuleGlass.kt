@@ -156,7 +156,7 @@ internal fun ModuleChromeGlass(
             // a coloured page's wash goes in under the shader, so the glass bends it like everything else
             val wash = accentWash?.invoke()
             if (wash != null && wash.alpha > 0f) {
-                val strength = if (glass.moduleId == "hiqore-native-glass") .22f else .6f
+                val strength = if (glass.moduleId == "hiqore-native-glass" || QoreGlassPolicy.isRecoveredVitro(glass)) .22f else .6f
                 drawRect(wash.copy(alpha = wash.alpha * strength))
             }
         }
