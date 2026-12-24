@@ -256,7 +256,7 @@ internal object DjVoice {
                 if (store.contains(cacheKey) || !allowCloud || message.length !in 1..500 || !online) return@withContext
                 val unmetered = runCatching {
                     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-                    !manager.isActiveNetworkMetered
+                    manager.isActiveNetworkMetered.not()
                 }.getOrDefault(false)
                 if (!FmCachedStage.mayRequest(mode, remainingMs,
                         com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context).audioPrefetch, unmetered)) return@withContext
