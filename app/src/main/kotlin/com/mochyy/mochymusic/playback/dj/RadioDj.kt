@@ -58,6 +58,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var stageJob: Job? = null
     private var reservedSong: SongDraft? = null
     private var speculativeEntry: String? = null
+    private var stagedHourSlot: Long = 0L
     private data class SongDraft(
         val fromKey: String, val mediaId: String, val title: String, val artist: String,
         val genre: String?, val hour: Int, val profile: FmPersonality, val remember: Boolean,
@@ -150,6 +151,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val device = outputDevice()
         val provider = DjVoice.provider(app)
         val clips = mutableListOf<File>()
+        var activeProgressive: ProgressiveFishStream? = null
         var started = false
         replyActive = true
         target = deck
@@ -161,13 +163,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             try {
                 updateStatus("Generando respuesta de Lyra…")
                 val prepared = DjVoice.prepare(app, provider, reply.text)
+                activeProgressive = prepared.progressiveStream
                 clips += prepared.files
                 ensureActive()
                 if (generation != epoch) throw CancellationException("Respuesta obsoleta")
                 activeVoiceAllowed = { DjVoice.preparedAllowed(app, prepared.source, provider) }
                 if (!valid()) throw CancellationException("Respuesta obsoleta")
                 DjVoice.playAll(app, prepared.files, preferredDevice = device, masterGain = masterGain,
-                    confirmSignalPosition = true,
+                    confirmSignalPosition = true, progressiveStream = prepared.progressiveStream,
                     beforeStart = {
                         if (!valid()) throw CancellationException("Salida de voz no disponible")
                         if (deck.isPlaying) ramp(DjVoice.musicGain(DjVoice.musicPercent(app)), DjVoice.attack(app)) { valid() }
@@ -191,6 +194,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     updateStatus("Error de respuesta: " + (failure?.diagnostic ?: error.javaClass.simpleName))
                 }
             } finally {
+                runCatching { activeProgressive?.close() }
                 clips.forEach { runCatching { DjVoice.removeTemporary(app,it) } }
                 if (generation == epoch) {
                     replyActive = false
@@ -580,10 +584,28 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             updateStatus("FM · esperando ventana antes de la transición")
             return
         }
-        if (hourPending && !songPending && !greetingPending && !allowTransitionPreparation &&
-            FmLyraReliability.deferClockForVocals(mode, acousticWindow(2200L), hours.pendingAge(now))) {
-            readyKinds.remove(FmIntervention.HOUR)
-            if (readyKinds.isEmpty()) { updateStatus("Hora pendiente · buscando espacio vocal"); return }
+        if (!songPending && !greetingPending && !allowTransitionPreparation && readyKinds.isNotEmpty()) {
+            val quietForHour = if (hourPending) acousticWindow(2200L) else null
+            val quietForPeriodic = if (readyKinds.any { it != FmIntervention.HOUR }) acousticWindow(4000L) else null
+            if (hourPending && LyraSmartSpeech.shouldDeferForVocals(FmIntervention.HOUR, mode, quietForHour, hours.pendingAge(now))) {
+                readyKinds.remove(FmIntervention.HOUR)
+            }
+            if (FmIntervention.CONTEXT in readyKinds && LyraSmartSpeech.shouldDeferForVocals(FmIntervention.CONTEXT, mode, quietForPeriodic, contextSchedule.pendingAge(now))) {
+                readyKinds.remove(FmIntervention.CONTEXT)
+            }
+            if (FmIntervention.FACT in readyKinds && LyraSmartSpeech.shouldDeferForVocals(FmIntervention.FACT, mode, quietForPeriodic, facts.pendingAge(now))) {
+                readyKinds.remove(FmIntervention.FACT)
+            }
+            if (FmIntervention.WEATHER in readyKinds && LyraSmartSpeech.shouldDeferForVocals(FmIntervention.WEATHER, mode, quietForPeriodic, 0L)) {
+                readyKinds.remove(FmIntervention.WEATHER)
+            }
+            if (FmIntervention.NEWS in readyKinds && LyraSmartSpeech.shouldDeferForVocals(FmIntervention.NEWS, mode, quietForPeriodic, 0L)) {
+                readyKinds.remove(FmIntervention.NEWS)
+            }
+            if (readyKinds.isEmpty()) {
+                updateStatus(if (hourPending) "Hora pendiente · buscando espacio vocal" else "Lyra · buscando pausa instrumental")
+                return
+            }
         }
         if (opening && (!songPending || lyraKind == null)) return
         val plan = if (opening) listOf(FmIntervention.SONG)
@@ -633,6 +655,25 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 catch(_: Exception) { }
                             }
                         }
+                    }
+                }
+            }
+            // Lyra Time Sync: pre-stage upcoming scheduled clock announcement 15s before the minute boundary.
+            if (readyKinds.isEmpty() && stageJob?.isActive != true && DjVoice.provider(app) == "fish" &&
+                prefs.getBoolean("time", false) && prefs.getBoolean("hourClock", true)) {
+                val nowWall = System.currentTimeMillis()
+                val upcomingSlot = LyraTimeSync.upcomingHourWallMs(nowWall, DjVoice.hourInterval(app), clockMode = true)
+                if (upcomingSlot != null && upcomingSlot != stagedHourSlot) {
+                    stagedHourSlot = upcomingSlot
+                    val upcomingText = LyraTimeSync.shortClockFor(upcomingSlot)
+                    val localHour = Calendar.getInstance().apply { timeInMillis = upcomingSlot }.get(Calendar.HOUR_OF_DAY)
+                    val style = delivery.select(listOf(FmIntervention.HOUR), null, localHour)
+                    val allowCloud = historyAllowed() && com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).audioPrefetch
+                    stageJob = scope.launch {
+                        try {
+                            DjVoice.stageUpcoming(app, upcomingText, style, allowCloud, 45_000L)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { }
                     }
                 }
             }
@@ -904,8 +945,32 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                     return false
                 }
+                // Lyra Time Sync: if the minute rolled over while preparing/waiting (e.g. 15:05 -> 15:06),
+                // regenerate once with the exact real current minute instead of speaking a stale time or dropping it.
+                var activeHourMinute = hourMinute
+                var clockRefreshes = 0
+                if (hourDue && LyraTimeSync.shouldRegenerateClock(activeHourMinute, System.currentTimeMillis(), hours.pending(SystemClock.elapsedRealtime()), clockRefreshes)) {
+                    val freshWall = System.currentTimeMillis()
+                    val freshShort = LyraTimeSync.shortClockFor(freshWall)
+                    val freshHourText = when (chosenClockStyle) {
+                        "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = LyraTimeSync.clockPhraseFor(freshWall))
+                        "radio" -> "En Mochi DJ, " + freshShort.replaceFirstChar { it.lowercase() }
+                        else -> freshShort
+                    }
+                    val refreshedMessage = listOfNotNull(greeting, freshHourText, fact, songText, contextText, bulletinText).joinToString(" ")
+                    runCatching { prepared.progressiveStream?.close() }
+                    updateStatus("Actualizando anuncio horario…")
+                    prepared = DjVoice.prepare(app, provider, refreshedMessage, personality = profile, opening = opening, dynamic = true)
+                    clips += prepared.files
+                    voiceSource = prepared.source
+                    activeVoiceAllowed = { DjVoice.preparedAllowed(app, prepared.source, provider) }
+                    activeHourMinute = freshWall / 60_000L
+                    clockRefreshes++
+                    ensureActive()
+                    if (generation != currentGeneration || !valid()) return@launch
+                }
                 // A stale time announcement is never played after a slow response.
-                if (hourDue && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute)) return@launch
+                if (hourDue && (!hours.pending(SystemClock.elapsedRealtime()) || !LyraTimeSync.isMinuteCurrent(activeHourMinute, System.currentTimeMillis()))) return@launch
                 if (factDue && !facts.pending(SystemClock.elapsedRealtime())) return@launch
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
@@ -921,7 +986,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         updateStatus("Hora pendiente · esperando ventana antes de la transición")
                         throw CancellationException("Hora aplazada por transición")
                     }
-                    if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || System.currentTimeMillis() / 60_000L != hourMinute || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
+                    if (hourDue && !started && (!hours.pending(SystemClock.elapsedRealtime()) || !LyraTimeSync.isMinuteCurrent(activeHourMinute, System.currentTimeMillis()) || !prefs.getBoolean("time", false))) throw CancellationException("Stale hour")
                     if (factDue && !started && !facts.pending(SystemClock.elapsedRealtime())) throw CancellationException("Stale fact")
                     if (contextFact != null && !started && (!contextSchedule.pending(SystemClock.elapsedRealtime()) || !prefs.getBoolean("fmContext", false) || !prefs.getBoolean(contextFact.kind.prefKey, true))) throw CancellationException("Stale or disabled context")
                     if (external != null && !started && (!bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis()) || (provider == "fish" && !prefs.getBoolean("fishBulletins", true)))) throw CancellationException("Stale bulletin")
@@ -930,7 +995,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     if (!started && ((greetingDue && !prefs.getBoolean("fmGreeting", false)) || (factDue && !prefs.getBoolean("fmFacts", false)))) throw CancellationException("FM feature disabled")
                 }
                 suspend fun playPrepared() = DjVoice.playAll(app, prepared.files, preferredDevice = speechDevice, masterGain = masterGain,
-                    timeOpening = opening && editorial && phrasesEnabled, confirmSignalPosition = clockOnly, onReady = { measured ->
+                    timeOpening = opening && editorial && phrasesEnabled, confirmSignalPosition = clockOnly,
+                    progressiveStream = prepared.progressiveStream, onReady = { measured ->
                         duration = measured
                         speechBudget = measured ?: 20_000L
                     }, beforeStart = {

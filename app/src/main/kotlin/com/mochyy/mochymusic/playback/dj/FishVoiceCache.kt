@@ -161,4 +161,4 @@ internal class FishVoiceCache(private val dir: File, private var maxBytes: Long 
     }
 }
 
-internal data class PreparedDjSpeech(val files: List<File>, val source: String, val cacheKeys: Set<String> = emptySet(), val spokenText: String? = null)
+internal data class PreparedDjSpeech(val files: List<File>, val source: String, val cacheKeys: Set<String> = emptySet(), val spokenText: String? = null, val progressiveStream: ProgressiveFishStream? = null)

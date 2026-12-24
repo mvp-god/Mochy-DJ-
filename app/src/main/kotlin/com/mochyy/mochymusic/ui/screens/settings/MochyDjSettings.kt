@@ -359,15 +359,26 @@ internal fun MochyDjSettings() {
         Slider(value = interval, onValueChange = { interval = it }, onValueChangeFinished = { prefs.edit().putInt("interval", interval.toInt()).apply() }, valueRange = 0f..60f, steps = 59)
         Text("Velocidad de voz: " + String.format(java.util.Locale.US, "%.2f×", speed))
         Slider(value = speed, onValueChange = { speed = it }, onValueChangeFinished = { prefs.edit().putFloat("speed", speed).apply() }, valueRange = .7f..1.4f)
-        Button(enabled = !enabled && !busy, onClick = {
+        Button(enabled = !busy, onClick = {
             scope.launch {
                 busy = true
-                try { if (fish && cacheMode == "offline") DjVoice.sampleDownloaded(context) else DjVoice.sample(context, if (fish) "fish" else "android"); message = "Prueba reproducida" }
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                try {
+                    if (fish && cacheMode == "offline") DjVoice.sampleDownloaded(context)
+                    else DjVoice.sample(context, if (fish) "fish" else "android")
+                    val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                    val activeSource = prefs.getString("fmVoiceSource", "").orEmpty()
+                    message = if (activeSource.isNotBlank()) "Prueba reproducida ($activeSource · ${elapsedMs} ms)"
+                        else "Prueba reproducida (${elapsedMs} ms)"
+                }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { message = "Error de voz: " + e.javaClass.simpleName }
+                catch (e: Exception) {
+                    val detail = (e as? DjVoice.SpeechOutputFailure)?.diagnostic ?: e.message ?: e.javaClass.simpleName
+                    message = "Error de voz: $detail"
+                }
                 finally { busy = false }
             }
-        }) { Text("Probar voz (locución desactivada)") }
+        }) { Text(if (busy) "Probando voz…" else "Probar voz") }
         if (message.isNotBlank()) Text(message)
     }
 }

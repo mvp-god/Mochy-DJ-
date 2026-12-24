@@ -316,6 +316,7 @@ internal object DjVoice {
         }
         val clips = mutableListOf<File>()
         val usedKeys = linkedSetOf<String>()
+        var activeStream: ProgressiveFishStream? = null
         var delivered = false
         var actualText = message
         val modeAtStart = LyraCachePolicy.mode(prefs(context).getString("lyraCacheMode","auto"))
@@ -464,6 +465,42 @@ internal object DjVoice {
                             throw FishUnavailable("espera de reintento del proveedor", retryAt)
                         val secret = key(context, "fish")
                         if (secret.isBlank()) throw FishUnavailable("falta la clave API")
+                        if (LyraProgressiveStreamPolicy.shouldUseProgressive("fish", rawParts.size == 1, hasCacheHit = false, hasStagedHit = false)) {
+                            val streamFile = File.createTempFile("dj-stream-", ".mp3", context.cacheDir)
+                            val stream = ProgressiveFishStream(
+                                file = streamFile,
+                                model = model,
+                                voice = id,
+                                message = part,
+                                secret = secret,
+                                opening = opening,
+                                onComplete = { completed ->
+                                    runCatching {
+                                        store.put(hash, completed)
+                                        store.rememberVoice(hash, partScope, rawPart)
+                                        store.rememberIdentity(hash, model, id)
+                                    }
+                                },
+                                onHttpError = { status, retryAfter, timeout ->
+                                    retryAt = SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
+                                        status, retryAfter, System.currentTimeMillis(), opening, timeout,
+                                    )
+                                },
+                            )
+                            try {
+                                stream.start()
+                                stream.awaitStartThreshold()
+                            } catch (e: Throwable) {
+                                stream.close()
+                                streamFile.delete()
+                                throw e
+                            }
+                            activeStream = stream
+                            clips += streamFile
+                            usedKeys += hash
+                            requested = true
+                            continue
+                        }
                         val file = try {
                             requestFish(context, model, id, part, secret, opening)
                         } catch (e: CancellationException) { throw e }
@@ -479,13 +516,13 @@ internal object DjVoice {
                         runCatching { store.put(hash, file); store.rememberVoice(hash,partScope,rawPart); store.rememberIdentity(hash,model,id) }
                         requested = true
                     }
-                    if (requested) "Fish Audio" else "Fish · caché"
+                    if (activeStream != null) "Fish Audio · progresiva" else if (requested) "Fish Audio" else "Fish · caché"
                 }
             }
             delivered = true
             count(if (source.startsWith("Fish Audio")) "lyraLibraryCloud" else "lyraLibraryHits")
             diagnostic(context, "$source · preparado")
-            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText)
+            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText, activeStream)
         } catch (e: CancellationException) { throw e }
         catch (error: Exception) {
             // Report only sanitized categories, never request payloads, URLs or credentials.
@@ -507,7 +544,10 @@ internal object DjVoice {
             diagnostic(context, "Fish Audio · $reason · respaldo Android")
             return PreparedDjSpeech(listOf(local(context, message)), "Android TTS · respaldo ($reason)", spokenText = message)
         } finally {
-            if (!delivered) clips.forEach { removeTemporary(context, it) }
+            if (!delivered) {
+                runCatching { activeStream?.close() }
+                clips.forEach { removeTemporary(context, it) }
+            }
         }
     }
 
@@ -576,12 +616,13 @@ internal object DjVoice {
         if (file.parentFile == context.cacheDir) file.delete()
     }
 
-    /** One local speech deck per announcement, including cached prefix/detail fragments. */
+    /** One local speech deck per announcement, including cached prefix/detail fragments or progressive Fish stream. */
     @androidx.media3.common.util.UnstableApi
     suspend fun playAll(context: Context, files: List<File>, beforeStart: suspend () -> Unit = {},
                         onStart: suspend (Long?) -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
                         masterGain: () -> Float = { 1f }, timeOpening: Boolean = false,
-                        onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false) =
+                        onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false,
+                        progressiveStream: ProgressiveFishStream? = null) =
         withContext(Dispatchers.Main) {
             require(files.isNotEmpty() && files.all { it.isFile && it.length() > 0 })
             val limiter = SpeechAudioProcessor(gain(context),
@@ -604,7 +645,14 @@ internal object DjVoice {
                 player.setPreferredAudioDevice(preferredDevice)
                 player.volume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                 player.playbackParameters = androidx.media3.common.PlaybackParameters(speed(context), 1f)
-                player.setMediaItems(files.map { androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(it)) })
+                if (progressiveStream != null && files.size == 1) {
+                    val item = androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(files.first()))
+                    val source = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(progressiveStream.dataSourceFactory())
+                        .createMediaSource(item)
+                    player.setMediaSource(source)
+                } else {
+                    player.setMediaItems(files.map { androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(it)) })
+                }
                 player.prepare()
                 // Never attenuate music while synthesis or decoder preparation is pending.
                 val ready = withTimeoutOrNull(6000L) {
@@ -692,6 +740,7 @@ internal object DjVoice {
             } finally {
                 visualToken?.let(LyraSpeechMeter::end)
                 player.release()
+                runCatching { progressiveStream?.close() }
             }
         }
 
@@ -721,9 +770,14 @@ internal object DjVoice {
         throw SpeechOutputFailure("no hay audios locales válidos para la prueba")
     }
     suspend fun sample(context: Context, provider: String) {
-        val message = "Bienvenidos a Mochy DJ. Disfruta de tu música favorita."
+        val message = "Bienvenidos a HiQore Music con Lyra. Disfruta de tu música favorita."
         val prepared = prepare(context, provider, message)
-        try { playAll(context, prepared.files, onStart = { recordAudibleProvider(context, prepared.source) }) } finally { prepared.files.forEach { removeTemporary(context, it) } }
+        try {
+            playAll(context, prepared.files, onStart = { recordAudibleProvider(context, prepared.source) }, progressiveStream = prepared.progressiveStream)
+        } finally {
+            runCatching { prepared.progressiveStream?.close() }
+            prepared.files.forEach { removeTemporary(context, it) }
+        }
     }
 }
 

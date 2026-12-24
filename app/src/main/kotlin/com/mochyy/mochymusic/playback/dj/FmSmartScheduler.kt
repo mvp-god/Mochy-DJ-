@@ -71,8 +71,7 @@ internal class FmSmartScheduler {
             return if (song) listOf(FmIntervention.GREETING, FmIntervention.SONG) else listOf(FmIntervention.GREETING)
         if (transition) return if (song) listOf(FmIntervention.SONG) else emptyList()
         val periodic = eligible.filter { it != FmIntervention.SONG && it != FmIntervention.GREETING }
-        val oldest = periodic.minWithOrNull(compareBy<FmIntervention> { since[it] ?: now }
-            .thenBy { if (it == FmIntervention.HOUR) 0 else 1 }.thenBy { it.ordinal })
+        val oldest = LyraSmartSpeech.selectPeriodic(periodic, since, now)
         if (oldest != null && (!song || now - (since[oldest] ?: now) >= 20_000L)) return listOf(oldest)
         if (song) return listOf(FmIntervention.SONG)
         return oldest?.let { listOf(it) }.orEmpty()
