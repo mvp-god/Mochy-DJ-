@@ -52,6 +52,7 @@ import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
 import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import com.mochyy.mochymusic.ui.theme.qoreTransition
 
 enum class SettingsGroupStyle {
@@ -188,19 +189,23 @@ private fun ClusterRows(cluster: ItemCluster) {
         label = "pillInset"
     )
 
-    // Expanded sub-menu background slightly brighter than accent surface, or pure outline under a look theme
-    // The parent group already draws glass. Keep the nested expanded cluster
-    // a tonal highlight rather than creating a second optical surface.
-    val pillColor = if (qoreAreaGlassEnabled(QoreGlassArea.Cards)) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .65f * pillAlpha)
-    } else LookTheme.cardFill(Color(0xFF282830)).copy(alpha = pillAlpha)
+    // Expanded sub-menu uses the shared translucent nested liquid glass well when glass is active,
+    // keeping a crisp reflective edge without creating a second optical capture.
+    val glassActive = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+    val pillShape = RoundedCornerShape(22.dp)
+    val pillColor = if (glassActive) Color.Transparent else LookTheme.cardFill(Color(0xFF282830)).copy(alpha = pillAlpha)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = pillInset, vertical = pillInset / 2)
-            .clip(RoundedCornerShape(22.dp))
-            .background(pillColor)
+            .then(
+                if (glassActive && hasVisibleSubs) {
+                    Modifier.qoreNestedGlassWell(pillShape, Color(0xFF282830), QoreGlassArea.Cards)
+                } else {
+                    Modifier.clip(pillShape).background(pillColor)
+                }
+            )
     ) {
         Column {
             SettingsItemRow(item = cluster.parent, style = SettingsGroupStyle.Grouped)

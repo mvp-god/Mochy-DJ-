@@ -1,4 +1,4 @@
-name: HiQore Music 3.4.4.7 Liquid Glass Debug ARM64
+name: HiQore Music 3.4.4.7 Liquid Glass ARM64 Release
 on:
   push:
     branches: [hiqore-music-3.4.4.7-liquid-glass]
@@ -10,7 +10,7 @@ concurrency:
   group: mochy-dj-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  arm64_debug:
+  arm64:
     if: github.repository == 'mvp-god/Mochy-DJ-' && github.ref == 'refs/heads/hiqore-music-3.4.4.7-liquid-glass'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -49,7 +49,7 @@ jobs:
             keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           chmod +x gradlew
-      - name: Verify HiQore identity, attribution and 3.4.1 Liquid Glass restoration
+      - name: Verify HiQore identity, attribution and 3.4.4.7 Liquid Glass restoration
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -58,22 +58,27 @@ jobs:
           identity = ET.parse(root / "res/values/mochy_dj_identity.xml").getroot()
           strings = {e.attrib["name"]: e.text for e in identity.findall("string")}
           assert strings["mochy_dj_application_name"] == "HiQore Music"
-          debug_identity = ET.parse(Path("app/src/debug/res/values/hiqore_debug_identity.xml")).getroot()
-          debug_strings = {e.attrib["name"]: e.text for e in debug_identity.findall("string")}
-          assert debug_strings["mochy_dj_application_name"] == "HiQore Music Debug"
           upstream = "https://github.com/realidkroo/mochy-music"
           assert upstream in strings["hiqore_about_attribution"]
+          about = (root / "kotlin/com/mochyy/mochymusic/ui/screens/update/AboutSheet.kt").read_text()
+          assert "R.string.hiqore_about_attribution" in about and "R.drawable.hiqore_mark" in about
+          assert ET.parse(root / "res/drawable/hiqore_mark.xml").getroot().tag == "vector"
           readme = Path("README.md").read_text()
           assert "mochy-credit:start" in readme and "mochy-credit:end" in readme and upstream in readme
           assert upstream in Path("NOTICE").read_text()
+          assert upstream in Path("fastlane/metadata/android/en-US/full_description.txt").read_text()
+          assert Path("fastlane/metadata/android/en-US/title.txt").read_text().strip() == "HiQore Music"
           source = root / "kotlin/com/mochyy/mochymusic"
           optics = (source / "ui/component/QoreOpticalLens.kt").read_text()
           assert "shoulderShade" not in optics and "controlLuma" not in optics
+          assert "topSheen" in optics and "clamp(tintAlpha, 0.16, 0.96)" in optics
           frosted = (source / "ui/component/FrostedGlass.kt").read_text()
           assert "if (liveSupported || installed.fallback != null) return installed" in frosted
           mod_glass = (source / "ui/component/ModuleGlass.kt").read_text()
           assert "wash.alpha * 0.6f" in mod_glass
-          print("Verified HiQore Debug identity, upstream attribution, and 3.4.1 Liquid Glass optics restoration")
+          appearance = (source / "ui/theme/QoreAppearance.kt").read_text()
+          assert "hiqore_glass_tint" in appearance
+          print("Verified HiQore official identity, upstream attribution, and 3.4.4.7 Liquid Glass restoration")
           PY
       - name: Check Spanish coverage of primary string resources
         run: |
@@ -154,14 +159,14 @@ jobs:
           assert module_reports, "No open-audio provider reports"
           app_total = sum(int(ET.parse(p).getroot().attrib.get("tests", "0")) for p in reports)
           mod_total = sum(int(ET.parse(p).getroot().attrib.get("tests", "0")) for p in module_reports)
-          assert app_total >= 1268, f"App regression floor not met: {app_total}"
+          assert app_total >= 1269, f"App regression floor not met: {app_total}"
           assert mod_total >= 14, f"Provider regression floor not met: {mod_total}"
           reports += module_reports
           roots = [ET.parse(p).getroot() for p in reports]
           total = sum(int(r.attrib.get("tests", "0")) for r in roots)
           failures = sum(int(r.attrib.get("failures", "0")) + int(r.attrib.get("errors", "0")) for r in roots)
           skipped = sum(int(r.attrib.get("skipped", "0")) for r in roots)
-          assert total >= 1282 and failures == 0 and skipped == 0, (total, failures, skipped)
+          assert total >= 1283 and failures == 0 and skipped == 0, (total, failures, skipped)
           counts = {}
           for r in roots:
               for c in r.findall(".//testcase"):
@@ -169,7 +174,7 @@ jobs:
                   if not any(c.find(t) is not None for t in ("skipped", "failure", "error")):
                       counts[name] = counts.get(name, 0) + 1
           required = {
-              "QoreGlassEngineTest": 27,
+              "QoreGlassEngineTest": 28,
               "QoreAmbientPolicyTest": 15,
               "QorePalettePolicyTest": 22,
               "QoreVisualPolicyTest": 16,
@@ -185,67 +190,99 @@ jobs:
               print(f"{name}: {counts[name]} passed")
           print(f"{total} tests passed ({app_total} app + {mod_total} open-audio); zero skipped; zero failures")
           PY
-      - name: Build ARM64 Debug APK
+      - name: Build ARM64 Release with project certificate
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          MOCHY_DJ_REQUIRE_RELEASE_SIGNING: 'true'
         run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/assemble-debug.log"
-          if ! ./gradlew :app:assembleArm64FossDebug --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$log"; then
+          umask 077
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing required signing secret $name"; exit 1; fi
+          done
+          mkdir -p app/keystore
+          cleanup() {
+            rm -f app/keystore/release.keystore
+          }
+          trap cleanup EXIT
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > app/keystore/release.keystore
+          unset KEYSTORE_BASE64
+          test -s app/keystore/release.keystore
+          keytool -exportcert -storetype PKCS12 -keystore app/keystore/release.keystore -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > "$RUNNER_TEMP/mochy-dj-cert.der"
+          sha256sum "$RUNNER_TEMP/mochy-dj-cert.der" | cut -d " " -f1 > "$RUNNER_TEMP/mochy-dj-cert.sha256"
+          test "$(wc -c < "$RUNNER_TEMP/mochy-dj-cert.der")" -gt 100
+          log="$RUNNER_TEMP/mochi-release.log"
+          if ! ./gradlew :app:assembleArm64FossRelease --no-daemon --no-parallel --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx8g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' --no-configuration-cache --console=plain --stacktrace 2>&1 | tee "$log"; then
             { grep -E '^e: |FAILED$|What went wrong|Unresolved reference' -A2 "$log" | head -n 9 | tr '\n' '|' | sed 's/^/::error::/' || true; echo; }
             exit 1
           fi
-      - name: Verify Debug ARM64 package, identity and certificate
+          if grep -E '\[ExtraTranslation\]|without required default value' "$log"; then
+            echo "::error::Release reports missing default translation resources"
+            exit 1
+          fi
+          echo "Release log contains no ExtraTranslation or missing-default-value warnings"
+      - name: Verify Release package, certificate and ARM64 APK
         shell: bash
         run: |
           set -euo pipefail
-          apk="$(find app/build/outputs/apk/arm64Foss/debug -type f -name '*.apk' -print -quit)"
+          apk="$(find app/build/outputs/apk/arm64Foss/release -type f -name '*.apk' -print -quit)"
           test -n "$apk"
           mkdir -p output
-          cp "$apk" "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk"
+          cp "$apk" "output/HiQore-Music-3.4.4.7-ARM64.apk"
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           aapt="$(dirname "$signer")/aapt"
           test -x "$signer" && test -x "$aapt"
-          "$signer" verify --verbose --print-certs "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" | tee output/SIGNING-REPORT.txt
-          "$aapt" dump badging "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" > output/APK-INFO.txt
-          grep -Fq "package: name='com.mvpgod.mochydj.debug'" output/APK-INFO.txt
+          "$signer" verify --verbose --print-certs "output/HiQore-Music-3.4.4.7-ARM64.apk" | tee output/SIGNING-REPORT.txt
+          expected="$(cat "$RUNNER_TEMP/mochy-dj-cert.sha256")"
+          actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' output/SIGNING-REPORT.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
+          grep -Fxq 'Number of signers: 1' output/SIGNING-REPORT.txt
+          if [[ ! "$actual" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+            echo "::error::Release certificate missing or does not match the project keystore"
+            exit 1
+          fi
+          if [[ "$actual" != "af74e355afac7b9aa5c143e722c970a7962743b8a97438cdc1515d8067113dd5" ]]; then
+            echo "::error::Release certificate differs from the published 2.0 certificate"
+            exit 1
+          fi
+          echo "Verified APK uses official project certificate SHA-256: $actual"
+          "$aapt" dump badging "output/HiQore-Music-3.4.4.7-ARM64.apk" > output/APK-INFO.txt
+          grep -Fq "package: name='com.mvpgod.mochydj'" output/APK-INFO.txt
           grep -Fq "versionCode='30414'" output/APK-INFO.txt
           grep -Fq "versionName='3.4.4.7'" output/APK-INFO.txt
-          grep -Fq "application-label:'HiQore Music Debug'" output/APK-INFO.txt
-          grep -q "^application-debuggable" output/APK-INFO.txt
-          unzip -t "output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk" >/dev/null
+          grep -Fq "application-label:'HiQore Music'" output/APK-INFO.txt
+          if grep -q "^application-debuggable" output/APK-INFO.txt; then echo "::error::Debuggable APK"; exit 1; fi
+          unzip -t "output/HiQore-Music-3.4.4.7-ARM64.apk" >/dev/null
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile("output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk") as apk:
+          with zipfile.ZipFile("output/HiQore-Music-3.4.4.7-ARM64.apk") as apk:
               abis = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               assert abis == {"arm64-v8a"}, f"Unexpected native ABIs: {abis}"
               assert not any("onnxruntime" in name.lower() or name.lower().endswith(".onnx") for name in apk.namelist()), "Unexpected ONNX runtime or model in APK"
-              print("Verified ARM64-only Debug APK and no ONNX runtime or models:", abis)
+              print("Verified ARM64-only official Release APK and no ONNX runtime or models:", abis)
           PY
           sha256sum output/*.apk > output/SHA256SUMS.txt
-          ls -lh output/HiQore-Music-3.4.4.7-DEBUG-ARM64.apk
+          ls -lh output/HiQore-Music-3.4.4.7-ARM64.apk
+      - name: Remove signing key
+        if: always()
+        run: rm -f app/keystore/release.keystore "$RUNNER_TEMP/mochy-dj-cert.der" "$RUNNER_TEMP/mochy-dj-cert.sha256"
       - uses: actions/upload-artifact@v6
         with:
-          name: HiQore-Music-3.4.4.7-DEBUG-ARM64
+          name: HiQore-Music-3.4.4.7-ARM64
           path: output/
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: HiQore-Music-3.4.4.7-test-reports
+          name: HiQore-Music-3.4.4.7-release-test-reports
           path: |
             app/build/reports/tests/
             app/build/test-results/testArm64FossDebugUnitTest/
             modules/open-audio/build/reports/tests/
             modules/open-audio/build/test-results/test/
-          retention-days: 14
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: HiQore-Music-3.4.4.7-build-diagnostics
-          path: |
-            ${{ runner.temp }}/compile-test.log
-            ${{ runner.temp }}/assemble-debug.log
           retention-days: 14
           if-no-files-found: ignore

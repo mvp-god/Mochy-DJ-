@@ -55,8 +55,10 @@ import com.mochyy.mochymusic.ui.theme.QoreGlassGlowModeKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassGlowStrengthKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassMiniRoundedKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassNavRoundedKey
+import com.mochyy.mochymusic.ui.theme.QoreDefaultGlassTint
 import com.mochyy.mochymusic.ui.theme.QoreGlassOpacityKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassOverlaysKey
+import com.mochyy.mochymusic.ui.theme.QoreGlassTintKey
 import com.mochyy.mochymusic.ui.theme.rememberRecoveredGlassPillMode
 import com.mochyy.mochymusic.ui.theme.QoreGlassPillPlainKey
 import com.mochyy.mochymusic.ui.theme.QoreGlassPlayerKey
@@ -74,6 +76,7 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.qoreGlassContainerColor
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import com.mochyy.mochymusic.ui.theme.qoreRange
 import com.mochyy.mochymusic.ui.theme.qoreUnit
 import com.mochyy.mochymusic.utils.rememberEnumPreference
@@ -95,6 +98,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
     val (motion, setMotion) = rememberPreference(QoreMotionKey, true)
     val (glassEnabled, setGlassEnabled) = rememberPreference(QoreGlassEnabledKey, true)
     val (glassOpacity, setGlassOpacity) = rememberPreference(QoreGlassOpacityKey, .5f)
+    val (glassTint, setGlassTint) = rememberPreference(QoreGlassTintKey, QoreDefaultGlassTint)
     val (glassEdge, setGlassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
     val (blurDisabled, setBlurDisabled) = rememberPreference(DisableBlurKey, false)
     val (glassBlur, setGlassBlur) = rememberPreference(QoreGlassBlurKey, true)
@@ -247,6 +251,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                         onChange = setGlassStyle,
                     )
                     QoreSlider(stringResource(R.string.qore_glass_opacity), glassOpacity, setGlassOpacity)
+                    QoreSlider(stringResource(R.string.qore_glass_tint), glassTint, setGlassTint)
                     QoreSlider(stringResource(R.string.qore_glass_highlight), glassEdge, setGlassEdge)
                     QoreRangeSlider(
                         title = stringResource(R.string.qore_glass_color_lift),
@@ -400,6 +405,7 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
                     )
                     TextButton(onClick = {
                         setGlassOpacity(.5f)
+                        setGlassTint(QoreDefaultGlassTint)
                         setGlassEdge(.5f)
                         setGlassBlur(true)
                         setGlassStyle("regular")
@@ -429,10 +435,25 @@ internal fun QoreAppearancePanel(modifier: Modifier = Modifier) {
 @Composable
 private fun QoreChoice(title: String, current: String, options: List<Pair<String, String>>, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Column {
+    val glassActive = qoreAreaGlassEnabled(QoreGlassArea.Cards)
+    val choiceShape = RoundedCornerShape(16.dp)
+    val selectedLabel = options.firstOrNull { it.first == current }?.second ?: options.first().second
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(options.firstOrNull { it.first == current }?.second ?: options.first().second)
+        if (glassActive) {
+            TextButton(
+                onClick = { open = true },
+                shape = choiceShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .qoreNestedGlassWell(choiceShape, MaterialTheme.colorScheme.surfaceVariant, QoreGlassArea.Cards),
+            ) {
+                Text(selectedLabel, color = Color.White)
+            }
+        } else {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selectedLabel)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (value, label) ->

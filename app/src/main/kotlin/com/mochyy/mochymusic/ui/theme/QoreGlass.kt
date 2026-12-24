@@ -239,32 +239,33 @@ internal object QoreGlassPolicy {
     fun chromeLegacyOutline(moduleOutline: Boolean?, qoreOwnsRim: Boolean): Boolean =
         moduleOutline ?: !qoreOwnsRim
 
-    // Native appearance defaults follow the original Vitro clear lens. Explicit Frosted,
-    // Classic and installed module materials retain their stronger privacy/contrast tint.
+    // Native appearance defaults deliver translucent, reflective liquid glass while
+    // respecting the user's dark tint slider (glassTint: 0% crystal-clear to 100% deep).
     fun nativeLensTint(appearance: QoreAppearance, area: QoreGlassArea): Float {
         val opacity = qoreUnit(appearance.glassOpacity)
+        val tint = qoreUnit(appearance.glassTint, QoreDefaultGlassTint)
+        val tintScale = 0.32f + 0.68f * tint
         val frosted = appearance.glassStyle == "frosted" || appearance.glassStyle == "classic"
         if (frosted) return legibleTintAlpha(when (area) {
-            QoreGlassArea.Bars -> .15f + opacity * .70f
-            QoreGlassArea.Player -> .24f + opacity * .64f
-            QoreGlassArea.Cards -> .56f + opacity * .38f
-            QoreGlassArea.Overlays -> .68f + opacity * .28f
+            QoreGlassArea.Bars -> (.15f + opacity * .62f) * tintScale
+            QoreGlassArea.Player -> (.22f + opacity * .58f) * tintScale
+            QoreGlassArea.Cards -> (.46f + opacity * .42f) * tintScale
+            QoreGlassArea.Overlays -> (.58f + opacity * .34f) * tintScale
         }, area)
-        // Restore 3.4.1's regular material. Clear remains a separate, lighter option.
         if (appearance.glassStyle == "regular" && appearance.glassBend != "off" && appearance.glassEdge > 0f) {
             return legibleTintAlpha(when (area) {
-                QoreGlassArea.Bars -> .60f * opacity
-                QoreGlassArea.Player -> .20f + .52f * opacity
-                QoreGlassArea.Cards -> .54f + .36f * opacity
-                QoreGlassArea.Overlays -> .66f + .28f * opacity
+                QoreGlassArea.Bars -> (.04f + .44f * opacity) * tintScale
+                QoreGlassArea.Player -> (.14f + .46f * opacity) * tintScale
+                QoreGlassArea.Cards -> (.26f + .48f * opacity) * tintScale
+                QoreGlassArea.Overlays -> (.38f + .46f * opacity) * tintScale
             }, area)
         }
-        return when (area) {
-            QoreGlassArea.Bars -> .04f + opacity * .38f
-            QoreGlassArea.Player -> .10f + opacity * .42f
-            QoreGlassArea.Cards -> .30f + opacity * .36f
-            QoreGlassArea.Overlays -> .42f + opacity * .48f
-        }
+        return legibleTintAlpha(when (area) {
+            QoreGlassArea.Bars -> (.02f + opacity * .34f) * tintScale
+            QoreGlassArea.Player -> (.08f + opacity * .38f) * tintScale
+            QoreGlassArea.Cards -> (.18f + opacity * .40f) * tintScale
+            QoreGlassArea.Overlays -> (.28f + opacity * .42f) * tintScale
+        }, area)
     }
 
     fun aquaTouchAllowed(appearance: QoreAppearance, motionAllowed: Boolean, lookOverride: Boolean): Boolean =
@@ -345,12 +346,12 @@ internal object QoreGlassPolicy {
      * artwork while allowing floating bars and pills to stay crystal-transparent.
      */
     fun legibleTintAlpha(rawTint: Float, area: QoreGlassArea): Float {
-        val clean = if (rawTint.isFinite()) rawTint.coerceIn(0f, 0.96f) else 0.30f
+        val clean = if (rawTint.isFinite()) rawTint.coerceIn(0f, 0.96f) else 0.24f
         return when (area) {
-            QoreGlassArea.Bars -> clean.coerceIn(0.08f, 0.85f)
-            QoreGlassArea.Player -> clean.coerceIn(0.24f, 0.88f)
-            QoreGlassArea.Cards -> maxOf(clean, 0.56f).coerceIn(0.56f, 0.94f)
-            QoreGlassArea.Overlays -> maxOf(clean, 0.68f).coerceIn(0.68f, 0.96f)
+            QoreGlassArea.Bars -> clean.coerceIn(0.02f, 0.85f)
+            QoreGlassArea.Player -> clean.coerceIn(0.08f, 0.88f)
+            QoreGlassArea.Cards -> clean.coerceIn(0.18f, 0.92f)
+            QoreGlassArea.Overlays -> clean.coerceIn(0.26f, 0.94f)
         }
     }
 
@@ -396,10 +397,10 @@ internal object QoreGlassPolicy {
                 rimCorners = 0.5f; rimReach = 0f; lightMode = 1f
             }
             else -> {
-                highlight = if (refracting) .8f else 1f
-                rimFloor = if (refracting) .11f else .13f
-                rimWidth = if (refracting) 1.1f else 1.25f
-                rimVivid = if (refracting) .58f else .68f
+                highlight = if (refracting) .95f else 1f
+                rimFloor = if (refracting) .16f else .18f
+                rimWidth = if (refracting) 1.25f else 1.35f
+                rimVivid = if (refracting) .72f else .78f
                 rimCorners = 0f; rimReach = 0f; lightMode = 0f
             }
         }
@@ -548,10 +549,7 @@ internal fun rememberActiveModuleGlassForArea(area: QoreGlassArea): ActiveGlass?
     val glass = ActiveSkin.glass ?: return null
     if (style != ChromeGlassStyle.MODULE || blurOff || LookTheme.noBlur) return null
     if (!QoreGlassPolicy.moduleGlobalAllowed(glass, area)) return null
-    val appearance = LocalQoreAppearance.current
-    return remember(glass, appearance) {
-        QoreGlassPolicy.recoveredVitro(glass, appearance, QoreGlassPolicy.isOriginalVitro(glass), Build.VERSION.SDK_INT)
-    }
+    return glass
 }
 
 @Composable
@@ -608,7 +606,7 @@ internal fun Modifier.qoreNestedGlassWell(
     area: QoreGlassArea = QoreGlassArea.Overlays,
     selected: Boolean = false,
 ): Modifier {
-    if (!qoreAreaGlassEnabled(area) || rememberActiveModuleGlassForArea(area) != null) {
+    if (!qoreAreaGlassEnabled(area)) {
         val border = LookTheme.border
         return clip(shape).background(LookTheme.cardFill(fallback), shape)
             .then(if (border == null) Modifier else Modifier.border(border, shape))
@@ -621,20 +619,27 @@ internal fun Modifier.qoreNestedGlassWell(
     val fill = if (amoled) Color(if (selected) QoreAmoledTones.Highest else QoreAmoledTones.High)
         else if (selected) lerp(Color.White, tones.accent, 0.28f).copy(alpha = alpha)
         else Color.White.copy(alpha = alpha)
-    val rim = if (selected) tones.accent.copy(alpha = 0.52f)
+    val rim = if (selected) tones.accent.copy(alpha = 0.62f)
         else if (amoled) Color(QoreAmoledTones.SecondaryBorder)
-        else Color.White.copy(alpha = 0.12f)
+        else Color.White.copy(alpha = 0.24f)
     if (amoled) return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
-    // A cached directional highlight gives nested controls the same material language,
-    // without recording or refracting the parent glass again.
+    // A cached directional liquid-glass specular sheen and crisp edge rim give nested
+    // interactive controls and buttons the same translucent glass language without extra captures.
     val sheen = remember(fill, selected, tones.accent) {
         Brush.verticalGradient(listOf(
-            lerp(fill, Color.White.copy(alpha = if (selected) .24f else .15f), .55f),
+            lerp(fill, Color.White.copy(alpha = if (selected) .32f else .22f), .68f),
             fill,
-            lerp(fill, tones.accent.copy(alpha = .045f), .35f),
+            lerp(fill, tones.accent.copy(alpha = .07f), .38f),
         ))
     }
-    return clip(shape).background(sheen, shape).border(BorderStroke(1.dp, rim), shape)
+    val edge = remember(rim, selected, tones.accent) {
+        Brush.linearGradient(listOf(
+            Color.White.copy(alpha = if (selected) .55f else .34f),
+            rim,
+            if (selected) tones.accent.copy(alpha = .35f) else Color.White.copy(alpha = .12f),
+        ))
+    }
+    return clip(shape).background(sheen, shape).border(BorderStroke(1.dp, edge), shape)
 }
 
 /** Keep custom sheet chrome intact; native rows share the parent glass without a new capture. */
@@ -699,8 +704,8 @@ fun Modifier.qoreGlassSurface(
         else lerp(foundation, tones.glow, (tokens.glowMix * appearance.intensity + config.veil * 0.25f).coerceIn(0f, 0.65f))
     }
     val fillAlpha = if (appearance.economy || appearance.mode == "amoled") 1f
-        else if (moduleGlass != null) config.tintAlpha.coerceIn(0.72f, 1f)
-        else config.tintAlpha.coerceIn(0.44f, 1f)
+        else if (moduleGlass != null) config.tintAlpha.coerceIn(0.28f, 1f)
+        else config.tintAlpha.coerceIn(0.22f, 1f)
     val fill = remember(top, foundation, fillAlpha, config.glow, config.glowShape, appearance.economy, appearance.mode) {
         val innerBoost = if (config.glowShape > 0.5f) config.glow * 1.4f else 0f
         Brush.verticalGradient(

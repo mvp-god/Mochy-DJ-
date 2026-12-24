@@ -60,6 +60,7 @@ import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import com.mochyy.mochymusic.ui.theme.qoreMotionActive
 
 internal val SettingsGridCardCornerRadius = 20.dp
@@ -327,6 +328,7 @@ internal fun SettingsViewSwitcher(
                 ),
         ) {
             // Sliding active pill indicator
+            val thumbGlass = qoreAreaGlassEnabled(QoreGlassArea.Cards)
             Box(
                 modifier = Modifier
                     .padding(innerPad)
@@ -334,8 +336,10 @@ internal fun SettingsViewSwitcher(
                     .graphicsLayer {
                         translationX = slideFraction * size.width
                     }
-                    .clip(thumbShape)
-                    .background(Color(0xFF3E3E42)),
+                    .then(
+                        if (thumbGlass) Modifier.qoreNestedGlassWell(thumbShape, Color(0xFF3E3E42), QoreGlassArea.Cards, selected = true)
+                        else Modifier.clip(thumbShape).background(Color(0xFF3E3E42))
+                    ),
             )
 
             // Subtle vertical center divider matching the mockup

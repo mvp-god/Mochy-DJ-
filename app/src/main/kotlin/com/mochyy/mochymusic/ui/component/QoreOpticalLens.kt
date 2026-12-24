@@ -270,7 +270,7 @@ internal const val QoreBackdropGlassSource = """
         }
 
         if (inset < 2.5) {
-            body = mix(body, float3(1.0), 0.05 * (1.0 - smoothstep(1.5, 2.4, inset)));
+            body = mix(body, float3(1.0), 0.09 * (1.0 - smoothstep(1.4, 2.4, inset)));
         }
         body = clamp(body, float3(0.0), float3(1.0));
         return half4(half3(body * alphaMask), half(alphaMask));
@@ -336,8 +336,13 @@ internal const val QoreSurfaceMaterialSource = """
         float3 base = mix(float3(chrome.rgb), float3(glowColor.rgb), diag * clamp(0.18 + veil * 0.42, 0.0, 0.56));
         base += float3(veil * 0.055 * (0.35 + 0.65 * (1.0 - uv.y)));
 
-        float alpha = clamp(tintAlpha, 0.48, 0.98);
+        float alpha = clamp(tintAlpha, 0.16, 0.96);
         float2 n = qoreCardNormal(p, halfExt, r);
+
+        // Liquid glass top-left specular sheen for crisp translucent depth
+        float topSheen = pow(clamp(1.0 - uv.y * 1.45 - uv.x * 0.25, 0.0, 1.0), 2.2) * (0.14 + 0.12 * clamp(highlight, 0.0, 1.5));
+        base += float3(topSheen);
+        alpha = clamp(alpha + topSheen * 0.35, 0.0, 1.0);
 
         if (glowShape > 0.5 && glow > 0.0) {
             float glowSpan = max(glowWidth * density, 1.0);
@@ -362,19 +367,20 @@ internal const val QoreSurfaceMaterialSource = """
                     directional = min(directional * (1.0 - smoothstep(0.0, maxSpan, cornerDist)) * 1.24, 1.0);
                 }
                 float spec = band * (rimFloor + (1.0 - rimFloor) * directional) * highlight;
-                float3 rimTone = mix(float3(1.0), float3(accent.rgb), clamp(rimVivid * 0.32, 0.0, 0.42));
+                float3 rimTone = mix(float3(1.0), float3(accent.rgb), clamp(rimVivid * 0.28, 0.0, 0.38));
                 if (dispersion > 0.001) {
                     float prism = clamp(dispersion * 10.0, 0.0, 1.0);
                     rimTone = mix(rimTone, float3(1.0, 0.94, 0.88) * max(n.x, 0.0) + float3(0.86, 0.96, 1.0) * max(-n.x, 0.0) + float3(0.95), prism * 0.55);
                 }
-                base = mix(base, rimTone, clamp(spec * 0.62, 0.0, 0.82));
-                alpha = clamp(alpha + spec * 0.28, 0.0, 1.0);
+                base = mix(base, rimTone, clamp(spec * 0.82, 0.0, 0.94));
+                alpha = clamp(alpha + spec * 0.38, 0.0, 1.0);
             }
         }
 
         if (inset < 2.2) {
-            float line = 0.07 * (1.0 - smoothstep(1.2, 2.2, inset));
+            float line = 0.14 * (1.0 - smoothstep(1.1, 2.2, inset));
             base = mix(base, float3(1.0), line);
+            alpha = clamp(alpha + line * 0.45, 0.0, 1.0);
         }
 
         base = clamp(base, float3(0.0), float3(1.0));

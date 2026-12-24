@@ -9,6 +9,7 @@
     <string name="qore_glass_style_clear">Claro (Fondo nítido)</string>
     <string name="qore_glass_style_frosted">Esmerilado (Difuso suave)</string>
     <string name="qore_glass_style_classic">Escarchado clásico (Plano)</string>
+    <string name="qore_glass_tint">Tinte oscuro del cristal</string>
     <string name="qore_glass_color_lift">Realce de color</string>
     <string name="qore_glass_bend">Curvatura y refracción del borde</string>
     <string name="qore_glass_bend_subtle">Sutil</string>

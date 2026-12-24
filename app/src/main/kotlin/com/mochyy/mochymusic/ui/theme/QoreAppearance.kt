@@ -39,6 +39,8 @@ internal val QoreAmbientThermalKey = booleanPreferencesKey("hiqore_ambient_therm
 internal const val QoreDefaultWaveIntensity = 1f
 internal val QoreGlassEnabledKey = booleanPreferencesKey("hiqore_glass_enabled")
 internal val QoreGlassOpacityKey = floatPreferencesKey("hiqore_glass_opacity")
+internal val QoreGlassTintKey = floatPreferencesKey("hiqore_glass_tint")
+internal const val QoreDefaultGlassTint = 0.35f
 internal val QoreGlassEdgeKey = floatPreferencesKey("hiqore_glass_edge")
 internal val QoreGlassBlurKey = booleanPreferencesKey("hiqore_glass_blur")
 internal val QoreMotionSpeedKey = floatPreferencesKey("hiqore_motion_speed")
@@ -88,6 +90,7 @@ data class QoreAppearance(
     val motion: Boolean = true,
     val glassEnabled: Boolean = true,
     val glassOpacity: Float = .5f,
+    val glassTint: Float = QoreDefaultGlassTint,
     val glassEdge: Float = .5f,
     val glassBlur: Boolean = true,
     val motionSpeed: Float = .5f,
@@ -150,6 +153,7 @@ fun rememberQoreAppearance(): QoreAppearance {
     val (motion) = rememberPreference(QoreMotionKey, true)
     val (glassEnabled) = rememberPreference(QoreGlassEnabledKey, true)
     val (glassOpacity) = rememberPreference(QoreGlassOpacityKey, .5f)
+    val (glassTint) = rememberPreference(QoreGlassTintKey, QoreDefaultGlassTint)
     val (glassEdge) = rememberPreference(QoreGlassEdgeKey, .5f)
     val (glassBlur) = rememberPreference(QoreGlassBlurKey, true)
     val (speed) = rememberPreference(QoreMotionSpeedKey, .5f)
@@ -181,6 +185,7 @@ fun rememberQoreAppearance(): QoreAppearance {
         motion = motion,
         glassEnabled = glassEnabled,
         glassOpacity = qoreUnit(glassOpacity),
+        glassTint = qoreUnit(glassTint, QoreDefaultGlassTint),
         glassEdge = qoreUnit(glassEdge),
         glassBlur = glassBlur,
         motionSpeed = qoreUnit(speed),

@@ -63,12 +63,12 @@ class QoreGlassEngineTest {
         assertEquals(20f, lens.depthDp, .001f)
         assertEquals(2f, lens.falloff, .001f)
         assertEquals(1.05f, lens.saturation, .001f)
-        assertEquals(.8f, lens.highlight, .001f)
-        assertEquals(1.1f, lens.rimWidthDp, .001f)
-        assertEquals(.30f, lens.tintAlpha, .001f)
-        assertEquals(.46f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Player), .001f)
-        assertEquals(.72f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Cards), .001f)
-        assertEquals(.80f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Overlays), .001f)
+        assertEquals(.95f, lens.highlight, .001f)
+        assertEquals(1.25f, lens.rimWidthDp, .001f)
+        assertEquals(.145f, lens.tintAlpha, .002f)
+        assertEquals(.206f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Player), .002f)
+        assertEquals(.279f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Cards), .002f)
+        assertEquals(.340f, QoreGlassPolicy.nativeLensTint(regular, QoreGlassArea.Overlays), .002f)
         assertEquals(12f, QoreGlassPolicy.opticalConfig(regular.copy(glassBend = "strong")).bevelDp, .001f)
     }
 
@@ -210,10 +210,10 @@ class QoreGlassEngineTest {
 
     @Test fun legibleTintAlphaGuaranteesContrastAcrossAllAreas() {
         assertEquals(0.15f, QoreGlassPolicy.legibleTintAlpha(0.15f, QoreGlassArea.Bars), 0.001f)
-        assertEquals(0.24f, QoreGlassPolicy.legibleTintAlpha(0.05f, QoreGlassArea.Player), 0.001f)
-        assertEquals(0.56f, QoreGlassPolicy.legibleTintAlpha(0.10f, QoreGlassArea.Cards), 0.001f)
-        assertEquals(0.68f, QoreGlassPolicy.legibleTintAlpha(0.10f, QoreGlassArea.Overlays), 0.001f)
-        assertEquals(0.68f, QoreGlassPolicy.legibleTintAlpha(Float.NaN, QoreGlassArea.Overlays), 0.001f)
+        assertEquals(0.08f, QoreGlassPolicy.legibleTintAlpha(0.05f, QoreGlassArea.Player), 0.001f)
+        assertEquals(0.18f, QoreGlassPolicy.legibleTintAlpha(0.10f, QoreGlassArea.Cards), 0.001f)
+        assertEquals(0.26f, QoreGlassPolicy.legibleTintAlpha(0.10f, QoreGlassArea.Overlays), 0.001f)
+        assertEquals(0.26f, QoreGlassPolicy.legibleTintAlpha(Float.NaN, QoreGlassArea.Overlays), 0.001f)
     }
 
     @Test fun moduleGlobalAllowedHonorsScopeAndPerAreaUniforms() {
@@ -265,7 +265,7 @@ class QoreGlassEngineTest {
 
         assertFalse(overlay.drawsPill)
         assertTrue(overlay.blurDp >= 10f)
-        assertTrue((overlay.uniforms["tintAlpha"] ?: 0f) >= 0.68f)
+        assertTrue((overlay.uniforms["tintAlpha"] ?: 0f) >= 0.26f)
         assertEquals(0.04f, overlay.uniforms["dispersion"] ?: -1f, 0.0001f)
         assertEquals(13f, cardLow.uniforms["depth"] ?: -1f, 0.01f)
         assertEquals(0f, cardLow.uniforms["dispersion"] ?: -1f, 0f)
@@ -384,6 +384,22 @@ class QoreGlassEngineTest {
         assertFalse(QoreBackdropGlassSource.contains("shoulderShade"))
         assertFalse(QoreBackdropGlassSource.contains("controlLuma"))
         assertNull(ShaderSecurityGuard.validate(QoreBackdropGlassSource))
+    }
+
+    @Test fun glassTintSliderScalesDarkTintFromCrystalClearToDeep() {
+        val clearTint = QoreAppearance(glassTint = 0f)
+        val defaultTint = QoreAppearance(glassTint = QoreDefaultGlassTint)
+        val deepTint = QoreAppearance(glassTint = 1f)
+        for (area in QoreGlassArea.entries) {
+            val low = QoreGlassPolicy.nativeLensTint(clearTint, area)
+            val mid = QoreGlassPolicy.nativeLensTint(defaultTint, area)
+            val high = QoreGlassPolicy.nativeLensTint(deepTint, area)
+            assertTrue("Expected low < mid for $area ($low vs $mid)", low < mid)
+            assertTrue("Expected mid < high for $area ($mid vs $high)", mid < high)
+        }
+        assertTrue(QoreSurfaceMaterialSource.contains("clamp(tintAlpha, 0.16, 0.96)"))
+        assertTrue(QoreSurfaceMaterialSource.contains("topSheen"))
+        assertNull(ShaderSecurityGuard.validate(QoreSurfaceMaterialSource))
     }
 
 }

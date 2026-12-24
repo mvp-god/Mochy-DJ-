@@ -46,6 +46,7 @@ import com.mochyy.mochymusic.playback.dj.LyraSessionStage
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreAreaGlassEnabled
 import com.mochyy.mochymusic.ui.theme.qoreGlassSurface
+import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
 import com.mochyy.mochymusic.playback.dj.LyraSpeechMeter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
@@ -462,16 +463,26 @@ internal fun LyraHomePanel(
                                     preparing = preparing, visible = !open && !obscured && pages.currentPage == page && !guide)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
-                                    colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink),
+                                Button(enabled = !busy, modifier = Modifier.weight(1f).then(
+                                    if (cardGlass) Modifier.border(1.dp, Color.White.copy(alpha = .36f), CircleShape) else Modifier
+                                ), contentPadding = buttonPadding,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (cardGlass) LyraPalette.lime.copy(alpha = .88f) else LyraPalette.lime,
+                                        contentColor = LyraPalette.ink,
+                                    ),
                                     onClick = {
                                         if (guide) { message = ""; guideOpen = true; open = true }
                                         else submit("sorpréndeme")
                                     }) {
                                     Text(if (guide) localized("Ver comandos", "Show commands") else localized("Sorpréndeme", "Surprise me"), maxLines = 1)
                                 }
-                                Button(enabled = !busy, modifier = Modifier.weight(1f), contentPadding = buttonPadding,
-                                    colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.ink.copy(alpha = .82f), contentColor = LyraPalette.pale),
+                                Button(enabled = !busy, modifier = Modifier.weight(1f).then(
+                                    if (cardGlass) Modifier.qoreNestedGlassWell(CircleShape, LyraPalette.ink.copy(alpha = .82f), QoreGlassArea.Cards) else Modifier
+                                ), contentPadding = buttonPadding,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (cardGlass) Color.Transparent else LyraPalette.ink.copy(alpha = .82f),
+                                        contentColor = if (cardGlass) Color.White else LyraPalette.pale,
+                                    ),
                                     onClick = {
                                         if (guide) sample = (sample + 1) % examples.size
                                         else { query = ""; message = ""; guideOpen = false; open = true }
@@ -527,8 +538,10 @@ internal fun LyraHomePanel(
                     Column(Modifier.fillMaxWidth().heightIn(max = 285.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         LyraCommandGuide.examples.forEach { example ->
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = .055f)).clickable {
+                            Column(Modifier.fillMaxWidth().then(
+                                if (dialogGlass) Modifier.qoreNestedGlassWell(RoundedCornerShape(14.dp), Color.White.copy(alpha = .055f), QoreGlassArea.Overlays)
+                                else Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .055f))
+                            ).clickable {
                                     query = if (es) example.es else example.en
                                     guideOpen = false
                                 }.padding(horizontal = 12.dp, vertical = 9.dp)) {
