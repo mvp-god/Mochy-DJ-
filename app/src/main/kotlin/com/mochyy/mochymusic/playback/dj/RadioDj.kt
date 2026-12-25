@@ -69,10 +69,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             mediaId == id && this.title == title && this.artist == artist && now <= until
     }
 
+    private fun currentCrossmixProfile(): com.mochyy.mochymusic.crossmix.CrossmixProfile =
+        com.mochyy.mochymusic.crossmix.CrossmixProfile.from(
+            PreferencesCache.current(app.dataStore)[com.mochyy.mochymusic.constants.CrossmixProfileKey],
+        )
+
     private fun cancelStaging(keepReservation: Boolean = false) {
-        stageJob?.cancel()
-        stageJob = null
         if (!keepReservation) {
+            stageJob?.cancel()
+            stageJob = null
             reservedSong = null
             DjVoice.clearStage()
         }
@@ -141,10 +146,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     fun userResumed(entry: String?) {
         val pause = explicitPause
         explicitPause = null
-        // Distinct from a focus gain, crossfade, decoder stall or an FM-owned pause.
-        if (pause != null && pause.first == entry &&
-            SystemClock.elapsedRealtime() - pause.second in 1500L until 15 * 60_000L &&
-            prefs.getBoolean("announceSongs", true) && currentKey == entry && gate.wasAnnounced())
+        // Brief pauses stay silent; only genuine long returns or day changes trigger a contextual resume.
+        if (pause != null && FmClockOnlyPolicy.allowsResumeAnnouncement(currentCrossmixProfile()) &&
+            FmSessionSyncPolicy.shouldTriggerResumeReply(
+                pauseDurationMs = SystemClock.elapsedRealtime() - pause.second,
+                sameEntry = pause.first == entry,
+                crossDay = false,
+                taskRemovedWhileIdle = false,
+            ) && prefs.getBoolean("announceSongs", true) && currentKey == entry && gate.wasAnnounced())
             explicitResume = entry
     }
 
@@ -378,8 +387,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         if (discardReplies) { replies.clear(); explicitPause = null; explicitResume = null }
         performanceHandoff.clear()
         transportEpoch++
-        cancelStaging(keepReservation = !discardReplies && incomingMediaId != null &&
-            reservedSong?.mediaId == incomingMediaId)
+        cancelStaging(
+            keepReservation = FmSessionSyncPolicy.shouldPreserveStagedSynthesis(
+                discardReplies = discardReplies,
+                incomingMediaId = incomingMediaId,
+                reservedMediaId = reservedSong?.mediaId,
+            ),
+        )
         if (pausedDeck != null || preparingTransition || active?.isActive == true) {
             if (active?.isActive == true && !speechInProgress) interruptUnheard(SystemClock.elapsedRealtime())
             pausedDeck = null
@@ -615,8 +629,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             key == skippedKey, title.isNotBlank(), gate.canStart(now, if (lyraKind != null) 0L else prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L))
         // Greeting is once per listening session rather than once per calendar day.
         val greetingPending = key != skippedKey && intelligence.greetingDue(announceGreeting, now)
+        val crossmixProfile = currentCrossmixProfile()
         if (!opening && !songPending && !(greetingPending && inSongWindow) &&
-            !(hourPending && hours.pendingAge(now) >= 20_000L) && blocked == null && pauseAllowed(player)) {
+            !(hourPending && hours.pendingAge(now) >= 20_000L) && blocked == null && pauseAllowed(player) &&
+            FmClockOnlyPolicy.allowsAutomaticReply(crossmixProfile)) {
             replies.next(now)?.let { startReply(it, player); return }
         }
         // Detect edited/reordered upcoming entries before any speculative work can
@@ -645,6 +661,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         if (factPending) readyKinds += FmIntervention.FACT
         if (contextCandidate != null) readyKinds += FmIntervention.CONTEXT
         externalCandidates.forEach { readyKinds += if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS }
+        // Objective B1: In Qore Live DJ (Performance), enforce temporary Clock Only without altering saved prefs.
+        if (!opening && FmClockOnlyPolicy.isClockOnlyActive(crossmixProfile, enabled)) {
+            readyKinds.retainAll { FmClockOnlyPolicy.allowsIntervention(it, crossmixProfile, enabled) }
+        }
         val introEnd = if (introEnabled) intro.end else null
         // Strict intro remains an explicit user choice. Adaptive mode never requires timed lyrics for periodic services.
         if (introEnabled && mode == "intro" && (introEnd == null ||
