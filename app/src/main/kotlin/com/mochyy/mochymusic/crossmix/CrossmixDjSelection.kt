@@ -72,10 +72,13 @@ internal object CrossmixDjSelection {
         // Gentle queue-order preference so unknown candidates are never starved indefinitely.
         var score = -orderInQueue * 0.12f
         val inc = candidate.analysis
-        if (current != null && inc != null && current.isBeatReliable && inc.isBeatReliable &&
-            current.bpm > 0f && inc.bpm > 0f
+        val curBpm = current?.bpm
+        val incBpm = inc?.bpm
+        if (current != null && inc != null && curBpm != null && incBpm != null &&
+            current.isBeatReliable && inc.isBeatReliable &&
+            curBpm > 0f && incBpm > 0f
         ) {
-            val ratio = bestTempoRatio(current.bpm, inc.bpm)
+            val ratio = bestTempoRatio(curBpm, incBpm)
             val pctDiff = abs(ratio - 1f)
             score += when {
                 pctDiff <= 0.04f -> 2.4f
