@@ -8,6 +8,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.mochyy.mochymusic.crossmix.CrossmixAnalysisRepository
+import com.mochyy.mochymusic.crossmix.CrossmixPerformanceRotation
+import com.mochyy.mochymusic.crossmix.CrossmixProfile
 import com.mochyy.mochymusic.crossmix.CrossmixPlan
 import com.mochyy.mochymusic.crossmix.CrossmixPlanner
 import com.mochyy.mochymusic.crossmix.CrossmixRole
@@ -48,6 +50,8 @@ class CrossmixDirector(
         fun processorFor(player: Player): CrossmixTransitionAudioProcessor?
         /** a new player holding the queue, at [index] / [positionMs], paused, at [parameters], not yet prepared */
         fun createIncoming(index: Int, positionMs: Long, parameters: PlaybackParameters): ExoPlayer
+        fun createPerformanceIncoming(index: Int, positionMs: Long, parameters: PlaybackParameters): ExoPlayer =
+            createIncoming(index, positionMs, parameters)
         /** [incoming] becomes the session's player; [outgoing] plays on as the fading side */
         fun promote(incoming: ExoPlayer, outgoing: ExoPlayer)
         /** the outgoing side has finished: let its player go */
@@ -67,6 +71,9 @@ class CrossmixDirector(
         /** the listener's own speed and pitch, which the transition returns to */
         fun baseParameters(): PlaybackParameters
         /** two songs are playing together (true) or the outgoing one has gone (false) */
+        fun onPerformancePlan() = Unit
+        fun onPerformanceStart(incoming: ExoPlayer) = Unit
+        fun onPerformanceHandoff(incoming: ExoPlayer) = Unit
         fun onMixingChanged(mixing: Boolean)
         /** what Crossmix is doing now, in a line, for the settings screen */
         fun onStatus(status: String)
@@ -81,6 +88,9 @@ class CrossmixDirector(
         fun onStartLatencyLearned(ms: Double)
     }
 
+    private val rotation = CrossmixPerformanceRotation()
+    var plannedSegmentStartMs: Long? = null
+        private set
     private var planningJob: Job? = null
     private var lookaheadAnalysisJob: Job? = null
     private var planningKey: String? = null
@@ -121,7 +131,7 @@ class CrossmixDirector(
     // FM may play over the single incoming deck while its tempo settles. Do not
     // confuse that tail of a session with an actual two-deck overlap.
     val isFmTransitionBlocked: Boolean get() =
-        com.mochyy.mochymusic.playback.dj.FmTransitionPolicy.blocks(armed != null, running?.released == false)
+        com.mochyy.mochymusic.playback.dj.FmTransitionPolicy.blocks(armed != null, running?.let { !it.released || it.awaitingEffects } == true)
 
     // wakes a sleeping wait when playback resumes, seeks, or changes speed
     fun nudge() {
@@ -156,8 +166,12 @@ class CrossmixDirector(
         val inProcessor: CrossmixTransitionAudioProcessor,
         val base: PlaybackParameters,
         val automatic: Boolean,
+        val performance: Boolean,
+        val rotate: Boolean,
     ) {
         val jobs = ArrayList<Job>()
+        var recorded = false
+        var awaitingEffects = performance
         var released = false
         var tempoSettled = false
         var lastSetSpeed = 0f
@@ -184,7 +198,7 @@ class CrossmixDirector(
         // while a previous transition still finishes on the player, plan and pre prepare the next track right away for custom mix it transitions so short chained ones are ready befor the cue point
         if (activeRunning != null) {
             if (activeRunning.incoming !== player) return
-            if (custom == null && !activeRunning.released) return
+            if (custom == null && (!activeRunning.released || activeRunning.awaitingEffects)) return
         }
         host.crossmixBlocker(hasCustomTransition = custom != null)?.let { reason ->
             report(reason, quietWhileMixing = true)
@@ -256,6 +270,7 @@ class CrossmixDirector(
     }
 
     fun release() {
+        rotation.clear()
         cancelPending()
         running?.let { abortRunning("service released") }
         retiringJobs.toList().forEach { it.cancel() }
@@ -273,6 +288,7 @@ class CrossmixDirector(
         planningJob = null
         planningKey = null
         fmPlannedBoundary = null
+        plannedSegmentStartMs = null
         restoreSpeed()
         armed?.let(::giveUp)
         // the outgoing side is only armed right before the hand over, so if a transition was called off after that the song plays on untouched
@@ -402,6 +418,7 @@ class CrossmixDirector(
                         outgoing = CrossmixTrackInput(item.mediaId, durationMs, outAnalysis, outText),
                         incoming = CrossmixTrackInput(next.mediaId, 0L, inAnalysis, inText),
                         settings = settings,
+                        history = if (settings.profile == CrossmixProfile.Original) emptyList() else rotation.snapshot(),
                     )
                 }
             }
@@ -422,6 +439,10 @@ class CrossmixDirector(
             plan = fitCustomPreRoll(plan, outgoing.currentPosition, prevEnd)
         }
         val settings = host.settings()
+        if (custom == null && settings.profile == CrossmixProfile.Performance) {
+            plannedSegmentStartMs = plan.inStartMs
+            host.onPerformancePlan()
+        }
         report(
             "${plan.displayLabel} at ${clock(plan.outStartMs.toDouble())}" +
                 (if (custom != null) ", Mix It" else if (settings.style != null && plan.style == settings.style) ", your pick" else "") +
@@ -585,7 +606,11 @@ class CrossmixDirector(
         val initialDelayMs = (BaseDelayMs + max(0.0, drift)).coerceAtMost(400.0)
 
         val parameters = PlaybackParameters((base.speed * effectivePlan.inSpeed).coerceIn(0.25f, 4f), base.pitch)
-        val incoming = runCatching { host.createIncoming(nextIndex, effectivePlan.inStartMs, parameters) }.getOrNull()
+        val incoming = runCatching {
+            if (!hasCustom && plannedSegmentStartMs != null) {
+                host.createPerformanceIncoming(nextIndex, effectivePlan.inStartMs, parameters)
+            } else host.createIncoming(nextIndex, effectivePlan.inStartMs, parameters)
+        }.getOrNull()
         if (incoming == null) {
             report("No se pudo preparar la siguiente pista para CrossMix", quietWhileMixing = true)
             if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
@@ -749,7 +774,13 @@ class CrossmixDirector(
         }
 
         armed = null
-        val session = Running(effectivePlan, outgoing, incoming, outProcessor, inProcessor, base, automatic = !hasCustom)
+        plannedSegmentStartMs = null
+        val settings = host.settings()
+        val session = Running(
+            effectivePlan, outgoing, incoming, outProcessor, inProcessor, base, automatic = !hasCustom,
+            performance = !hasCustom && settings.profile == CrossmixProfile.Performance,
+            rotate = !hasCustom && settings.style == null && settings.profile != CrossmixProfile.Original,
+        )
         running = session
         // the mix owns the outgoing song now: it goes when the mix is over, at whatever speed it had
         speedRamp = null
@@ -757,6 +788,7 @@ class CrossmixDirector(
         planningKey = null
 
         host.promote(incoming, outgoing)
+        if (session.performance) host.onPerformanceStart(incoming)
         incoming.play()
         host.onMixingChanged(true)
         report("Mixing · ${effectivePlan.displayLabel}")
@@ -914,6 +946,16 @@ class CrossmixDirector(
                 abortRunning("recuperación de la transición", recoveringPlayback = true)
                 return
             }
+            // READY and pre-rendered PCM alone do not imply playback. Require actual
+            // movement into the effect window on an unmuted, playing deck.
+            if (session.rotate && !session.recorded &&
+                ((outgoing.isPlaying && outgoing.volume > 0f &&
+                    outgoing.currentPosition - session.outProcessor.currentDelayMs >= plan.outMediaAt(session.outProcessor.firstEffectBeat)) ||
+                 (incoming.isPlaying && incoming.volume > 0f &&
+                    incoming.currentPosition - session.inProcessor.currentDelayMs >= plan.inMediaAt(session.inProcessor.firstEffectBeat)))) {
+                rotation.record(plan.style)
+                session.recorded = true
+            }
             val ended = outgoing.playbackState == Player.STATE_ENDED ||
                 outgoing.playbackState == Player.STATE_IDLE ||
                 (!outgoing.playWhenReady && outgoing.currentPosition >= plan.outStartMs + plan.effectiveLengthBeats * plan.outBeatMs)
@@ -929,6 +971,29 @@ class CrossmixDirector(
         if (running === session) {
             host.onMixingChanged(false)
             letIncomingThrough(session)
+            if (session.performance) {
+                val incoming = session.incoming
+                // Use the playing media clock, excluding the inaudible tempo ramp.
+                val endMs = plan.inMediaAt(plan.effectiveLengthBeats)
+                var stalledAt: Long? = null
+                while (running === session && host.currentPlayer === incoming &&
+                    incoming.playerError == null && incoming.playbackState != Player.STATE_ENDED &&
+                    incoming.playbackState != Player.STATE_IDLE &&
+                    incoming.currentPosition - session.inProcessor.currentDelayMs < endMs) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    stalledAt = if (incoming.playWhenReady && incoming.playbackState == Player.STATE_BUFFERING)
+                        stalledAt ?: now else null
+                    if (AdaptiveCrossmixPolicy.shouldExitStalledOverlap(true, false, stalledAt?.let { now - it } ?: 0L)) {
+                        abortRunning("recuperación de la entrada", recoveringPlayback = true)
+                        return
+                    }
+                    delay(if (incoming.isPlaying) 50L else 250L)
+                }
+                if (running !== session) return
+                session.awaitingEffects = false
+                if (host.currentPlayer === incoming && incoming.playerError == null &&
+                    incoming.playbackState == Player.STATE_READY) host.onPerformanceHandoff(incoming)
+            }
             report("Mixed with ${plan.displayLabel}")
             finishSession(session)
             // Even while relaxTempo eases speed/delay back, allow planning the next track now
@@ -948,7 +1013,7 @@ class CrossmixDirector(
     /** a session is over once the outgoing player is gone and the tempo is the listener's again */
     private fun finishSession(session: Running) {
         if (running !== session) return
-        if (!session.released || !session.tempoSettled) return
+        if (!session.released || session.awaitingEffects || !session.tempoSettled) return
         running = null
         if (planningJob == null) userBaseParameters = null
         // the incoming song is the current one now; plan its own hand-over

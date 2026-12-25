@@ -28,4 +28,11 @@
     <string name="xmix_effect_reverb">Bañado en reverberación</string>
     <string name="xmix_effect_filter">Barrido de filtro</string>
     <string name="xmix_test_title">Probar en esta canción</string>
+    <string name="crossmix_profile_title">Perfil de transición</string>
+    <string name="crossmix_profile_original">Original</string>
+    <string name="crossmix_profile_subtle">DJ Sutil</string>
+    <string name="crossmix_profile_performance">DJ Performance</string>
+    <string name="crossmix_profile_original_desc">Conserva la selección y los tiempos clásicos de CrossMix.</string>
+    <string name="crossmix_profile_subtle_desc">El modo automático alterna mezclas suaves, filtros y ecos.</string>
+    <string name="crossmix_profile_performance_desc">Activa «Efectos creativos» para añadir seis estilos. El modo automático adapta los efectos al ritmo, la energía y las voces.</string>
 </resources>

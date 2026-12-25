@@ -23,6 +23,7 @@ import com.mochyy.mochymusic.constants.CrossmixLength
 import com.mochyy.mochymusic.constants.CrossmixLengthKey
 import com.mochyy.mochymusic.constants.CrossmixMode
 import com.mochyy.mochymusic.constants.CrossmixModeKey
+import com.mochyy.mochymusic.constants.CrossmixProfileKey
 import com.mochyy.mochymusic.constants.CrossmixStuntsKey
 import com.mochyy.mochymusic.constants.CrossmixStyleAuto
 import com.mochyy.mochymusic.constants.CrossmixStyleKey
@@ -31,6 +32,7 @@ import com.mochyy.mochymusic.constants.CrossmixTempoMatchKey
 import com.mochyy.mochymusic.constants.CrossmixTestToolsKey
 import com.mochyy.mochymusic.constants.DefaultTransitionMode
 import com.mochyy.mochymusic.constants.CrossmixAlwaysMixKey
+import com.mochyy.mochymusic.crossmix.CrossmixProfile
 import com.mochyy.mochymusic.crossmix.CrossmixStyle
 import com.mochyy.mochymusic.crossmix.StyleUse
 import com.mochyy.mochymusic.ui.component.SettingsGroup
@@ -214,15 +216,37 @@ private fun CrossmixControls() {
     val (tempoMatch, onTempoMatchChange) = rememberEnumPreference(CrossmixTempoMatchKey, defaultValue = CrossmixTempoMatch.FULL)
     val (stunts, onStuntsChange) = rememberPreference(CrossmixStuntsKey, defaultValue = true)
     val (alwaysMix, onAlwaysMixChange) = rememberPreference(CrossmixAlwaysMixKey, defaultValue = true)
-    val pinned = PinnableStyles.indexOfFirst { it.name == styleName }
+    val (profileName, onProfileNameChange) = rememberPreference(CrossmixProfileKey, defaultValue = CrossmixProfile.Original.name)
+    val profile = CrossmixProfile.from(profileName)
+    val styles = PinnableStyles.filter { profile.offers(it, stunts) }
+    val pinned = styles.indexOfFirst { it.name == styleName }
+
+    Spacer(Modifier.height(16.dp))
+    val title = stringResource(R.string.crossmix_profile_title)
+    ControlHeading(title, stringResource(when (profile) {
+        CrossmixProfile.Original -> R.string.crossmix_profile_original_desc
+        CrossmixProfile.Subtle -> R.string.crossmix_profile_subtle_desc
+        CrossmixProfile.Performance -> R.string.crossmix_profile_performance_desc
+    }))
+    Spacer(Modifier.height(12.dp))
+    LabSelect(
+        options = listOf(
+            stringResource(R.string.crossmix_profile_original),
+            stringResource(R.string.crossmix_profile_subtle),
+            stringResource(R.string.crossmix_profile_performance),
+        ),
+        selectedIndex = profile.ordinal,
+        onSelect = { onProfileNameChange(CrossmixProfile.entries[it].name) },
+        contentDescription = title,
+    )
 
     Spacer(Modifier.height(16.dp))
     ControlHeading(stringResource(R.string.crossmix_style_title), stringResource(R.string.crossmix_style_desc))
     Spacer(Modifier.height(12.dp))
     LabSelect(
-        options = listOf(stringResource(R.string.crossmix_style_auto)) + PinnableStyles.map { it.label },
+        options = listOf(stringResource(R.string.crossmix_style_auto)) + styles.map { it.label },
         selectedIndex = pinned + 1,
-        onSelect = { onStyleNameChange(if (it == 0) CrossmixStyleAuto else PinnableStyles[it - 1].name) },
+        onSelect = { onStyleNameChange(if (it == 0) CrossmixStyleAuto else styles[it - 1].name) },
         contentDescription = stringResource(R.string.crossmix_style_choose),
     )
 

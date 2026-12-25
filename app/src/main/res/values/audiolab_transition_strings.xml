@@ -28,4 +28,11 @@
     <string name="xmix_effect_reverb">Reverb wash</string>
     <string name="xmix_effect_filter">Filter sweep</string>
     <string name="xmix_test_title">Test on this song</string>
+    <string name="crossmix_profile_title">Transition profile</string>
+    <string name="crossmix_profile_original">Original</string>
+    <string name="crossmix_profile_subtle">Subtle DJ</string>
+    <string name="crossmix_profile_performance">DJ Performance</string>
+    <string name="crossmix_profile_original_desc">Keep the classic CrossMix selection and timing.</string>
+    <string name="crossmix_profile_subtle_desc">Auto rotates gentle blends, filters and echoes.</string>
+    <string name="crossmix_profile_performance_desc">Enable stunts for six extra styles. Auto matches effects to the beat, energy and vocals.</string>
 </resources>

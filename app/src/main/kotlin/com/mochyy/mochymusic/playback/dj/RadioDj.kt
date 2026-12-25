@@ -103,6 +103,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         return TemporalChoice(key, phrases.size, phrases[index], band, index)
     }
     private var lastBlocked: String? = null
+    private val performanceHandoff = FmPerformanceHandoff()
+
+    fun onPerformanceStart(key: String?) {
+        if (openingEnabled()) performanceHandoff.begin(key, transportEpoch, SystemClock.elapsedRealtime())
+    }
+
+    fun onPerformanceHandoff(key: String?) {
+        performanceHandoff.release(key, transportEpoch, SystemClock.elapsedRealtime())
+    }
+
     private var transitionKey: String? = null
     private var preparingTransition = false
     private var pausedDeck: ExoPlayer? = null
@@ -346,6 +356,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
 
     /** Called on the service main thread. Release only the pause owned by FM. */
     fun disableByUser() {
+        performanceHandoff.clear()
         replies.clear()
         val deck = pausedDeck
         val resume = deck != null && deck === target &&
@@ -365,6 +376,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var transportEpoch = 0L
     fun cancelForTransport(discardReplies: Boolean = false, incomingMediaId: String? = null) {
         if (discardReplies) { replies.clear(); explicitPause = null; explicitResume = null }
+        performanceHandoff.clear()
         transportEpoch++
         cancelStaging(keepReservation = !discardReplies && incomingMediaId != null &&
             reservedSong?.mediaId == incomingMediaId)
@@ -594,7 +606,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val announceSongs = prefs.getBoolean("announceSongs", true)
         val announceGreeting = prefs.getBoolean("fmGreeting", false)
         fun inAnnouncementWindow() = FmLyraReliability.songWindow(player.currentPosition, opening, allowTransitionPreparation) ||
-            FmLyraReliability.arrivalWindow(arrivalKey == key, SystemClock.elapsedRealtime(), arrivalUntil)
+            FmLyraReliability.arrivalWindow(arrivalKey == key, SystemClock.elapsedRealtime(), arrivalUntil) ||
+            performanceHandoff.inWindow(key, transportEpoch, SystemClock.elapsedRealtime(),
+                allowTransitionPreparation && lastBlocked == "Esperando transición")
         val inSongWindow = inAnnouncementWindow()
         if (!inSongWindow && reservedSong?.mediaId == id && reservedSong?.fromKey != key) cancelStaging()
         val songPending = inSongWindow && FmLyraReliability.songEligible(lyraKind != null, announceSongs,

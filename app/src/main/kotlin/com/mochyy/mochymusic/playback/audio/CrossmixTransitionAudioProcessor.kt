@@ -61,7 +61,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val script: Script,
         val generation: Int,
         val preserveDelayAndHistory: Boolean,
-    )
+        val accent: CrossmixPerformanceAccents?,
+    ) {
+        @Volatile var firstEffectBeat = Float.NaN
+        val rendered get() = firstEffectBeat.isFinite()
+        @Volatile var accentCancelled = false
+    }
+
+    /** PCM evidence for this exact arm only. The director also checks playback and position. */
+    val firstEffectBeat: Float get() = armedScript?.firstEffectBeat ?: Float.NaN
+    val renderedEffect: Boolean get() = armedScript?.rendered == true
 
     @Volatile private var armedScript: ArmedScript? = null
     private var nextArmGeneration = 0
@@ -117,7 +126,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         clockCorrectionMs = 0.0
         targetDelayMs = 0.0
         val gen = ++nextArmGeneration
-        armedScript = ArmedScript(script, gen, preserveDelayAndHistory)
+        val accent = if (script.transport == null && script.mixIt == null && script.style.isPerformance) {
+            CrossmixPerformanceAccents.prepare(script.role, script.style, sampleRate, script.mediaPerBeatMs)
+        } else null
+        armedScript = ArmedScript(script, gen, preserveDelayAndHistory, accent)
         idle = false
     }
 
@@ -254,7 +266,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 return
             }
             inputBuffer.order(ByteOrder.nativeOrder())
-            dsp.render(inputBuffer, output, frames, channels, active, armed.generation)
+            dsp.render(inputBuffer, output, frames, channels, armed)
             output.flip()
             if (active.role == CrossmixRole.Outgoing && !currentBeat.isNaN() && currentBeat > active.endBeat &&
                 armedScript?.generation == armed.generation
@@ -282,6 +294,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         clockValid = false
         // a discontinuity after the transition has been heard ends it for this side, so the track carries on untouched rather than replaying the transition from wherever it landed
         if (scriptHeard) {
+            armedScript?.accentCancelled = true
             if (script?.role == CrossmixRole.Incoming) clear() else fadingOut = true
         }
     }
@@ -458,7 +471,9 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             }
         }
 
-        fun render(input: ByteBuffer, output: ByteBuffer, frames: Int, channelCount: Int, s: Script, generation: Int) {
+        fun render(input: ByteBuffer, output: ByteBuffer, frames: Int, channelCount: Int, armed: ArmedScript) {
+            val s = armed.script
+            val generation = armed.generation
             val sr = rate.toDouble()
             var processed = 0
             while (processed < frames) {
@@ -506,7 +521,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     noiseLevel = params.noiseLevel
                     started = true
                 }
-                renderBlock(input, output, block, channelCount, s, beat)
+                renderBlock(input, output, block, channelCount, armed, beat)
                 processed += block
                 mediaFrame += block
             }
@@ -537,7 +552,20 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             clockCorrectionMs = if (abs(clockMs - expected) < 5_000.0) 0.0 else expected + 250.0 - clockMs
         }
 
-        private fun renderBlock(input: ByteBuffer, output: ByteBuffer, block: Int, channelCount: Int, s: Script, beat: Float) {
+        private fun renderBlock(input: ByteBuffer, output: ByteBuffer, block: Int, channelCount: Int, armed: ArmedScript, beat: Float) {
+            val s = armed.script
+            val performance = s.style.isPerformance && s.transport == null && s.mixIt == null && beat.isFinite()
+            val outgoing = s.role == CrossmixRole.Outgoing
+            val accent = if (performance && !armed.accentCancelled && armed.accent?.rate == rate) armed.accent else null
+            val swapFrame = if (accent == null) 0 else ((beat - s.swapBeat) * s.mediaPerBeatMs * rate / 1_000.0).roundToInt()
+            // Taper even the wet returns within the scripted window. No extra PCM after EOS.
+            val tail = if (performance && outgoing) (s.lengthBeats - beat).coerceIn(0f, 1f) else 1f
+            // The two independently queued decks can carry correlated peaks. Divide the
+            // instantaneous ceiling smoothly between them, in addition to the joint limiter.
+            val share = if (performance) {
+                val progress = (beat / s.lengthBeats).coerceIn(0f, 1f)
+                if (outgoing) 1f - progress else progress
+            } else 1f
             val sr = rate.toFloat()
             val inv = 1f / block
             val musicalBeatFrames = s.musicalBeatMs * rate / 1_000.0
@@ -635,7 +663,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         val seam = (0.003 * rate)
                         if (offset > loopFrames - seam) {
                             val t = ((offset - (loopFrames - seam)) / seam).toFloat()
-                            val head = loopStart + (offset - (loopFrames - seam))
+                            val head = if (performance) loopStart + (offset - loopFrames)
+                                else loopStart + (offset - (loopFrames - seam))
                             l = l * (1f - t) + readHistory(historyL, head) * t
                             r = r * (1f - t) + readHistory(historyR, head) * t
                         }
@@ -753,6 +782,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     mixL += band; mixR += band
                 }
 
+                if (accent != null) {
+                    val hit = accent.sample(swapFrame + i)
+                    mixL += hit
+                    mixR += hit
+                }
+                if (tail < 1f) {
+                    mixL *= tail
+                    mixR *= tail
+                }
+
                 // width, then an equal-power pan
                 if (width != 1f) {
                     val mid = (mixL + mixR) * 0.5f
@@ -783,7 +822,22 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 duck += (want - duck) * (if (want < duck) attack else release)
                 mixL *= duck; mixR *= duck
 
+                if (performance && share < 1f && !finishing && !fadingOut) {
+                    val cap = 0.98f * share
+                    if (cap <= 0f) {
+                        mixL = 0f
+                        mixR = 0f
+                    } else if (level * duck > Knee * cap) {
+                        val scale = limit(level * duck / cap) * cap / (level * duck)
+                        mixL *= scale
+                        mixR *= scale
+                    }
+                }
                 mixL = limit(mixL); mixR = limit(mixR)
+                if (!armed.rendered && beat > 0f && beat <= s.lengthBeats && !finishing && !fadingOut &&
+                    s.transport == null && s.mixIt == null && max(abs(mixL), abs(mixR)) > 0.001f &&
+                    (gain < 0.999f || echoSend > 0.001f || reverbSend > 0.001f || bassCutMix > 0.001f || hpOn || lpOn)
+                ) armed.firstEffectBeat = beat
                 if (mixL.isNaN() || mixR.isNaN()) { mixL = 0f; mixR = 0f; clearState() }
                 output.putShort((mixL * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())
                 if (channelCount == 2) output.putShort((mixR * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())

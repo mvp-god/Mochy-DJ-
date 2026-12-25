@@ -116,7 +116,17 @@ enum class CrossmixStyle(
     BreakdownBridge("Breakdown bridge", false, false, intArrayOf(16, 24), tailBeats = 4),
     ThunderDrop("Thunder drop", false, true, intArrayOf(8, 16), tailBeats = 12, use = StyleUse.Lift),
     FarAway("Fade to far", false, false, intArrayOf(8, 16), tailBeats = 8, use = StyleUse.Everyday),
-    Dampen("Dampen", false, false, intArrayOf(8, 16), tailBeats = 6, use = StyleUse.Everyday);
+    Dampen("Dampen", false, false, intArrayOf(8, 16), tailBeats = 6, use = StyleUse.Everyday),
+
+    // Continuous variants. The drop is at the bass swap, with room to resolve before EOS.
+    SignatureEchoDrop("Signature echo drop", true, false, intArrayOf(8, 16), use = StyleUse.Everyday),
+    ReverseCymbal("Reverse cymbal", true, false, intArrayOf(8, 16), use = StyleUse.Everyday),
+    DrumRollRelease("Drum roll release", true, false, intArrayOf(8, 16), use = StyleUse.Everyday),
+    ClubSweep("Club sweep", true, false, intArrayOf(8, 16), use = StyleUse.Everyday),
+    AtmosphericDrop("Atmospheric drop", true, false, intArrayOf(16, 24), use = StyleUse.Everyday),
+    BeatLoopImpact("Beat loop impact", true, false, intArrayOf(8, 16), use = StyleUse.Everyday);
+
+    val isPerformance: Boolean get() = ordinal >= SignatureEchoDrop.ordinal
 
     /** the beat the low end changes hands and the next song's landing is heard: the end for a drop, otherwise up to two bars before it */
     fun swapAt(length: Int): Int = if (entersAtEnd) length else length - min(8, length / 2)
@@ -407,6 +417,54 @@ enum class CrossmixStyle(
             } else {
                 out.gain = fadeIn(ramp(p, 0f, 0.3f))
                 out.lowCutHz = entryHighPass(p, 500f, 0.4f)
+            }
+
+            SignatureEchoDrop, ReverseCymbal, DrumRollRelease, ClubSweep, AtmosphericDrop, BeatLoopImpact -> {
+                val rise = smooth(ramp(beat, 0f, swap))
+                if (outgoing) {
+                    val release = smooth(ramp(beat, swap, length))
+                    out.gain = (1f - 0.42f * rise) * (1f - release)
+                    when (this) {
+                        SignatureEchoDrop -> {
+                            out.highCutHz = sweepDown(rise, OpenHz, 2_800f)
+                            out.echoSend = 0.38f * ramp(beat, swap - 2f, swap - 1f) * cutAt(beat, swap)
+                            out.echoBeats = 0.5f
+                            out.echoTone = 0.38f
+                            out.echoFeedback = 0.36f
+                        }
+                        ReverseCymbal -> out.highCutHz = sweepDown(rise, OpenHz, 1_400f)
+                        DrumRollRelease -> out.lowCutHz = sweepUp(rise * rise, 20f, 750f)
+                        ClubSweep -> {
+                            out.lowCutHz = sweepUp(rise, 20f, 1_300f)
+                            out.echoBeats = 0.25f
+                            out.echoTone = 0.45f
+                            out.echoFeedback = 0.24f
+                            out.echoSend = 0.22f * rise * cutAt(beat, swap)
+                        }
+                        AtmosphericDrop -> {
+                            out.highCutHz = sweepDown(rise, OpenHz, 1_000f)
+                            out.reverbSend = 0.52f * rise * (1f - ramp(beat, swap - 1f, swap))
+                            out.reverbSize = 0.70f
+                        }
+                        BeatLoopImpact -> {
+                            if (beat >= swap - 2f && beat < length) {
+                                out.deck = FxParams.Deck.Loop
+                                out.deckAmount = 1f
+                                out.deckMark = swap - 3f
+                            }
+                            out.gain *= 1f - smooth(ramp(beat, swap - 0.25f, swap + 0.5f))
+                        }
+                        else -> Unit
+                    }
+                } else {
+                    val landed = smooth(ramp(beat, swap, length))
+                    out.gain = rise * (0.8f + 0.2f * landed)
+                    if (this == AtmosphericDrop) {
+                        out.highCutHz = sweepUp(rise, 950f, OpenHz)
+                    } else {
+                        out.lowCutHz = entryHighPass(p, 600f, swapShare)
+                    }
+                }
             }
 
             ThunderDrop -> if (outgoing) {

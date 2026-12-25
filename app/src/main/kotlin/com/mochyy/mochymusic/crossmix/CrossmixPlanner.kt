@@ -113,6 +113,7 @@ object CrossmixPlanner {
         outgoing: CrossmixTrackInput,
         incoming: CrossmixTrackInput,
         settings: CrossmixSettings = CrossmixSettings.Default,
+        history: List<CrossmixStyle> = emptyList(),
     ): CrossmixPlan {
         val out = outgoing.analysis
         val inc = incoming.analysis
@@ -120,8 +121,20 @@ object CrossmixPlanner {
         val windowStart = (outgoing.durationMs - MaxLeadMs).coerceAtLeast(0L)
 
         // nothing to plan around: a plain fade, or with always mix on, a real blend counted in seconds
-        fun noPlan() = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings) else smoothFade(outgoing, incoming, naturalEnd, settings)
+        fun noPlan(): CrossmixPlan {
+            val fallback = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings)
+                else smoothFade(outgoing, incoming, naturalEnd, settings)
+            // Same sixteen-beat window, swap and speed. Never guess a tempo or add a hit.
+            return if (settings.profile != CrossmixProfile.Original && settings.style == null &&
+                history.lastOrNull() == fallback.style
+            ) fallback.copy(style = CrossmixStyle.SilkBlend) else fallback
+        }
         if (out == null || !out.isBeatReliable) return noPlan()
+        // Reject a partial/corrupt grid before barStartsMs indexes the beat array.
+        if (settings.profile != CrossmixProfile.Original &&
+            (out.barBeats.any { it !in out.beatsMs.indices } ||
+                (inc != null && inc.barBeats.any { it !in inc.beatsMs.indices }))
+        ) return noPlan()
         val outGrid = out.localGrid((naturalEnd - 12_000L).coerceAtLeast(0L)) ?: return noPlan()
 
         val maxSpeedUp = if (settings.stretches) settings.tempoMatch.maxSpeedUp else NoStretchSpeedUp
@@ -178,6 +191,18 @@ object CrossmixPlanner {
                     // Tempo compatibility does not guarantee a local beat lock. Recheck the
                     // duration against the actual match, so unmatched blends stay short.
                     if (!style.entersAtEnd && !overlapFits(length, length * period, match != null, calmMatch && match != null, settings)) continue
+                    if (style.isPerformance) {
+                        // Check the actual phrase, not just an average over the entire outro.
+                        val lastBars = outVoice.average(exit.swapMs - 2 * period, exit.swapMs.toDouble())
+                        val landingBeat = match?.inBeatMs ?: continue
+                        val entry = inVoice.average(landing.timeMs - 2 * landingBeat, landing.timeMs + landingBeat)
+                        val maxVoice = when (style) {
+                            CrossmixStyle.DrumRollRelease, CrossmixStyle.BeatLoopImpact -> 0.28f
+                            CrossmixStyle.AtmosphericDrop -> 0.42f
+                            else -> 0.55f
+                        }
+                        if (max(lastBars, entry) > maxVoice) continue
+                    }
                     val inBeat = match?.inBeatMs ?: period
                     // heard from the start of a blend, or from the hand-over for a drop; up to a bar of silent run-up before that, so the beat is locked before anyone hears it
                     val heardFrom = if (style.entersAtEnd) length.toFloat() else 0f
@@ -217,23 +242,27 @@ object CrossmixPlanner {
         }
 
         // the listener's own style first; when it can't play here (it needs a beat match these two don't have), the planner picks as usual
-        settings.style?.let { consider(it, picked = true) }
+        settings.style?.takeIf { settings.profile.offers(it, settings.stunts) }?.let { consider(it, picked = true) }
         if (candidates.isEmpty()) {
             for (style in CrossmixStyle.entries) {
-                if (style.use == StyleUse.Flavour) continue
-                if (!settings.stunts && style.use != StyleUse.Everyday) continue
+                if (!settings.profile.allowsAutomatic(style, settings.stunts)) continue
                 consider(style, picked = false)
             }
         }
 
         if (candidates.isEmpty()) return noPlan()
         // best fit wins, a dead heat goes to the longer then earlier-listed style so the pick never depends on search order
-        return candidates.maxWith(
-            compareBy<Candidate> { it.score }
-                .thenBy { it.plan.lengthBeats }
-                .thenByDescending { it.plan.style.ordinal }
-                .thenBy { it.plan.outStartMs }
-        ).plan
+        val ranking = compareBy<Candidate> { it.score }
+            .thenBy { it.plan.lengthBeats }
+            .thenByDescending { it.plan.style.ordinal }
+            .thenBy { it.plan.outStartMs }
+        if (settings.profile == CrossmixProfile.Original || settings.style != null) return candidates.maxWith(ranking).plan
+        val finalists = candidates.groupBy { it.plan.style }.mapValues { it.value.maxWith(ranking) }
+        val selected = CrossmixPerformancePolicy.choose(
+            finalists.mapValues { it.value.score }, history,
+            seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
+        )
+        return finalists[selected]?.plan ?: noPlan()
     }
 
     /** where a song's voice is, 0..1: from synced lyrics if it has them, else the analyser's lead curve (a good guess), else a middling guess */
@@ -401,6 +430,13 @@ object CrossmixPlanner {
             CrossmixStyle.TapeStop -> 0.2f - delta * 0.6f + out.vibe.energy * 0.3f
             CrossmixStyle.PowerDown -> 0.15f - delta * 0.9f + (if (out.vibe.minor) 0.2f else 0f)
             CrossmixStyle.Downlifter -> 0.15f - delta * 1.3f
+            // All six require a locked local grid, including a verified incoming beat.
+            CrossmixStyle.SignatureEchoDrop -> if (inEnergy >= 0.38f) 3.1f + abs(delta) else -10f
+            CrossmixStyle.ReverseCymbal -> if (delta >= -0.15f && inEnergy >= 0.4f) 2.95f + delta else -10f
+            CrossmixStyle.DrumRollRelease -> if (dance >= 0.48f && inEnergy >= 0.5f) 2.7f + dance else -10f
+            CrossmixStyle.ClubSweep -> if (dance >= 0.42f) 2.5f + dance else -10f
+            CrossmixStyle.AtmosphericDrop -> if (!clash && inEnergy <= 0.6f) 3f + calm else -10f
+            CrossmixStyle.BeatLoopImpact -> if (dance >= 0.55f && inEnergy >= 0.45f) 2.55f + dance else -10f
             // flavour styles are never picked by the planner
             else -> -10f
         }

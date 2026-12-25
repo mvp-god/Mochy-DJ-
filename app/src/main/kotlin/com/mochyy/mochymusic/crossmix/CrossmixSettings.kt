@@ -15,6 +15,7 @@ data class CrossmixSettings(
     val alwaysMix: Boolean = true,
     /** false on a phone that wouldn't play a song at another speed: only songs already at one tempo lock, through the delay line */
     val stretches: Boolean = true,
+    val profile: CrossmixProfile = CrossmixProfile.Original,
 ) {
     companion object {
         val Default = CrossmixSettings()
