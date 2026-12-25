@@ -836,7 +836,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 // the two songs play on two tracks that android adds together after this, so each side keeps the pair under the ceiling, tails included
                 val level = max(abs(mixL), abs(mixR))
                 if (!level.isNaN()) peak += (level - peak) * (if (level > peak) attack else release)
-                val want = if (performance) {
+                val want = if (performance && share > 0f && share < 1f && !finishing && !fadingOut) {
                     CrossmixMasterBalance.coordinatedDuckGain(peak, partner, Ceiling)
                 } else {
                     val together = sqrt(peak * peak + partner * partner)

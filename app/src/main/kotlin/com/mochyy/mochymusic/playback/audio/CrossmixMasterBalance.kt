@@ -57,9 +57,11 @@ internal object CrossmixMasterBalance {
     ): Float {
         val a = if (selfPeak.isFinite()) abs(selfPeak) else 0f
         val b = if (partnerPeak.isFinite()) abs(partnerPeak) else 0f
-        val correlated = a + b
         val rms = sqrt(a * a + b * b)
-        val effective = max(rms, correlated * 0.92f)
-        return if (effective > ceiling && effective > 0.0001f) (ceiling / effective).coerceIn(0.25f, 1f) else 1f
+        val rmsGain = if (rms > ceiling && rms > 0.0001f) ceiling / rms else 1f
+        val correlated = a + b
+        val corrCeiling = max(ceiling, JointCeiling)
+        val corrGain = if (a > 0.001f && b > 0.001f && correlated > corrCeiling) corrCeiling / correlated else 1f
+        return kotlin.math.min(rmsGain, corrGain).coerceIn(0.25f, 1f)
     }
 }
