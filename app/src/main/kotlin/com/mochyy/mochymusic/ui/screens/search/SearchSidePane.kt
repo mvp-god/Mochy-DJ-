@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -46,6 +47,7 @@ import com.mochyy.mochymusic.ui.component.navigateToTab
 import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.OnlineSearchSuggestionViewModel
+import com.mochyy.mochymusic.viewmodels.hasRemoteSearchSource
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.module.catalog.MediaUrlParser
 import com.mochyy.mochymusic.ui.component.LocalMenuState
@@ -81,12 +83,17 @@ fun SearchSidePane(
     val pauseSearchHistory by rememberPreference(PauseSearchHistoryKey, defaultValue = false)
     val offlineMode by rememberPreference(OfflineModeKey, defaultValue = false)
     val catalogAvailable by com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.collectAsState()
-    val localOnlySearch = offlineMode || !catalogAvailable
+    val routePlan by com.mochyy.mochymusic.modules.graph.AppRoutes.plan.collectAsState()
+    val svcVersion by com.mochyy.mochymusic.backend.ServiceIntegrationBackend.stateVersion.collectAsState()
+    val localOnlySearch = remember(offlineMode, catalogAvailable, routePlan, svcVersion) {
+        offlineMode || !hasRemoteSearchSource()
+    }
     val profilePicStr by rememberPreference(ProfilePicUriKey, defaultValue = "")
 
     val suggestionViewModel: OnlineSearchSuggestionViewModel = hiltViewModel()
     val suggestionState by suggestionViewModel.viewState.collectAsState()
     LaunchedEffect(query.text) { suggestionViewModel.query.value = query.text }
+    DisposableEffect(suggestionViewModel) { onDispose { suggestionViewModel.query.value = "" } }
 
     val listState = rememberLazyListState()
     val glassState = remember { GlassState() }
@@ -96,7 +103,13 @@ fun SearchSidePane(
     val commit: (String) -> Unit = { raw ->
         val text = raw.trim()
         if (text.isNotEmpty()) {
+            onQueryChange(TextFieldValue(text, TextRange(text.length)))
             focusManager.clearFocus()
+            if (!pauseSearchHistory) {
+                coroutineScope.launch(Dispatchers.IO) {
+                    database.transaction { recordSearchHistory(text) }
+                }
+            }
             if (!localOnlySearch) {
                 when (val parsed = MediaUrlParser.parse(text)) {
                     is MediaUrlParser.ParsedUrl.Track ->
@@ -110,11 +123,6 @@ fun SearchSidePane(
                     null -> navController.navigate(searchRoute(text)) {
                         popUpTo(Screens.Search.route)
                         launchSingleTop = true
-                    }
-                }
-                if (!pauseSearchHistory) {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        database.query { insert(SearchHistory(query = text)) }
                     }
                 }
             }
@@ -145,11 +153,11 @@ fun SearchSidePane(
             SearchActiveContent(
                 listState = listState,
                 query = query.text,
-                state = suggestionState,
+                state = suggestionState.copy(history = if (pauseSearchHistory) emptyList() else suggestionState.history),
                 onFill = { text -> onQueryChange(TextFieldValue(text, TextRange(text.length))) },
                 onSubmit = commit,
                 onDeleteHistory = { entry ->
-                    coroutineScope.launch(Dispatchers.IO) { database.query { delete(entry) } }
+                    coroutineScope.launch(Dispatchers.IO) { database.transaction { deleteSearchHistoryMatching(entry.query) } }
                 },
                 navController = navController,
                 topPadding = searchTopBarHeight(withTitle = true),

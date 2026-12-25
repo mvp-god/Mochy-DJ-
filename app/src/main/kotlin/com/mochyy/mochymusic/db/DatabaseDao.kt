@@ -1484,6 +1484,18 @@ interface DatabaseDao {
     @Query("SELECT * FROM search_history WHERE `query` LIKE :query || '%' ORDER BY id DESC")
     fun searchHistory(query: String = ""): Flow<List<SearchHistory>>
 
+    @Query("DELETE FROM search_history WHERE lower(trim(`query`)) = lower(trim(:query))")
+    fun deleteSearchHistoryMatching(query: String)
+
+    @Transaction
+    fun recordSearchHistory(query: String) {
+        val text = query.trim()
+        if (text.isBlank()) return
+        deleteSearchHistoryMatching(text)
+        insert(SearchHistory(query = text))
+    }
+
+
     @Transaction
     @Query("DELETE FROM search_history")
     fun clearSearchHistory()
