@@ -123,4 +123,11 @@ class FmLyraReliabilityTest {
         assertFalse(FmLyraReliability.songWindow(18_001, false, true))
         assertTrue(FmLyraReliability.songWindow(0, true, false))
     }
+    @Test fun arrivalWindowIsIndependentOfSongPositionAndBoundedBySession() {
+        assertFalse(FmLyraReliability.songWindow(100_000L, false, false))
+        assertTrue(FmLyraReliability.arrivalWindow(true, 2_000L, 21_000L))
+        assertFalse(FmLyraReliability.arrivalWindow(false, 2_000L, 21_000L))
+        assertFalse(FmLyraReliability.arrivalWindow(true, 21_001L, 21_000L))
+        assertFalse(FmLyraReliability.arrivalWindow(true, 0L, 0L))
+    }
 }

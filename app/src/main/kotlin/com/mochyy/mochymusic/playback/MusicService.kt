@@ -482,14 +482,70 @@ class MusicService :
     private val lyraSessions = com.mochyy.mochymusic.playback.dj.LyraSession()
     internal val lyraSession get() = lyraSessions.state
     internal val lyraSessionCompleted get() = lyraSessions.completed
+    private var deferredLyraQueue: Pair<Long, Queue>? = null
+    private data class UnownedLyraOpening(val id: Long, val queue: Queue, val mediaId: String)
+    private var unownedLyraOpening: UnownedLyraOpening? = null
     internal fun selectingLyraSession(): Long {
-        val id = lyraSessions.selecting()
-        // The UI can disappear during queue construction; a failed or remote handoff must not strand the window.
-        scope.launch { delay(25_000L); lyraSessions.finishSelection(id) }
-        return id
+        lyraSessions.state.value?.id?.let(::cancelLyraSession)
+        deferredLyraQueue?.let { com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.discard(it.second) }
+        deferredLyraQueue = null
+        unownedLyraOpening = null
+        return lyraSessions.selecting()
     }
     internal fun finishLyraSelection(id: Long) = lyraSessions.finishSelection(id)
-    internal fun skipLyraSession(id: Long) { radioDj?.skipOpening(id) }
+
+    private fun currentUnownedOpening(id: Long): UnownedLyraOpening? = unownedLyraOpening?.takeIf {
+        it.id == id && it.queue === currentQueue && playerInitialized.value &&
+            player.currentMediaItem?.mediaId == it.mediaId && !player.playWhenReady
+    }
+
+    internal fun skipLyraSession(id: Long) {
+        deferredLyraQueue?.takeIf { it.first == id }?.let { pending ->
+            deferredLyraQueue = null
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.discard(pending.second)
+            lyraSessions.close(id)
+            playQueue(pending.second, playWhenReady = true)
+            return
+        }
+        currentUnownedOpening(id)?.let { opening ->
+            unownedLyraOpening = null
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.consume(opening.mediaId)
+            if (requestAudioFocus() || mixWithOtherApps) {
+                player.play()
+                lyraSessions.continueWithoutVoice(id, opening.mediaId)
+            } else lyraSessions.close(id)
+            return
+        }
+        radioDj?.skipOpening(id)
+    }
+    internal fun retryLyraSession(id: Long) {
+        deferredLyraQueue?.takeIf { it.first == id }?.let { pending ->
+            if (!lyraSessions.retry(id)) return
+            deferredLyraQueue = null
+            playQueue(pending.second, playWhenReady = true)
+            return
+        }
+        currentUnownedOpening(id)?.let { opening ->
+            if (!lyraSessions.retry(id)) return
+            val owned = requestAudioFocus() && radioDj?.startOpening(player, fmPlaybackEntry.key(opening.mediaId)) == true
+            if (owned) unownedLyraOpening = null
+            else lyraSessions.fail(id, "La salida de voz todavía no está disponible. Comprueba los ajustes de Lyra y la ruta de audio.")
+            return
+        }
+        radioDj?.retryOpening(id)
+    }
+    internal fun cancelLyraSession(id: Long) {
+        deferredLyraQueue?.takeIf { it.first == id }?.let {
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.discard(it.second)
+            deferredLyraQueue = null
+        }
+        unownedLyraOpening?.takeIf { it.id == id }?.let {
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.consume(it.mediaId)
+            unownedLyraOpening = null
+        }
+        radioDj?.cancelOpening(id)
+        lyraSessions.close(id)
+    }
     private var lyraListening = false
     private var fmCallActive = false
     internal fun queueLyraReply(text: String) {
@@ -2704,6 +2760,22 @@ class MusicService :
             return
         }
 
+        // A blocked, explicit Lyra request must not silently start the song.
+        val explicitLyra = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.pendingSelection(queue)
+        if (explicitLyra != null && lyraSessions.state.value?.id != explicitLyra) {
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.discard(queue)
+            return
+        }
+        deferredLyraQueue?.takeIf { it.second !== queue }?.let {
+            com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.discard(it.second)
+            lyraSessions.close(it.first)
+            deferredLyraQueue = null
+        }
+        unownedLyraOpening?.takeIf { it.queue !== queue }?.let {
+            lyraSessions.close(it.id)
+            unownedLyraOpening = null
+        }
+
         // Only a new Lyra request may bypass the normal blend. Search and transport
         // actions retain their existing fade; active Crossmix always takes priority.
         if (playWhenReady && !lyraListening && castConnectionHandler?.isCasting?.value != true &&
@@ -2717,6 +2789,12 @@ class MusicService :
                 startQueue(queue, playWhenReady = true)
                 return
             }
+        }
+
+        if (playWhenReady && explicitLyra != null) {
+            deferredLyraQueue = explicitLyra to queue
+            lyraSessions.fail(explicitLyra, "La locución no está disponible. Comprueba que Lyra está activa y que la salida de audio permite voz.")
+            return
         }
 
         // a song picked while another plays crosses over with blend skips on; otherwise the old one dips while the new one is read and fetched, then makes way
@@ -2848,12 +2926,27 @@ class MusicService :
     private fun preparePickedItem(play: Boolean, opening: Boolean) {
         player.prepare()
         val owned = opening && radioDj?.startOpening(player, fmPlaybackEntry.key(player.currentMediaItem?.mediaId)) == true
-        if (!owned) player.playWhenReady = play
+        if (!owned) {
+            val mediaId = player.currentMediaItem?.mediaId
+            val selection = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.selection(mediaId)
+            if (opening && selection != null && mediaId != null && lyraSessions.state.value?.id == selection) {
+                unownedLyraOpening = UnownedLyraOpening(selection, currentQueue, mediaId)
+                val metadata = player.currentMediaItem?.mediaMetadata
+                lyraSessions.open(metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), selection)
+                lyraSessions.fail(selection, "No se pudo iniciar la voz. Puedes reintentar o continuar sin presentación.")
+            } else player.playWhenReady = play
+        }
     }
 
     private fun reserveOpening(play: Boolean, id: String?, position: Long): Boolean {
         val registered = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(id) != null
-        if (lyraListening || !registered || !play || radioDj?.openingEnabled() != true) return false
+        if (!registered || !play) return false
+        val explicit = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.selection(id) != null
+        if (explicit && position == 0L) {
+            player.pause()
+            return true // The explicit selection holds first sample until voice or a user decision.
+        }
+        if (lyraListening || radioDj?.openingEnabled() != true) return false
         // A plan can re-arm while the native provider loads the queue. Only discard an unstarted plan.
         if (crossmixDirectorInit && crossmixDirector.isArmingOrRunning && !crossmixDirector.isTransitioning &&
             !isCrossfading && !transport.isFading && castConnectionHandler?.isCasting?.value != true &&
@@ -4111,6 +4204,11 @@ class MusicService :
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 
+        // A direct user transport action overrides a pending manual pre-roll decision.
+        if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+            unownedLyraOpening?.let { cancelLyraSession(it.id) }
+            deferredLyraQueue?.let { cancelLyraSession(it.first) }
+        }
         if (playWhenReady) lyraResumeGuard = null
         if (playWhenReady && castConnectionHandler?.isCasting?.value == true) {
             radioDj?.cancelForTransport()
@@ -6034,6 +6132,11 @@ class MusicService :
         reason: Int
     ) {
         // A timeline/index adjustment for the same recording is not a transport action.
+        if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+            oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId) {
+            unownedLyraOpening?.let { cancelLyraSession(it.id) }
+        }
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) deferredLyraQueue?.let { cancelLyraSession(it.first) }
         if (com.mochyy.mochymusic.playback.dj.FmPlaybackEntry.shouldCancel(
                 oldPosition.mediaItem?.mediaId, newPosition.mediaItem?.mediaId,
                 reason == Player.DISCONTINUITY_REASON_SEEK,

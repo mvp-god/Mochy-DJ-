@@ -18,12 +18,12 @@ internal enum class LyraPresentationMode(val opensPlayer: Boolean) {
     }
 }
 
-internal data class LyraSessionCompletion(val id: Long, val mediaId: String)
+internal data class LyraSessionCompletion(val id: Long, val mediaId: String, val voiced: Boolean = true)
 
-internal enum class LyraSessionStage { SELECTING, CONTEXT, VOICE, READY, SPEAKING }
+internal enum class LyraSessionStage { SELECTING, CONTEXT, VOICE, READY, SPEAKING, ERROR }
 internal data class LyraSessionFrame(
     val id: Long, val stage: LyraSessionStage, val title: String, val artist: String,
-    val script: String = "", val source: String = ""
+    val script: String = "", val source: String = "", val error: String = ""
 )
 
 /** Owned by the service on the main thread. A disposed or replaced request cannot dismiss its successor. */
@@ -41,7 +41,10 @@ internal class LyraSession {
         return id
     }
     fun open(title: String, artist: String, selectionId: Long? = null): Long {
-        val pending = frames.value?.takeIf { it.stage == LyraSessionStage.SELECTING }
+        val pending = frames.value?.takeIf {
+            it.stage == LyraSessionStage.SELECTING ||
+                selectionId != null && it.id == selectionId && it.stage == LyraSessionStage.CONTEXT
+        }
         // A late queue may not overwrite a newer command's preparation window.
         if (selectionId != null && pending?.id != selectionId) return selectionId
         val id = pending?.id ?: ++sequence
@@ -50,9 +53,33 @@ internal class LyraSession {
     }
     fun advance(id: Long, stage: LyraSessionStage, script: String? = null, source: String? = null) {
         val old = frames.value ?: return
-        if (old.id == id && stage.ordinal == old.stage.ordinal + 1)
+        if (old.id == id && stage != LyraSessionStage.ERROR && stage.ordinal == old.stage.ordinal + 1)
             frames.value = old.copy(stage = stage, script = script ?: old.script, source = source ?: old.source)
     }
+    /** A real provider/output failure remains visible until the user decides. */
+    fun fail(id: Long, reason: String): Boolean {
+        val old = frames.value ?: return false
+        if (old.id != id) return false
+        frames.value = old.copy(stage = LyraSessionStage.ERROR, error = reason.take(200))
+        return true
+    }
+
+    fun retry(id: Long): Boolean {
+        val old = frames.value ?: return false
+        if (old.id != id || old.stage != LyraSessionStage.ERROR) return false
+        frames.value = old.copy(stage = LyraSessionStage.CONTEXT, error = "", script = "", source = "")
+        return true
+    }
+
+    /** An explicit decision, not a successful voice completion. */
+    fun continueWithoutVoice(id: Long, mediaId: String): Boolean {
+        val old = frames.value ?: return false
+        if (old.id != id || old.stage == LyraSessionStage.SELECTING || mediaId.isBlank()) return false
+        frames.value = null
+        completions.tryEmit(LyraSessionCompletion(id, mediaId, voiced = false))
+        return true
+    }
+
     fun updateReadySpeech(id: Long, script: String, source: String) {
         val old = frames.value ?: return
         if (old.id == id && old.stage == LyraSessionStage.READY)

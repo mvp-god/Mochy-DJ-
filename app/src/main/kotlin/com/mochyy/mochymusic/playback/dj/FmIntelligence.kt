@@ -1,6 +1,6 @@
 package com.mochyy.mochymusic.playback.dj
 
-/** Session-scoped deterministic content. A failed synthesis never consumes an event. */
+/** Session-scoped deterministic content. A failed or interrupted presentation never consumes an event. */
 internal class FmIntelligence(private val rotation: FmPhraseRotation = FmPhraseRotation()) {
     private var greeted = false
     private var greetingRetryAt = 0L

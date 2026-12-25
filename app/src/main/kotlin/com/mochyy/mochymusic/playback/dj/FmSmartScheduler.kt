@@ -1,6 +1,6 @@
 package com.mochyy.mochymusic.playback.dj
 
-/** One pending event per service. Only a started intervention consumes its due event.
+/** One pending event per service. Only a completed intervention consumes its due event.
  * Pure arbitration, independent from Android audio and remote services.
  */
 internal class FmSmartScheduler {
@@ -9,6 +9,7 @@ internal class FmSmartScheduler {
     private var nextSpeechAt = 0L
     private var idleAt: Long? = null
     private var idleTaskRemoved = false
+    private var lastListeningDay: Int? = null
 
     enum class PlaybackChange { NONE, RESUMED, NEW_SESSION }
 
@@ -22,13 +23,16 @@ internal class FmSmartScheduler {
         idleTaskRemoved = true
     }
 
-    fun observePlayback(now: Long, playing: Boolean): PlaybackChange {
+    fun observePlayback(now: Long, playing: Boolean, localDay: Int? = null): PlaybackChange {
         if (!playing) {
             if (idleAt == null) idleAt = now
             return PlaybackChange.NONE
         }
         val idleFor = idleAt?.let { (now - it).coerceAtLeast(0L) }
-        val fresh = idleTaskRemoved || (idleFor != null && idleFor >= SessionIdleMs)
+        val changedDayOnReturn = idleFor != null && idleFor >= ResumeIdleMs &&
+            localDay != null && lastListeningDay != null && localDay != lastListeningDay
+        if (localDay != null) lastListeningDay = localDay
+        val fresh = idleTaskRemoved || changedDayOnReturn || (idleFor != null && idleFor >= SessionIdleMs)
         idleTaskRemoved = false
         idleAt = null
         if (fresh) {
@@ -55,7 +59,7 @@ internal class FmSmartScheduler {
             hasEntry && (opening || ownedPause || audible || (playIntent && playableState))
     }
 
-    fun select(now: Long, ready: Set<FmIntervention>, transition: Boolean, preferOpening: Boolean = false): List<FmIntervention> {
+    fun select(now: Long, ready: Set<FmIntervention>, transition: Boolean, preferOpening: Boolean = false, urgentClock: Boolean = false): List<FmIntervention> {
         since.keys.retainAll(ready)
         ready.forEach { since.putIfAbsent(it, now) }
         val eligible = ready.filter { now >= (retry[it] ?: 0L) }.toSet()
@@ -63,6 +67,7 @@ internal class FmSmartScheduler {
         val greeting = FmIntervention.GREETING in eligible
         // A fresh entry has a short useful opening. Existing ownership checks ensure
         // this bypasses only the inter-intervention cooldown, never concurrent speech.
+        if (urgentClock && !transition && !greeting && FmIntervention.HOUR in eligible) return listOf(FmIntervention.HOUR)
         if (preferOpening && song) return if (greeting) listOf(FmIntervention.GREETING, FmIntervention.SONG) else listOf(FmIntervention.SONG)
         if (preferOpening && greeting && !transition) return listOf(FmIntervention.GREETING)
         if (now < nextSpeechAt) return emptyList()

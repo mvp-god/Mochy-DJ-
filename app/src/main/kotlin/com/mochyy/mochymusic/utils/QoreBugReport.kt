@@ -54,6 +54,11 @@ internal data class QoreReportSnapshot(
     val audibleVoices: List<QoreAudibleVoice>? = null,
     val lastAnnouncementLatencyMs: Long? = null,
     val lastAnnouncementPositionMs: Long? = null,
+    val fishHttpStatus: Int? = null,
+    val voiceFirstByteMs: Long? = null,
+    val voiceCompleteMs: Long? = null,
+    val voiceOnsetMs: Long? = null,
+    val voicePlaybackMs: Long? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -250,6 +255,11 @@ internal object QoreBugReport {
         appendLine("Lyra wait/operation reason: ${snapshot.lyraReason?.name ?: "Unavailable"}")
         appendLine("Last song announcement decision to audible (ms): ${value(snapshot.lastAnnouncementLatencyMs?.takeIf { it >= 0L })}")
         appendLine("Last song announcement music position (ms): ${value(snapshot.lastAnnouncementPositionMs?.takeIf { it >= 0L })}")
+        appendLine("Voice HTTP status: ${value(snapshot.fishHttpStatus?.takeIf { it in 100..599 })}")
+        appendLine("Voice first response bytes (ms): ${value(snapshot.voiceFirstByteMs?.takeIf { it >= 0 })}")
+        appendLine("Voice transfer complete (ms): ${value(snapshot.voiceCompleteMs?.takeIf { it >= 0 })}")
+        appendLine("Voice onset (ms): ${value(snapshot.voiceOnsetMs?.takeIf { it >= 0 })}")
+        appendLine("Voice audible playback (ms): ${value(snapshot.voicePlaybackMs?.takeIf { it >= 0 })}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
         appendLine()

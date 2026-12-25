@@ -22,7 +22,9 @@ internal class DjAnnouncementGate {
     fun canStart(now: Long, intervalMs: Long): Boolean =
         key != null && !announced && attempts < 3 && now >= retryAt &&
             (lastAt?.let { now - it >= intervalMs } ?: true)
-    fun started(now: Long) { announced = true; lastAt = now }
+    fun completed(now: Long) { announced = true; lastAt = now }
+    // Legacy callers/tests retain the former completion API.
+    fun started(now: Long) = completed(now)
     fun failed(now: Long, providerRetryAt: Long? = null) {
         if (!announced) { attempts++; retryAt = maxOf(now + 3000L * attempts, providerRetryAt ?: 0L) }
     }

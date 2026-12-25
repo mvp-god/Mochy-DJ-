@@ -20,8 +20,14 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -36,6 +42,12 @@ import kotlin.concurrent.withLock
  */
 internal object LyraProgressiveStreamPolicy {
     const val MinStartBytes = 16 * 1024L
+    const val ExplicitStartTimeoutMs = 35_000L
+    const val NormalStartTimeoutMs = 14_000L
+    fun startTimeout(opening: Boolean) = if (opening) ExplicitStartTimeoutMs else NormalStartTimeoutMs
+    fun latency(model: String) = if (model == "s3-pro") "low" else "balanced"
+    fun speculativeBackoff(status: Int, retryAfter: String?) =
+        status in setOf(401, 402, 403, 429) || !retryAfter.isNullOrBlank()
 
     /** Verifies ID3 tag or MPEG audio frame sync header on initial stream bytes. */
     fun hasValidMp3Header(bytes: ByteArray, length: Int = bytes.size): Boolean {
@@ -58,6 +70,31 @@ internal object LyraProgressiveStreamPolicy {
         hasCacheHit: Boolean,
         hasStagedHit: Boolean,
     ): Boolean = provider == "fish" && singlePart && !hasCacheHit && !hasStagedHit
+}
+
+/** Exact official endpoint; existing OkHttp dependency; no redirects or silent POST retries. */
+internal class FishVoiceHttpFailure(val status: Int, val retryAfter: String?) : IOException("Fish HTTP $status")
+internal object FishVoiceTransport {
+    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).connectTimeout(5, TimeUnit.SECONDS).build()
+    private val explicit = client.newBuilder().readTimeout(36, TimeUnit.SECONDS).callTimeout(50, TimeUnit.SECONDS).build()
+    private val normal = client.newBuilder().readTimeout(14, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
+    private val optional = client.newBuilder().readTimeout(9, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
+    fun call(model: String, voice: String, text: String, secret: String, opening: Boolean, speculative: Boolean = false): Call {
+        val payload = JSONObject().put("text", text).put("reference_id", voice).put("format", "mp3")
+            .put("latency", LyraProgressiveStreamPolicy.latency(model))
+        val request = Request.Builder().url("https://api.fish.audio/v1/tts")
+            .header("Authorization", "Bearer $secret").header("Accept", "audio/mpeg")
+            .header("model", model).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        return (if (speculative) optional else if (opening) explicit else normal).newCall(request)
+    }
+    fun validate(response: Response) {
+        if (!response.isSuccessful) throw FishVoiceHttpFailure(response.code, response.header("Retry-After"))
+        val type = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+        if (type != null && type !in setOf("audio/mpeg", "audio/mp3", "application/octet-stream"))
+            throw IOException("Respuesta Fish no es audio")
+        if (response.body == null) throw IOException("Respuesta Fish vacía")
+    }
 }
 
 /**
@@ -84,91 +121,79 @@ internal class ProgressiveFishStream(
     private val failure = AtomicReference<Throwable?>(null)
     private val headBytes = ByteArray(16)
     @Volatile private var headLength = 0
-    @Volatile private var activeConn: HttpURLConnection? = null
+    @Volatile private var call: Call? = null
     private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var writerJob: Job? = null
+    @Volatile var requestedAt = -1L
+        private set
+    @Volatile var firstByteMs = -1L
+        private set
+    @Volatile var completionMs = -1L
+        private set
+    @Volatile var httpStatus = -1
+        private set
+    val active: Boolean get() = !closed.get()
+    fun error(): Throwable? = failure.get()
+    fun successful(): Boolean = completionMs >= 0L && failure.get() == null
+    fun commitComplete() { if (successful() && !closed.get()) onComplete(file) }
 
     fun start() {
         writerJob = ioScope.launch {
-            var conn: HttpURLConnection? = null
             try {
-                val payload = JSONObject()
-                    .put("text", message)
-                    .put("reference_id", voice)
-                    .put("format", "mp3")
-                conn = (URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection).also {
-                    activeConn = it
-                }
-                conn.instanceFollowRedirects = false
-                conn.requestMethod = "POST"
-                conn.connectTimeout = if (opening) 3500 else 5000
-                conn.readTimeout = if (opening) 6500 else 12000
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.setRequestProperty("Accept", "audio/mpeg")
-                conn.setRequestProperty("Authorization", "Bearer $secret")
-                conn.setRequestProperty("model", model)
-                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val status = conn.responseCode
-                if (status !in 200..299) {
-                    val retryAfter = conn.getHeaderField("Retry-After")
-                    onHttpError(status, retryAfter, false)
-                    throw IOException("Fish HTTP $status")
-                }
-                val expectedBytes = conn.contentLengthLong.takeIf {
-                    conn.contentEncoding.isNullOrBlank() || conn.contentEncoding.equals("identity", true)
-                }
-                conn.inputStream.use { input ->
-                    file.outputStream().use { out ->
-                        val buffer = ByteArray(8192)
-                        var total = 0L
-                        val started = SystemClock.elapsedRealtime()
-                        val deadlineMs = if (opening) 10_000L else 22_000L
-                        while (!closed.get()) {
-                            ensureActive()
-                            if (SystemClock.elapsedRealtime() - started >= deadlineMs) {
-                                throw IOException("Tiempo de descarga de voz")
+                val network = FishVoiceTransport.call(model, voice, message, secret, opening)
+                call = network
+                if (closed.get()) network.cancel()
+                requestedAt = SystemClock.elapsedRealtime()
+                network.execute().use { response ->
+                    httpStatus = response.code
+                    FishVoiceTransport.validate(response)
+                    val body = checkNotNull(response.body)
+                    val expectedBytes = body.contentLength()
+                    if (expectedBytes > FishCachePolicy.MaxClip) throw IOException("Clip demasiado grande")
+                    body.byteStream().use { input ->
+                        file.outputStream().use { out ->
+                            val buffer = ByteArray(8192)
+                            var total = 0L
+                            while (!closed.get()) {
+                                ensureActive()
+                                val count = input.read(buffer)
+                                if (count == -1) break
+                                if (count == 0) continue
+                                if (firstByteMs < 0L) firstByteMs = SystemClock.elapsedRealtime() - requestedAt
+                                if (headLength < headBytes.size) {
+                                    val copy = minOf(count, headBytes.size - headLength)
+                                    System.arraycopy(buffer, 0, headBytes, headLength, copy)
+                                    headLength += copy
+                                }
+                                total += count
+                                if (total > FishCachePolicy.MaxClip) throw IOException("Clip demasiado grande")
+                                out.write(buffer, 0, count)
+                                lock.withLock {
+                                    written.set(total)
+                                    dataAvailable.signalAll()
+                                }
                             }
-                            val count = input.read(buffer)
-                            if (count == -1) break
-                            if (count == 0) continue
-                            if (headLength < headBytes.size) {
-                                val copy = minOf(count, headBytes.size - headLength)
-                                System.arraycopy(buffer, 0, headBytes, headLength, copy)
-                                headLength += copy
-                            }
-                            total += count
-                            if (total > FishCachePolicy.MaxClip) {
-                                throw IOException("Clip demasiado grande")
-                            }
-                            out.write(buffer, 0, count)
-                            out.flush()
-                            lock.withLock {
-                                written.set(total)
-                                dataAvailable.signalAll()
-                            }
-                        }
-                        if (!closed.get() && expectedBytes != null && expectedBytes >= 0 && total != expectedBytes) {
-                            throw IOException("Descarga de voz incompleta")
+                            if (!closed.get() && expectedBytes >= 0 && total != expectedBytes)
+                                throw IOException("Descarga de voz incompleta")
                         }
                     }
-                }
-                if (!closed.get()) {
-                    if (!FishCachePolicy.valid(file)) {
-                        throw IOException("Audio API no válido")
+                    if (!closed.get()) {
+                        if (!FishCachePolicy.valid(file)) throw IOException("Audio API no válido")
+                        completionMs = SystemClock.elapsedRealtime() - requestedAt
                     }
-                    runCatching { onComplete(file) }
                 }
             } catch (e: CancellationException) {
-                failure.compareAndSet(null, e)
+                if (!closed.get()) failure.compareAndSet(null, e)
             } catch (e: Throwable) {
-                if (e is java.net.SocketTimeoutException) {
-                    onHttpError(0, null, true)
+                if (!closed.get()) {
+                    val http = e as? FishVoiceHttpFailure
+                    onHttpError(http?.status ?: 0, http?.retryAfter, e is java.net.SocketTimeoutException)
+                    failure.compareAndSet(null, e)
                 }
-                failure.compareAndSet(null, e)
             } finally {
-                runCatching { conn?.disconnect() }
-                activeConn = null
+                call?.cancel()
+                call = null
+                if (closed.get()) file.delete()
                 lock.withLock {
                     finished.set(true)
                     dataAvailable.signalAll()
@@ -177,27 +202,18 @@ internal class ProgressiveFishStream(
         }
     }
 
-    /**
-     * Suspends (blocking on IO dispatcher) until enough decodable MP3 bytes have
-     * arrived to start ExoPlayer immediately, or until the stream finishes/fails.
-     */
-    fun awaitStartThreshold(timeoutMs: Long = if (opening) 7_500L else 14_000L) {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        lock.withLock {
-            while (!closed.get() && !finished.get() && written.get() < LyraProgressiveStreamPolicy.MinStartBytes) {
-                val remaining = deadline - SystemClock.elapsedRealtime()
-                if (remaining <= 0L) {
-                    close()
-                    throw java.net.SocketTimeoutException("Tiempo de espera de inicio progresivo")
-                }
-                dataAvailable.await(minOf(remaining, 100L), TimeUnit.MILLISECONDS)
-            }
-        }
-        failure.get()?.let { err ->
+    /** Wait cancellably; a transport skip must never block on Condition.await in preparation. */
+    suspend fun awaitStartThreshold(timeoutMs: Long = LyraProgressiveStreamPolicy.startTimeout(opening)) {
+        val ready = withTimeoutOrNull(timeoutMs) {
+            while (!closed.get() && !finished.get() && written.get() < LyraProgressiveStreamPolicy.MinStartBytes) delay(25)
+            true
+        } ?: false
+        if (!ready) {
             close()
-            throw err
+            throw java.net.SocketTimeoutException("Tiempo de espera de inicio progresivo")
         }
-        if (written.get() < 4L || !LyraProgressiveStreamPolicy.hasValidMp3Header(headBytes, headLength)) {
+        failure.get()?.let { err -> close(); throw err }
+        if (closed.get() || written.get() < 4L || !LyraProgressiveStreamPolicy.hasValidMp3Header(headBytes, headLength)) {
             close()
             throw IOException("Audio progresivo no válido")
         }
@@ -208,7 +224,7 @@ internal class ProgressiveFishStream(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { activeConn?.disconnect() }
+        call?.cancel()
         writerJob?.cancel()
         ioScope.cancel()
         lock.withLock {

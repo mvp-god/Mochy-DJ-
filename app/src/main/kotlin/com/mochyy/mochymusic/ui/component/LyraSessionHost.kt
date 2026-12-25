@@ -68,7 +68,7 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
     if (!lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
     val session by service.lyraSession.collectAsState()
     val frame = session ?: return
-    if (frame.id == hiddenId) return
+    if (frame.id == hiddenId && frame.stage != LyraSessionStage.ERROR) return
     val speaking by LyraSpeechMeter.active.collectAsState()
     val mode = remember(frame.id) {
         LyraPresentationMode.from(DjVoice.prefs(service).getString(LyraPresentationMode.Preference, null))
@@ -85,6 +85,7 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
         LyraSessionStage.READY -> label("Tu sesión está lista", "Your session is ready")
         LyraSessionStage.SPEAKING -> if (speaking) label("Lyra presenta", "Lyra introduces")
             else label("Finalizando…", "Finishing…")
+        LyraSessionStage.ERROR -> label("No se pudo reproducir la presentación", "Could not play the introduction")
     }
     val motion = if (com.mochyy.mochymusic.ui.theme.qoreMotionActive(respectGlobal = false)) AppMotion.durationScale.scaleFactor else 0f
     val visual = when (frame.stage) {
@@ -93,8 +94,9 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
         LyraSessionStage.VOICE -> LyraVisualState.Generating
         LyraSessionStage.READY -> LyraVisualState.Ready
         LyraSessionStage.SPEAKING -> if (speaking) LyraVisualState.Speaking else LyraVisualState.Ready
+        LyraSessionStage.ERROR -> LyraVisualState.Error
     }
-    val hide = { hiddenId = frame.id }
+    val hide = { if (frame.stage != LyraSessionStage.ERROR) hiddenId = frame.id }
     val shape = RoundedCornerShape(28.dp)
     val sheen = remember {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = .09f), Color.Transparent, Color.Black.copy(alpha = .18f)))
@@ -144,8 +146,9 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    for (stage in LyraSessionStage.values()) {
-                        val tint = if (stage.ordinal <= frame.stage.ordinal) LyraPalette.lime else Color.White.copy(alpha = .22f)
+                    for (stage in LyraSessionStage.values().filterNot { it == LyraSessionStage.ERROR }) {
+                        val tint = if (frame.stage != LyraSessionStage.ERROR && stage.ordinal <= frame.stage.ordinal)
+                            LyraPalette.lime else Color.White.copy(alpha = .22f)
                         Box(Modifier.weight(1f).height(3.dp).background(tint, CircleShape))
                     }
                 }
@@ -164,13 +167,27 @@ internal fun LyraSessionHost(service: MusicService, onOpenPlayer: (String) -> Un
                             color = LyraPalette.pale, textAlign = TextAlign.Center)
                     }
                 }
-                if (frame.stage != LyraSessionStage.SELECTING) {
-                    Button(onClick = { service.skipLyraSession(frame.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                if (frame.stage == LyraSessionStage.ERROR) {
+                    if (frame.error.isNotBlank()) Text(frame.error, color = LyraPalette.pale, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { hiddenId = null; service.retryLyraSession(frame.id) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = LyraPalette.lime, contentColor = LyraPalette.ink)) {
-                        Text(label("Omitir introducción", "Skip introduction"), textAlign = TextAlign.Center)
+                        Text(label("Reintentar voz", "Retry voice"), textAlign = TextAlign.Center)
                     }
                 }
-                TextButton(onClick = hide, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (frame.stage != LyraSessionStage.SELECTING) {
+                    val continueLabel = if (frame.stage == LyraSessionStage.ERROR) label("Continuar sin voz", "Continue without voice")
+                        else label("Omitir introducción", "Skip introduction")
+                    TextButton(onClick = { hiddenId = null; service.skipLyraSession(frame.id) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(continueLabel, color = Color.White, textAlign = TextAlign.Center)
+                    }
+                }
+                TextButton(onClick = { service.cancelLyraSession(frame.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(label("Cancelar sesión", "Cancel session"), color = Color.White)
+                }
+                if (frame.stage != LyraSessionStage.ERROR) TextButton(onClick = hide, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(label("Ocultar", "Hide"), color = Color.White)
                 }
             }

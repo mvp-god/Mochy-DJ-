@@ -10,8 +10,8 @@ internal object LyraVoiceComposer {
 
     /** A local, brief introduction for a new Lyra session. Never fetch data on the audio path. */
     fun opening(kind: LyraSpeechKind, title: String, artist: String, album: String?): String {
-        val song = spokenName(title, 100)
-        val performer = spokenName(artist, 80)
+        val song = spokenName(title, 250)
+        val performer = spokenName(artist, 200)
         val record = spokenName(album, 50)?.takeUnless {
             it.equals(song, ignoreCase = true) || it.equals(performer, ignoreCase = true)
         }
@@ -63,7 +63,14 @@ internal object LyraVoiceComposer {
     )
     fun templates(profile: FmPersonality, kind: LyraSpeechKind): List<String> =
         leads[profile.ordinal].flatMap { lead -> bodies.getValue(kind).map { body -> "$lead $body" } }
-    fun render(template: String, artist: String) = template.replace("{artist}",artist.trim().take(100).ifBlank { "esta selección" })
+    /** Preserve phrase diversity while every actual song presentation identifies the exact recording. */
+    fun render(template: String, artist: String, title: String? = null): String {
+        val performer = spokenName(artist, 200)
+        val base = template.replace("{artist}", performer ?: "esta selección")
+        val song = spokenName(title, 250) ?: return base
+        val subject = if (performer != null && "{artist}" !in template) "$song, de $performer" else song
+        return "$base La canción es $subject."
+    }
     fun clockStyle(configured: String?, previous: String?, draw: Int): String {
         val styles = listOf("minimal", "radio", "expressive")
         if (configured != "adaptive") return configured?.takeIf { it in styles } ?: "minimal"

@@ -158,4 +158,11 @@ class FmSmartSchedulerTest {
         assertEquals(listOf(song), s.select(2_001, setOf(song, hour), false, preferOpening = true))
         assertTrue(s.select(2_002, setOf(hour), false).isEmpty())
     }
+    @Test fun overdueClockBypassesCooldownOnlyOutsideGreetingAndTransition() {
+        val s = FmSmartScheduler()
+        s.finished(listOf(facts), 1000)
+        assertEquals(listOf(hour), s.select(2000, setOf(song,hour), false, preferOpening=true, urgentClock=true))
+        assertEquals(listOf(greet,song), s.select(2001,setOf(song,greet,hour),false,preferOpening=true,urgentClock=true))
+        assertEquals(listOf(song), s.select(2002,setOf(song,hour),true,preferOpening=true,urgentClock=true))
+    }
 }

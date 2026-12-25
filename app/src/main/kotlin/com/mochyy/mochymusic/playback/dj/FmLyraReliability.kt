@@ -2,6 +2,10 @@ package com.mochyy.mochymusic.playback.dj
 
 /** Acoustic evidence is advisory, never an unbounded veto against a due announcement. */
 internal object FmLyraReliability {
+    const val ArrivalWindowMs = 20_000L
+    fun arrivalWindow(sameEntry: Boolean, now: Long, until: Long): Boolean =
+        sameEntry && until > 0L && now in (until - ArrivalWindowMs)..until
+
     const val ClockPreferenceMs = 8_000L
     const val SignalDeadlineMs = 4_000L
     const val ClockStartupReserveMs = 1000L
@@ -35,8 +39,8 @@ internal object FmLyraReliability {
     fun songWindow(positionMs: Long, opening: Boolean, transitionPreparing: Boolean): Boolean =
         opening || positionMs in 0L..(if (transitionPreparing) 18_000L else 12_000L)
 
-    // A request is acknowledged only when real decoded voice progresses, or the listener deliberately skips it.
-    fun requestConsumed(started: Boolean, userSkipped: Boolean): Boolean = started || userSkipped
+    // A request is acknowledged only after the full spoken presentation, or deliberate skip.
+    fun requestConsumed(completed: Boolean, userSkipped: Boolean): Boolean = completed || userSkipped
 
     fun canRetryUnheard(started: Boolean, sameTrack: Boolean, safe: Boolean, fishVoice: Boolean): Boolean =
         !started && sameTrack && safe && fishVoice

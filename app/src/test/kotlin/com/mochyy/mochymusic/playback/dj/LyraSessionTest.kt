@@ -130,8 +130,7 @@ class LyraSessionTest {
         val data = track.copy(genre = null, producers = null).withRecordingGenres(listOf("latin pop"))
         assertEquals("MusicBrainz", compose(data).fact?.source)
     }
-    @Test fun tenSecondsIsADeadlineAndNotASleep() {
-        assertEquals(10000L, LyraPreRoll.PREPARATION_LIMIT_MS)
+    @Test fun playbackRateDoesNotImposeAPreparationTimeout() {
         assertEquals(1f, LyraEditorial.playbackRate(7100, 1f), .001f)
         assertEquals(1f, LyraEditorial.playbackRate(-1, 1f), .001f)
     }
@@ -167,6 +166,63 @@ class LyraSessionTest {
         assertTrue(line.text.contains("Río"))
         assertNotNull(line.fact)
     }
+    @Test fun errorPreservesIdentityAndRequiresExplicitRetry() {
+        val s = LyraSession()
+        val id = s.selecting()
+        s.open("Sol", "Río", id)
+        s.advance(id, LyraSessionStage.VOICE, "Hola")
+        assertTrue(s.fail(id, "HTTP 429"))
+        assertEquals(LyraSessionStage.ERROR, s.state.value?.stage)
+        assertEquals("HTTP 429", s.state.value?.error)
+        assertFalse(s.complete(id, "track"))
+        s.finishSelection(id)
+        assertEquals(id, s.state.value?.id)
+        assertTrue(s.retry(id))
+        assertEquals(id, s.open("Sol", "Río", id))
+        assertEquals(LyraSessionStage.CONTEXT, s.state.value?.stage)
+        assertEquals("", s.state.value?.error)
+        assertFalse(s.retry(id))
+    }
+
+    @Test fun explicitContinueEmitsNonVoicedCompletionOnlyOnce() = runBlocking {
+        val s = LyraSession()
+        val events = mutableListOf<LyraSessionCompletion>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) { s.completed.collect { events += it } }
+        try {
+            val id = s.open("Sol", "Río")
+            s.fail(id, "Sin conexión")
+            assertTrue(s.continueWithoutVoice(id, "track"))
+            assertFalse(s.continueWithoutVoice(id, "track"))
+            yield()
+            assertEquals(listOf(LyraSessionCompletion(id, "track", voiced = false)), events)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test fun obsoleteErrorAndRetryCannotReplaceNewSession() {
+        val s = LyraSession()
+        val old = s.open("Sol", "Río")
+        val next = s.selecting()
+        assertFalse(s.fail(old, "Viejo"))
+        assertFalse(s.retry(old))
+        assertFalse(s.continueWithoutVoice(old, "old"))
+        assertEquals(next, s.state.value?.id)
+        assertEquals(LyraSessionStage.SELECTING, s.state.value?.stage)
+    }
+
+    @Test fun ordinaryAdvanceCannotInventErrorOrVoiceCompletion() {
+        val s = LyraSession()
+        val id = s.open("Sol", "Río")
+        s.advance(id, LyraSessionStage.VOICE)
+        s.advance(id, LyraSessionStage.READY)
+        s.advance(id, LyraSessionStage.SPEAKING)
+        s.advance(id, LyraSessionStage.ERROR)
+        assertEquals(LyraSessionStage.SPEAKING, s.state.value?.stage)
+        s.close(id)
+        assertFalse(s.complete(id, "track"))
+    }
+
     @Test fun measuredRateNudgesWithoutClipping() {
         assertEquals(1.05f, LyraEditorial.playbackRate(8400, 1f), .001f)
         assertEquals(.95f, LyraEditorial.playbackRate(5700, 1f), .001f)

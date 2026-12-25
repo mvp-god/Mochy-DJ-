@@ -111,7 +111,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var speechInProgress = false
         set(value) { field = value; _speechState.value = value }
     val preparingOpening = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private var openingTimer: Job? = null
+    private var openingFailed = false
+    private var arrivalKey: String? = null
+    private var arrivalUntil = 0L
+    private var firstArrival = true
     private var openingId: Long? = null
     private var skippedKey: String? = null
     private val replies = LyraReplyQueue()
@@ -210,18 +213,70 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
 
     fun skipOpening(id: Long) {
         if (openingId != id || pausedDeck == null) return
+        val deck = pausedDeck ?: return
+        val mediaId = deck.currentMediaItem?.mediaId ?: return
+        if (deck !== target || targetEntryKey != currentKey || targetMediaId != mediaId ||
+            transportEpoch != targetTransportEpoch || !pauseAllowed(deck) ||
+            !resumable(deck, true)) return
+        skippedKey = currentKey
+        LyraSpeechRequests.consume(mediaId)
+        generation++
+        pausedDeck = null
+        cancelStaging()
+        deck.play()
+        session.continueWithoutVoice(id, mediaId)
+        cancel()
+        updateStatus("Introducción omitida por el usuario")
+    }
+
+    fun retryOpening(id: Long) {
+        val deck = pausedDeck ?: return
+        if (openingId != id || !openingFailed || deck !== target || deck.playWhenReady ||
+            currentKey != targetEntryKey || deck.currentMediaItem?.mediaId != targetMediaId ||
+            transportEpoch != targetTransportEpoch || !pauseAllowed(deck) || lastBlocked != null) return
+        val previous = active
+        scope.launch {
+            previous?.join()
+            if (openingId != id || !openingFailed || pausedDeck !== deck || deck.playWhenReady ||
+                currentKey != targetEntryKey || deck.currentMediaItem?.mediaId != targetMediaId ||
+                !pauseAllowed(deck) || lastBlocked != null || !session.retry(id)) return@launch
+            openingFailed = false
+            gate.reset()
+            gate.observe(currentKey)
+            scheduler.trackChanged()
+            tick(deck, currentKey, null, opening = true)
+            if (active?.isCompleted != false && openingId == id && !speechInProgress)
+                holdOpeningFailure(id, "No se pudo preparar la introducción")
+        }
+    }
+
+    fun cancelOpening(id: Long) {
+        if (openingId != id) return
         skippedKey = currentKey
         LyraSpeechRequests.consume(pausedDeck?.currentMediaItem?.mediaId)
-        disableByUser()
-        updateStatus("Introducción omitida")
+        generation++
+        cancelStaging()
+        cancel()
+        updateStatus("Sesión de Lyra cancelada")
+    }
+
+    private fun holdOpeningFailure(id: Long, reason: String) {
+        if (openingId != id || pausedDeck == null) return
+        openingFailed = true
+        preparingOpening.value = false
+        speechInProgress = false
+        activeVoiceAllowed = null
+        volume(1f)
+        session.fail(id, reason.take(160))
+        prefs.edit().putString("fmVoiceDiagnostic", reason.take(160)).apply()
+        updateStatus("Error de apertura · espera decisión del usuario")
     }
 
     private fun closeOpening() {
         openingId?.let { session.close(it) }
         openingId = null
         preparingOpening.value = false
-        openingTimer?.cancel()
-        openingTimer = null
+        openingFailed = false
     }
     fun ownsPause(deck: ExoPlayer) = pausedDeck === deck
 
@@ -236,7 +291,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     }
 
     /** The queue is installed and buffering with playWhenReady=false. Only the
-     * existing FM job owns this pause; abort before the first sample on timeout. */
+     * existing FM job owns this pause; provider failure waits for user action. */
     fun startOpening(deck: ExoPlayer, entry: String?): Boolean {
         if (deck.playWhenReady || !openingAllowed(deck, deck.currentPosition)) return false
         val id = deck.currentMediaItem?.mediaId
@@ -253,17 +308,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             reportFailure(e.javaClass.simpleName)
             return false
         }
-        if (pausedDeck !== deck) return false
-        val epoch = generation
-        openingTimer = scope.launch {
-            delay(LyraPreRoll.PREPARATION_LIMIT_MS)
-            if (generation == epoch && pausedDeck === deck && preparingOpening.value) {
-                gate.interrupted(SystemClock.elapsedRealtime())
-                disableByUser()
-                updateStatus("Preparación lenta · se mantiene la reproducción y se reintenta la voz")
-            }
-        }
-        return true
+        return pausedDeck === deck
     }
 
     private fun listeningSession(player: ExoPlayer?, key: String?, opening: Boolean = false): Boolean =
@@ -286,7 +331,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
      * UI disappeared while music and speech continue.
      */
     fun onTaskRemoved(player: ExoPlayer) {
-        if (ownsPause(player)) disableByUser()
+        if (ownsPause(player)) {
+            openingId?.let { cancelOpening(it) } ?: disableByUser()
+        }
         if (!listeningSession(player, player.currentMediaItem?.mediaId)) {
             scheduler.taskRemovedWhileIdle(SystemClock.elapsedRealtime())
             cancelForTransport()
@@ -307,7 +354,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     targetMediaId != null && deck.currentMediaItem?.mediaId == targetMediaId,
                 transportEpoch == targetTransportEpoch,
                 SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id),
-                resumable(deck, openingTimer != null),
+                resumable(deck, openingId != null),
                 lastBlocked != null || !pauseAllowed(deck))
         if (active?.isActive == true && !speechInProgress) interruptUnheard(SystemClock.elapsedRealtime())
         generation++
@@ -396,9 +443,17 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         // intent does not. A new true session gets its contextual greeting.
         val playbackSession = listeningSession(player, key, opening)
         val sessionPlaying = playing || (enabled && isTransition && playbackSession)
-        when (scheduler.observePlayback(now, playbackSession)) {
+        val day = Calendar.getInstance().let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+        if (playbackSession && firstArrival && (player?.isPlaying == true || opening)) {
+            firstArrival = false
+            arrivalKey = key
+            arrivalUntil = now + FmLyraReliability.ArrivalWindowMs
+        }
+        when (scheduler.observePlayback(now, playbackSession, day)) {
             FmSmartScheduler.PlaybackChange.NEW_SESSION -> {
                 intelligence.resetGreeting()
+                arrivalKey = key
+                arrivalUntil = if (player?.isPlaying == true || opening) now + FmLyraReliability.ArrivalWindowMs else 0L
                 cancelStaging()
                 continuity.reset()
                 gate.reset()
@@ -463,6 +518,21 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             cancel()
         }
         if (!isTransition) transitionKey = null
+        if (arrivalKey != key) { arrivalKey = null; arrivalUntil = 0L }
+        else if (arrivalKey != null && arrivalUntil == 0L && player?.isPlaying == true)
+            arrivalUntil = now + FmLyraReliability.ArrivalWindowMs
+        // An explicit pre-roll failure owns the paused deck until user chooses.
+        // A lost focus or temporary route change cannot silently start the music.
+        if (!opening && openingId != null && ownedPause) {
+            if (player?.playWhenReady == true) { cancelForTransport(); return }
+            if (openingFailed) return
+            if (blocked != null || player == null || !pauseAllowed(player) ||
+                !SpeechRouteGuard.matches(speechRouteId, outputDevice()?.id)) {
+                openingId?.let { holdOpeningFailure(it, "Salida de audio no disponible") }
+                active?.cancel()
+                return
+            }
+        }
         if (explicitResume != null) {
             if (explicitResume != key || !enabled) explicitResume = null
             else if (playing && blocked == null) {
@@ -523,13 +593,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val lyraKind = LyraSpeechRequests.peek(id)
         val announceSongs = prefs.getBoolean("announceSongs", true)
         val announceGreeting = prefs.getBoolean("fmGreeting", false)
-        val inSongWindow = FmLyraReliability.songWindow(player.currentPosition, opening, allowTransitionPreparation)
+        fun inAnnouncementWindow() = FmLyraReliability.songWindow(player.currentPosition, opening, allowTransitionPreparation) ||
+            FmLyraReliability.arrivalWindow(arrivalKey == key, SystemClock.elapsedRealtime(), arrivalUntil)
+        val inSongWindow = inAnnouncementWindow()
         if (!inSongWindow && reservedSong?.mediaId == id && reservedSong?.fromKey != key) cancelStaging()
         val songPending = inSongWindow && FmLyraReliability.songEligible(lyraKind != null, announceSongs,
             key == skippedKey, title.isNotBlank(), gate.canStart(now, if (lyraKind != null) 0L else prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L))
         // Greeting is once per listening session rather than once per calendar day.
         val greetingPending = key != skippedKey && intelligence.greetingDue(announceGreeting, now)
-        if (!opening && !songPending && !(greetingPending && inSongWindow) && blocked == null && pauseAllowed(player)) {
+        if (!opening && !songPending && !(greetingPending && inSongWindow) &&
+            !(hourPending && hours.pendingAge(now) >= 20_000L) && blocked == null && pauseAllowed(player)) {
             replies.next(now)?.let { startReply(it, player); return }
         }
         // Detect edited/reordered upcoming entries before any speculative work can
@@ -609,7 +682,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         }
         if (opening && (!songPending || lyraKind == null)) return
         val plan = if (opening) listOf(FmIntervention.SONG)
-            else scheduler.select(now, readyKinds, allowTransitionPreparation, preferOpening = songPending || greetingPending && inSongWindow)
+            else scheduler.select(now, readyKinds, allowTransitionPreparation, preferOpening = songPending || greetingPending && inSongWindow,
+                urgentClock = hourPending && hours.pendingAge(now) >= 20_000L && lyraKind == null)
         if (plan.isEmpty()) {
             if (readyKinds.isEmpty() && !allowTransitionPreparation && reservedSong == null &&
                 stageJob?.isActive != true && DjVoice.provider(app) == "fish" && announceSongs) {
@@ -659,15 +733,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
             }
             // Lyra Time Sync: pre-stage upcoming scheduled clock announcement 15s before the minute boundary.
-            if (readyKinds.isEmpty() && stageJob?.isActive != true && DjVoice.provider(app) == "fish" &&
-                prefs.getBoolean("time", false) && prefs.getBoolean("hourClock", true)) {
+            if (readyKinds.isEmpty() && reservedSong == null && stageJob?.isActive != true && DjVoice.provider(app) == "fish" &&
+                prefs.getBoolean("time", false) && prefs.getBoolean("clockAligned", true) &&
+                prefs.getString("lyraClockStyle", "adaptive") in setOf("adaptive", "minimal")) {
                 val nowWall = System.currentTimeMillis()
                 val upcomingSlot = LyraTimeSync.upcomingHourWallMs(nowWall, DjVoice.hourInterval(app), clockMode = true)
                 if (upcomingSlot != null && upcomingSlot != stagedHourSlot) {
                     stagedHourSlot = upcomingSlot
                     val upcomingText = LyraTimeSync.shortClockFor(upcomingSlot)
                     val localHour = Calendar.getInstance().apply { timeInMillis = upcomingSlot }.get(Calendar.HOUR_OF_DAY)
-                    val style = delivery.select(listOf(FmIntervention.HOUR), null, localHour)
+                    val style = delivery.select(listOf(FmIntervention.HOUR), metadata?.let { contextLoader.snapshot(it).genre?.value }, localHour)
                     val allowCloud = historyAllowed() && com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(app).audioPrefetch
                     stageJob = scope.launch {
                         try {
@@ -752,13 +827,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val lyraKey = "lyra_" + profile.id + "_" + lyraKind?.name
         val lyraIndex = lyraTemplates.takeIf { it.isNotEmpty() }?.let { phraseIndex(lyraKey,it,rememberAtPlan) }
         val lyraTemplate = lyraIndex?.let { lyraTemplates[it] }
-        val songText = if (opening) null else if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist) }
+        val songText = if (opening) null else if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist,title) }
             ?: songMessage(songPhrase, title, artist) else null
         val cal = Calendar.getInstance()
         val shortClock = LyraVoiceComposer.clock(cal.get(Calendar.HOUR).let { if (it == 0) 12 else it },cal.get(Calendar.MINUTE))
-        val chosenClockStyle = if (hourDue && prefs.getString("lyraClockStyle","adaptive") == "adaptive" && hours.pendingAge(now) >= 15_000L) "minimal" else LyraVoiceComposer.clockStyle(prefs.getString("lyraClockStyle","adaptive"), lastLyraClockStyle, if (hourDue) kotlin.random.Random.nextInt() else 0)
+        val chosenClockStyle = if (hourDue && prefs.getString("lyraClockStyle","adaptive") == "adaptive" &&
+            (hours.pendingAge(now) >= 15_000L || stagedHourSlot == HourSchedule.clockSlot(cal.timeInMillis, DjVoice.hourInterval(app)))) "minimal" else LyraVoiceComposer.clockStyle(prefs.getString("lyraClockStyle","adaptive"), lastLyraClockStyle, if (hourDue) kotlin.random.Random.nextInt() else 0)
         val hourText = if (hourDue) when (chosenClockStyle) {
-            "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage())
+            "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage(cal))
             "radio" -> "En Mochi DJ, " + shortClock.replaceFirstChar { it.lowercase() }
             else -> shortClock
         } else null
@@ -770,7 +846,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val bulletinText = external?.let { FmExpressiveVoice.render(choose(if (it.kind == BulletinKind.WEATHER) FmIntervention.WEATHER else FmIntervention.NEWS), data = it.text) }
         val contextText = contextFact?.let { FmExpressiveVoice.render(choose(FmIntervention.CONTEXT), data = it.text) }
         val message = listOfNotNull(greeting, hourText, fact, songText, contextText, bulletinText).joinToString(" ")
-        val hourMinute = System.currentTimeMillis() / 60_000L
+        val hourMinute = cal.timeInMillis / 60_000L
         val currentGeneration = generation
         val intentEpoch = transportEpoch
         val speechPlan = FmSpeechPlan(key,currentGeneration,intentEpoch,now,plan.toList())
@@ -782,11 +858,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         targetTransportEpoch = intentEpoch
         activeIntroEnd = null
         preparingTransition = allowTransitionPreparation
-        cancelStaging(keepReservation = reservedSong != null)
+        cancelStaging(keepReservation = reservedSong != null ||
+            (hourDue && stagedHourSlot == HourSchedule.clockSlot(cal.timeInMillis, DjVoice.hourInterval(app))))
         scheduler.attempted(plan, now)
         updateStatus(if (external != null) "Preparando boletín · ${external.source}" else if (contextFact != null) "Preparando contexto musical · ${contextFact.source}" else if (hourDue && !songDue) "Preparando anuncio horario…" else "Generando locución…")
         val sessionId = if (opening) {
             pausedDeck = player
+            openingFailed = false
             preparingOpening.value = true
             // Preserve the request until the audio actually begins, even after a preparation timeout.
             val selectionId = LyraSpeechRequests.selection(id)
@@ -795,6 +873,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         active = scope.launch {
             val clips = mutableListOf<File>()
             var started = false
+            var completed = false
+            var preparedProgressive: ProgressiveFishStream? = null
             try {
                 val split = !hourDue && !factDue && !greetingDue && songDue && songPhrase != null
                 // Keep original prefix assets and reuse the title/artist separately, both from Fish.
@@ -802,7 +882,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 val plainSong = songDue && !hourDue && !factDue && contextFact == null && external == null
                 // Reconstruct older exact hashes for the same title, artist, greeting and current personality.
                 val alternatives = if (!opening && plainSong) {
-                    val sameSong = if (lyraTemplate != null) lyraTemplates.map { LyraVoiceComposer.render(it,artist) }
+                    val sameSong = if (lyraTemplate != null) lyraTemplates.map { LyraVoiceComposer.render(it,artist,title) }
                         else if (phrasesEnabled) (bank.entries(FmIntervention.SONG) + personalities.temporal.entries(FmTimeBand.fromHour(localHour),profile))
                             .map { it.replace("Mochy DJ","Mochi DJ").trimEnd(':','.','…') + ": " + titleDetail }
                         else emptyList()
@@ -841,13 +921,13 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 val safeSubject = if (!opening && plainSong && !greetingDue && temporal == null && contextualPrefix == null && lyraKind == null && historyAllowed())
                     LyraVoiceLibrary.songSubject(id,title,artist) else null
                 val libraryGreeting = if (opening) sessionGreeting else greeting
-                val fallbackAlternatives = if (opening && plainSong) listOf("Aquí tienes $titleDetail","Suena $titleDetail","Abrimos esta sesión con $titleDetail")
+                val fallbackAlternatives = if (opening && plainSong && !editorial) listOf("Aquí tienes $titleDetail","Suena $titleDetail","Abrimos esta sesión con $titleDetail")
                     .map { listOfNotNull(libraryGreeting,it).joinToString(" ") } else emptyList()
-                val genericAlternatives = if (plainSong && phrasesEnabled && (!opening || script?.fact == null))
+                val genericAlternatives = if (plainSong && phrasesEnabled && !opening)
                     LyraVoiceLibrary.generic(profile.id) else emptyList()
                 // Do not substitute a verified editorial fact during collection. Offline recovery may use
                 // a shorter verified same-song clip instead, and the session transcript follows actual audio.
-                val libraryDetail = titleDetail.takeIf { plainSong && (!opening || script?.fact == null) }
+                val libraryDetail = titleDetail.takeIf { plainSong && !opening }
                 val plannedUses = if (opening) emptyList() else selectedPhrases +
                     listOfNotNull(temporal?.let { FmPhraseUse(it.phrase, it.key, it.index, it.size, true) },
                         lyraTemplate?.let { FmPhraseUse(it,lyraKey,lyraIndex ?: -1,lyraTemplates.size) })
@@ -860,7 +940,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                     if (plainSong && !opening && phrasesEnabled) {
                         if (lyraTemplate != null) lyraTemplates.forEachIndexed { index, raw ->
-                            addUse(LyraVoiceComposer.render(raw,artist), FmPhraseUse(raw,lyraKey,index,lyraTemplates.size))
+                            addUse(LyraVoiceComposer.render(raw,artist,title), FmPhraseUse(raw,lyraKey,index,lyraTemplates.size))
                         } else {
                             val songs = bank.entries(FmIntervention.SONG)
                             songs.forEachIndexed { index, raw -> addUse(songLead(raw),
@@ -896,8 +976,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     libraryDetail = libraryDetail, greetingFragment = libraryGreeting,
                     cacheEligible = { text -> cacheUses(text).all { eligible(it.template) } },
                     cacheCompatible = { text -> equivalent(text) || knownAlternatives.resolve(text) != null },
-                    cacheRank = { text -> cacheUses(text).maxOfOrNull { rank(it.template) } ?: 0 })
+                    cacheRank = { text -> cacheUses(text).maxOfOrNull { rank(it.template) } ?: 0 },
+                    exactPresentation = songDue || greetingDue || opening)
                 var prepared = prepareVoice()
+                preparedProgressive = prepared.progressiveStream
                 clips += prepared.files
                 ensureActive()
                 if (generation != currentGeneration) return@launch
@@ -929,17 +1011,19 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
                 fun valid() = sameTrack() && lastBlocked == null && openingEnabled() && DjVoice.preparedAllowed(app, prepared.source, provider) &&
                     (player.isPlaying || (pausedDeck === player && !player.playWhenReady && pauseAllowed(player)))
-                if (!speechPlan.valid(currentKey,generation,transportEpoch,SystemClock.elapsedRealtime()) ||
-                    !valid() || DjVoice.provider(app) != provider) return@launch
+                // Explicit owned sessions wait for the bounded provider/decoder
+                // deadlines, not the ordinary musical-intervention age limit.
+                fun planValid() = opening || speechPlan.valid(currentKey,generation,transportEpoch,SystemClock.elapsedRealtime())
+                if (!planValid() || !valid() || DjVoice.provider(app) != provider) return@launch
                 fun resumeOwned(): Boolean {
                     val owned = pausedDeck === player
                     if (!owned) return false
-                    pausedDeck = null
                     if (FmAdaptivePolicy.canResume(owned, currentKey == key && player.currentMediaItem?.mediaId == id,
                         generation == currentGeneration && transportEpoch == intentEpoch,
                         SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id),
                         resumable(player, opening),
                         lastBlocked != null || !pauseAllowed(player))) {
+                        pausedDeck = null
                         player.play()
                         return true
                     }
@@ -953,14 +1037,15 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     val freshWall = System.currentTimeMillis()
                     val freshShort = LyraTimeSync.shortClockFor(freshWall)
                     val freshHourText = when (chosenClockStyle) {
-                        "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = LyraTimeSync.clockPhraseFor(freshWall))
+                        "expressive" -> FmExpressiveVoice.render(choose(FmIntervention.HOUR), clock = clockMessage(Calendar.getInstance().apply { timeInMillis = freshWall }))
                         "radio" -> "En Mochi DJ, " + freshShort.replaceFirstChar { it.lowercase() }
                         else -> freshShort
                     }
                     val refreshedMessage = listOfNotNull(greeting, freshHourText, fact, songText, contextText, bulletinText).joinToString(" ")
                     runCatching { prepared.progressiveStream?.close() }
                     updateStatus("Actualizando anuncio horario…")
-                    prepared = DjVoice.prepare(app, provider, refreshedMessage, personality = profile, opening = opening, dynamic = true)
+                    prepared = DjVoice.prepare(app, provider, refreshedMessage, personality = profile, opening = opening, dynamic = true, exactPresentation = songDue || greetingDue)
+                    preparedProgressive = prepared.progressiveStream
                     clips += prepared.files
                     voiceSource = prepared.source
                     activeVoiceAllowed = { DjVoice.preparedAllowed(app, prepared.source, provider) }
@@ -975,7 +1060,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 if (contextFact != null && !contextSchedule.pending(SystemClock.elapsedRealtime())) return@launch
                 if (external != null && !bulletins.valid(external, SystemClock.elapsedRealtime(), System.currentTimeMillis())) return@launch
                 fun validatePendingSpeech(checkClockWindow: Boolean = true) {
-                    if (songDue && !started && !FmLyraReliability.songWindow(player.currentPosition, opening, allowTransitionPreparation)) {
+                    if (songDue && !started && !inAnnouncementWindow()) {
                         updateStatus("FM · anuncio fuera de la ventana de inicio")
                         throw CancellationException("Song announcement expired")
                     }
@@ -1000,7 +1085,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         duration = measured
                         speechBudget = measured ?: 20_000L
                     }, beforeStart = {
-                        if (!valid() || (!started && !speechPlan.valid(currentKey,generation,transportEpoch,SystemClock.elapsedRealtime())))
+                        if (!valid() || (!started && !planValid()))
                             throw CancellationException("Track changed or speech plan expired")
                         // Revalidate before the first fade, not just after it, to avoid audible dips for stale announcements.
                         validatePendingSpeech()
@@ -1048,9 +1133,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         validatePendingSpeech(checkClockWindow = false)
                     }, onStart = { remaining ->
                         if (!started) {
-                            if (clockOnly) {
+                            if (hourDue) {
                                 if (!valid()) throw CancellationException("Track changed before clock onset")
                                 validatePendingSpeech(checkClockWindow = false)
+                            }
+                            if (clockOnly) {
                                 if (!speechFitsWindow(remaining ?: speechBudget, FmLyraReliability.clockAttackMs(DjVoice.attack(app)).toLong())) {
                                     updateStatus("Hora pendiente · esperando ventana antes de la transición")
                                     throw CancellationException("Hora aplazada al comenzar la voz")
@@ -1065,28 +1152,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             prefs.edit().putString("fmSpeechRoute", speechDevice?.productName?.toString()?.take(80) ?: "Ruta multimedia de Android").apply()
                             DjVoice.recordAudibleProvider(app, voiceSource)
                             if (songDue) {
-                                if (lyraKind != null && FmLyraReliability.requestConsumed(started, false)) LyraSpeechRequests.consume(id)
                                 val audibleAt = SystemClock.elapsedRealtime()
-                                gate.started(audibleAt)
                                 // Record only measured onset and current playback position.
                                 prefs.edit().putLong("fmAnnouncementLatencyMs", (audibleAt - now).coerceAtLeast(0L))
                                     .putLong("fmAnnouncementPositionMs", player.currentPosition.coerceAtLeast(0L)).apply()
-                                if (reservedSong?.mediaId == id) cancelStaging()
-                                temporalCadence.consumed(cacheUses(prepared.spokenText ?: speechText).any { it.temporal })
-                                if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
                             }
-                            delivery.consumed(profile)
-                            val spokenUses = cacheUses(prepared.spokenText ?: speechText)
-                            // Keep private announcements only in memory and never write song metadata.
-                            val remember = rememberAtPlan && historyAllowed()
-                            val actualRotation = if (remember) rotation else privateRotation
-                            val actualMemory = if (remember) diversity else privateDiversity
-                            spokenUses.forEach { use -> use.key?.let { actualRotation.consume(it,use.size,use.index) } }
-                            actualMemory.consumeAll(spokenUses.map { it.template })
-                            prefs.edit().putString("fmActivePersonality",profile.label).apply()
-                            if (factDue) facts.consumed()
-                            if (greetingDue || sessionGreeting != null) intelligence.consumeGreeting()
-                            if (external != null) bulletins.consume(external)
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
                             // Only an advancing, non-silent voice opens the clock duck. A failed
                             // decoder or delayed/silent prefix cannot dip the music on its own.
@@ -1102,11 +1172,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (!FmLyraReliability.canRetryUnheard(started, sameTrack(), valid(), voiceSource.startsWith("Fish", ignoreCase = true))) throw e
+                    if (prepared.progressiveStream != null || !FmLyraReliability.canRetryUnheard(started, sameTrack(), valid(), voiceSource.startsWith("Fish", ignoreCase = true))) throw e
                     if (pausedDeck !== player) volume(1f)
                     if (e is DjVoice.SpeechOutputFailure && e.corruptClip) {
                         DjVoice.invalidateSilentCache(app, prepared)
                         prepared = prepareVoice(ignoreCache = true)
+                        preparedProgressive = prepared.progressiveStream
                         if (sessionId != null) session.updateReadySpeech(sessionId, prepared.spokenText ?: speechText,
                             if (prepared.spokenText != null && prepared.spokenText != speechText) "" else script?.fact?.source.orEmpty())
                         clips += prepared.files
@@ -1117,6 +1188,25 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 }
                 ensureActive()
                 if (generation != currentGeneration || !sameTrack()) return@launch
+                completed = true
+                if (songDue) {
+                    if (lyraKind != null && sessionId == null) LyraSpeechRequests.consume(id)
+                    gate.completed(SystemClock.elapsedRealtime())
+                    if (reservedSong?.mediaId == id) cancelStaging()
+                    temporalCadence.consumed(cacheUses(prepared.spokenText ?: speechText).any { it.temporal })
+                    if (historyAllowed()) continuity.consumed(id.orEmpty(),artistIdentity,genre) else continuity.reset()
+                }
+                delivery.consumed(profile)
+                val spokenUses = cacheUses(prepared.spokenText ?: speechText)
+                val remember = rememberAtPlan && historyAllowed()
+                val actualRotation = if (remember) rotation else privateRotation
+                val actualMemory = if (remember) diversity else privateDiversity
+                spokenUses.forEach { use -> use.key?.let { actualRotation.consume(it,use.size,use.index) } }
+                actualMemory.consumeAll(spokenUses.map { it.template })
+                prefs.edit().putString("fmActivePersonality",profile.label).apply()
+                if (factDue) facts.consumed()
+                if (greetingDue || sessionGreeting != null) intelligence.consumeGreeting()
+                if (external != null) bulletins.consume(external)
                 if (sessionId != null && started && editorial && (prepared.spokenText == null || prepared.spokenText == speechText)) {
                     prefs.edit().putInt("lyraOpeningVariant", 1 - (prefs.getInt("lyraOpeningVariant", 0) and 1)).apply()
                     script?.fact?.let {
@@ -1136,23 +1226,29 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     ramp(1f, DjVoice.release(app))
                     false
                 }
-                if (sessionId != null && started && resumedOpening && sameTrack())
+                if (sessionId != null && started && resumedOpening && sameTrack()) {
+                    LyraSpeechRequests.consume(id)
                     session.complete(sessionId, id.orEmpty())
+                } else if (sessionId != null && !resumedOpening) {
+                    holdOpeningFailure(sessionId, "Voz reproducida · salida musical no disponible")
+                    return@launch
+                }
                 updateStatus(if (external != null) "Boletín anunciado · ${external.source}" else if (contextFact != null) "Contexto musical anunciado · ${contextFact.source}" else if (songDue) "Canción anunciada" else if (hourDue) "Hora anunciada" else "Intervención FM reproducida")
                 prefs.edit().putString("lastStatus", "Última locución reproducida").apply()
             } catch (e: TimeoutCancellationException) {
-                if (generation == currentGeneration && !started) {
+                if (generation == currentGeneration && !completed) {
+                    if (sessionId != null) holdOpeningFailure(sessionId, "Tiempo de espera de locución agotado")
                     if (songDue) gate.failed(SystemClock.elapsedRealtime())
                     if (hourDue) hours.failed(SystemClock.elapsedRealtime())
                     if (factDue) facts.failed(SystemClock.elapsedRealtime())
                     if (greetingDue) intelligence.failGreeting(SystemClock.elapsedRealtime())
                     if (contextFact != null) contextSchedule.failed(SystemClock.elapsedRealtime())
                     if (external != null) bulletins.failed(external, SystemClock.elapsedRealtime())
-                    updateStatus("Tiempo de espera de locución agotado")
+                    if (sessionId == null) updateStatus("Tiempo de espera de locución agotado")
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (generation == currentGeneration && !started) {
+                if (generation == currentGeneration && !completed) {
                     val failedAt = SystemClock.elapsedRealtime()
                     val failure = e as? DjVoice.SpeechOutputFailure
                     val retry = failure?.retryAtElapsed
@@ -1172,42 +1268,54 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 }
                 val reason = (e as? DjVoice.SpeechOutputFailure)?.diagnostic ?: e.javaClass.simpleName
-                prefs.edit().putString("fmVoiceDiagnostic", "Salida de voz: " + reason).apply()
-                updateStatus("Error de locución: " + reason)
+                if (generation == currentGeneration) {
+                    if (sessionId != null) holdOpeningFailure(sessionId, "Salida de voz: " + reason)
+                    else {
+                        prefs.edit().putString("fmVoiceDiagnostic", "Salida de voz: " + reason).apply()
+                        updateStatus("Error de locución: " + reason)
+                    }
+                }
             } finally {
+                runCatching { preparedProgressive?.close() }
                 clips.forEach { runCatching { DjVoice.removeTemporary(app,it) } }
                 // A cancelled network operation may finish after a different deck took ownership.
                 if (generation == currentGeneration) {
-                    if (opening) {
-                        if (!started) gate.interrupted(SystemClock.elapsedRealtime())
-                        closeOpening()
+                    // Keep a failed explicit session paused; only completion,
+                    // continue, retry or cancel may release the owned state.
+                    if (opening && (!completed || openingFailed) && sessionId != null && pausedDeck === player) {
+                        if (!openingFailed) holdOpeningFailure(sessionId, "Locución interrumpida antes de completarse")
+                        if (songDue) gate.interrupted(SystemClock.elapsedRealtime())
+                        scheduler.attempted(plan, SystemClock.elapsedRealtime())
+                        preparingTransition = false
+                        activeIntroEnd = null
+                    } else {
+                        if (opening) closeOpening()
+                        speechInProgress = false
+                        volume(1f)
+                        if (completed) scheduler.finished(plan,SystemClock.elapsedRealtime())
+                        else scheduler.attempted(plan,SystemClock.elapsedRealtime())
+                        if (pausedDeck === player) {
+                            pausedDeck = null
+                            if (FmAdaptivePolicy.canResume(true, currentKey == key && player.currentMediaItem?.mediaId == id,
+                                generation == currentGeneration && transportEpoch == intentEpoch,
+                                SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id),
+                                resumable(player, opening),
+                                lastBlocked != null || !pauseAllowed(player))) runCatching { player.play() }
+                        }
+                        preparingTransition = false
+                        activeVoiceAllowed = null
+                        target = null
+                        targetMediaId = null
+                        targetEntryKey = null
+                        targetTransportEpoch = -1L
+                        speechRouteId = null
+                        activeIntroEnd = null
                     }
-                    speechInProgress = false
-                    volume(1f)
-                    if (started) scheduler.finished(plan,SystemClock.elapsedRealtime())
-                    else scheduler.attempted(plan,SystemClock.elapsedRealtime())
-                    if (pausedDeck === player) {
-                        pausedDeck = null
-                        if (FmAdaptivePolicy.canResume(true, currentKey == key && player.currentMediaItem?.mediaId == id,
-                            generation == currentGeneration && transportEpoch == intentEpoch,
-                            SpeechRouteGuard.matches(speechDevice?.id, outputDevice()?.id),
-                            resumable(player, opening),
-                            lastBlocked != null || !pauseAllowed(player))) runCatching { player.play() }
-                    }
-                    preparingTransition = false
-                    activeVoiceAllowed = null
-                    target = null
-                    targetMediaId = null
-                    targetEntryKey = null
-                    targetTransportEpoch = -1L
-                    speechRouteId = null
-                    activeIntroEnd = null
                 }
             }
         }
     }
-    private fun clockMessage(): String {
-        val cal = Calendar.getInstance()
+    private fun clockMessage(cal: Calendar): String {
         val hour = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }
         val minute = cal.get(Calendar.MINUTE)
         val part = when (cal.get(Calendar.HOUR_OF_DAY)) { in 0..5 -> "de la madrugada"; in 6..11 -> "de la mañana"; in 12..18 -> "de la tarde"; else -> "de la noche" }

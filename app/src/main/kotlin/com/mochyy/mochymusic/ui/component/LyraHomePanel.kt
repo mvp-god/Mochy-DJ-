@@ -131,7 +131,8 @@ internal fun LyraHomePanel(
     }
     LaunchedEffect(player.service) {
         player.service.lyraSessionCompleted.collect { completion ->
-            crystalFeedback.complete(completion.id, SystemClock.elapsedRealtime())
+            if (completion.voiced) crystalFeedback.complete(completion.id, SystemClock.elapsedRealtime())
+            else crystalFeedback.show(LyraVisualState.Confirmed, SystemClock.elapsedRealtime())
         }
     }
     fun respond(text: String, result: LyraVisualState, announce: Boolean = true) {
@@ -147,6 +148,12 @@ internal fun LyraHomePanel(
     // The session flow is stable even before the optional DJ instance is initialized.
     val session by player.service.lyraSession.collectAsState()
     val sessionStage = session?.stage
+    var selectingJob by remember(player.service) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var selectingId by remember(player.service) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(session?.id, selectingId) {
+        val id = selectingId ?: return@LaunchedEffect
+        if (player.service.lyraSession.value?.id != id) selectingJob?.cancel()
+    }
     val searching = busy || sessionStage == LyraSessionStage.SELECTING
     val preparing = sessionStage == LyraSessionStage.CONTEXT || sessionStage == LyraSessionStage.VOICE ||
         (sessionStage == null && preRollPreparing)
@@ -210,9 +217,10 @@ internal fun LyraHomePanel(
         }
         busy = true
         message = ""
-        scope.launch {
+        selectingJob = scope.launch {
             val selection = if (refinement == null && request != LyraRequest.Resume)
                 player.service.selectingLyraSession() else null
+            selectingId = selection
             var handedOff = false
             var replyHandledByTrack = false
             try {
@@ -230,12 +238,10 @@ internal fun LyraHomePanel(
                         startPlayback { player.play() }
                         null
                     }
-                    LyraRequest.Surprise -> withTimeoutOrNull(4_000L) {
-                        VoicePicker(context.applicationContext, database).surpriseRadio(
-                            if (compact) emptyList() else recommendations,
-                            player.mediaMetadata.value?.id,
-                        )
-                    }
+                    LyraRequest.Surprise -> VoicePicker(context.applicationContext, database).surpriseRadio(
+                        if (compact) emptyList() else recommendations,
+                        player.mediaMetadata.value?.id,
+                    )
                     LyraRequest.Discover -> {
                         val candidates = if (compact && recommendations.isEmpty()) currentItems.shuffled()
                             else recommendations.filterNot { song -> familiar.any { it.id == song.id } }.shuffled() + recommendations.shuffled()
@@ -263,12 +269,14 @@ internal fun LyraHomePanel(
                         else VoicePicker(context.applicationContext, database).queueForLyra(request, available)
                     }
                 }
+                if (selection != null && player.service.lyraSession.value?.id != selection) return@launch
                 if (queue != null) {
                     val resolved = if (queue is ListQueue && queue.restrictAutoplay && queue.lyraContext == null && request is LyraRequest.Native)
                         ListQueue(queue.title, queue.items, queue.startIndex, queue.position, queue.playlistId, queue.disableShuffle,
                             restrictAutoplay = true, lyraContext = QueueData.LyraData(request.query, request.kind.name, request.exclusive))
                     else queue
                     if (refinement == null) com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.register(resolved, LyraCommands.speechKind(request), selection)
+                    selectingId = null
                     startPlayback { player.playQueue(resolved) }
                     handedOff = true
                 }
@@ -286,6 +294,7 @@ internal fun LyraHomePanel(
             } catch (_: Exception) {
                 respond(localized("No pude completar la petición", "Could not complete the request"), LyraVisualState.Error, announce = false)
             } finally {
+                selectingId = null
                 if (!handedOff) selection?.let { player.service.finishLyraSelection(it) }
                 finishCapture()
                 busy = false
@@ -424,7 +433,8 @@ internal fun LyraHomePanel(
     }
     val state = LyraActivityPolicy.visual(listening, decodingVoice, speaking, fmEnabled,
         searching, preparing, sessionReady, generating = sessionStage == LyraSessionStage.VOICE,
-        feedback = crystalFrame?.takeIf { SystemClock.elapsedRealtime() < it.expiresAtMs }?.state)
+        feedback = if (sessionStage == LyraSessionStage.ERROR) LyraVisualState.Error
+        else crystalFrame?.takeIf { SystemClock.elapsedRealtime() < it.expiresAtMs }?.state)
     fun toggleFm() { player.service.setLyraAnnouncements(!fmEnabled) }
     if (compact) {
         LyraHoldButton(state, fmEnabled, { query = ""; message = ""; guideOpen = false; open = true }, { toggleFm() }, modifier,
@@ -440,6 +450,7 @@ internal fun LyraHomePanel(
             listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
             listening -> localized("Escuchando…", "Listening…")
             speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+            sessionStage == LyraSessionStage.ERROR -> localized("Presentación de voz pendiente", "Voice introduction pending")
             sessionStage == LyraSessionStage.VOICE -> localized("Generando voz…", "Generating voice…")
             preparing -> localized("Preparando tu sesión…", "Preparing your session…")
             searching -> localized("Buscando…", "Searching…")
@@ -598,6 +609,7 @@ internal fun LyraHomePanel(
                     listening && decodingVoice -> localized("Procesando voz…", "Processing voice…")
                     listening -> localized("Escuchando…", "Listening…")
                     speaking && fmEnabled -> localized("Lyra presenta", "Lyra introduces")
+                    sessionStage == LyraSessionStage.ERROR -> localized("Presentación de voz pendiente", "Voice introduction pending")
                     sessionStage == LyraSessionStage.VOICE -> localized("Generando voz…", "Generating voice…")
                     preparing -> localized("Preparando tu sesión…", "Preparing your session…")
                     searching -> localized("Buscando tu música…", "Finding your music…")

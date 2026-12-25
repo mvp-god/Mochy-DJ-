@@ -118,4 +118,11 @@ class FmListeningRecoveryTest {
         assertFalse(FmAdaptivePolicy.canResume(true, true, true, true, false, false))
         assertFalse(FmAdaptivePolicy.canResume(true, true, true, true, true, true))
     }
+    @Test fun localDayChangeAfterPauseStartsFreshWithoutContinuousMidnightGreeting() {
+        val s = FmSmartScheduler()
+        assertEquals(FmSmartScheduler.PlaybackChange.NONE, s.observePlayback(0, true, 2026358))
+        s.observePlayback(1_000, false, 2026358)
+        assertEquals(FmSmartScheduler.PlaybackChange.NEW_SESSION, s.observePlayback(3_000, true, 2026359))
+        assertEquals(FmSmartScheduler.PlaybackChange.NONE, s.observePlayback(4_000, true, 2026360))
+    }
 }

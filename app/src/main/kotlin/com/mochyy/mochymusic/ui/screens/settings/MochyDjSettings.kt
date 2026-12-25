@@ -67,13 +67,11 @@ internal fun MochyDjSettings() {
     var cacheInfo by remember { mutableStateOf<Pair<Int,Long>?>(null) }
     var cacheBusy by remember { mutableStateOf(false) }
     var cacheCapacity by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.capacity(prefs.getInt("lyraCacheMiB", 200))) }
-    var offlineAndroid by remember { mutableStateOf(prefs.getBoolean("lyraOfflineAndroid",false)) }
     var floatVisible by remember { mutableStateOf(prefs.getBoolean("lyraFloatVisible",true)) }
     var floatSize by remember { mutableIntStateOf(com.mochyy.mochymusic.ui.component.LyraFloatingPolicy.size(prefs.getInt("lyraFloatSize",56))) }
     var floatOpacity by remember { mutableFloatStateOf(com.mochyy.mochymusic.ui.component.LyraFloatingPolicy.opacity(prefs.getFloat("lyraFloatOpacity",.90f))) }
     var libraryHits by remember { mutableIntStateOf(prefs.getInt("lyraLibraryHits",0)) }
     var libraryCloud by remember { mutableIntStateOf(prefs.getInt("lyraLibraryCloud",0)) }
-    var libraryFallback by remember { mutableIntStateOf(prefs.getInt("lyraLibraryFallback",0)) }
     var libraryMiss by remember { mutableIntStateOf(prefs.getInt("lyraLibraryMiss",0)) }
     var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
     var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "adaptive") ?: "adaptive") }
@@ -100,7 +98,6 @@ internal fun MochyDjSettings() {
             if (key == "fmVoiceSource") lastVoice = prefs.getString(key, "").orEmpty()
             if (key == "lyraLibraryHits") libraryHits = prefs.getInt(key,0)
             if (key == "lyraLibraryCloud") libraryCloud = prefs.getInt(key,0)
-            if (key == "lyraLibraryFallback") libraryFallback = prefs.getInt(key,0)
             if (key == "lyraLibraryMiss") libraryMiss = prefs.getInt(key,0)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -302,11 +299,8 @@ internal fun MochyDjSettings() {
                     Text(label)
                 }
             }
-            Text("Automático prioriza voces guardadas; descarga conserva frases reutilizables y detalles durante el uso. Solo archivos descargados no llama a Fish. Sin voz Fish válida no se sustituye la identidad vocal. Android TTS solo se usa si lo autorizas expresamente.", style = MaterialTheme.typography.bodySmall)
-            if (cacheMode == "offline") DjSwitch("Permitir Android TTS para otras locuciones sin audio local",offlineAndroid) {
-                offlineAndroid = it; prefs.edit().putBoolean("lyraOfflineAndroid",it).apply()
-            }
-            Text("Recuperaciones: $libraryHits · generadas: $libraryCloud · respaldo Android: $libraryFallback · sin coincidencia: $libraryMiss",
+            Text("Automático prioriza voces guardadas; descarga conserva frases reutilizables y detalles durante el uso. Solo archivos descargados no llama a Fish. Sin voz Fish válida no se sustituye la identidad vocal. Android TTS solo se usa al seleccionarlo como proveedor.", style = MaterialTheme.typography.bodySmall)
+            Text("Recuperaciones: $libraryHits · generadas: $libraryCloud · sin coincidencia: $libraryMiss",
                 style = MaterialTheme.typography.bodySmall)
             Text("Diagnóstico de Lyra",style = MaterialTheme.typography.titleSmall)
             Text("Última voz: " + lastVoice, style = MaterialTheme.typography.bodySmall)
@@ -362,18 +356,22 @@ internal fun MochyDjSettings() {
         Button(enabled = !busy, onClick = {
             scope.launch {
                 busy = true
-                val startedAt = android.os.SystemClock.elapsedRealtime()
                 try {
                     if (fish && cacheMode == "offline") DjVoice.sampleDownloaded(context)
                     else DjVoice.sample(context, if (fish) "fish" else "android")
-                    val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
                     val activeSource = prefs.getString("fmVoiceSource", "").orEmpty()
-                    message = if (activeSource.isNotBlank()) "Prueba reproducida ($activeSource · ${elapsedMs} ms)"
-                        else "Prueba reproducida (${elapsedMs} ms)"
+                    val parts = listOfNotNull(
+                        activeSource.takeIf { it.isNotBlank() },
+                        prefs.getInt("fmVoiceHttpStatus", -1).takeIf { it > 0 }?.let { "HTTP $it" },
+                        prefs.getLong("fmVoiceFirstByteMs", -1L).takeIf { it >= 0 }?.let { "primer audio $it ms" },
+                        prefs.getLong("fmVoiceOnsetMs", -1L).takeIf { it >= 0 }?.let { "inicio audible $it ms" },
+                        prefs.getLong("fmVoiceCompleteMs", -1L).takeIf { it >= 0 }?.let { "descarga completa $it ms" },
+                    )
+                    message = "Prueba reproducida" + if (parts.isNotEmpty()) " · " + parts.joinToString(" · ") else ""
                 }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    val detail = (e as? DjVoice.SpeechOutputFailure)?.diagnostic ?: e.message ?: e.javaClass.simpleName
+                    val detail = (e as? DjVoice.SpeechOutputFailure)?.diagnostic ?: e.javaClass.simpleName
                     message = "Error de voz: $detail"
                 }
                 finally { busy = false }

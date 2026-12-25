@@ -17,6 +17,8 @@ internal object LyraSpeechRequests {
         pending[queue] = Request(kind, selectionId)
     }
     @Synchronized fun registered(queue: Queue): Boolean = pending.containsKey(queue)
+    @Synchronized fun pendingSelection(queue: Queue): Long? = pending[queue]?.selectionId
+    @Synchronized fun discard(queue: Queue) { pending.remove(queue) }
     @Synchronized fun begin(queue: Queue): Long? {
         val request = pending.remove(queue)
         activeKind = request?.kind
@@ -31,7 +33,7 @@ internal object LyraSpeechRequests {
         if (activeQueue === queue && (queue.preloadItem == null || id == null)) id = first
     }
     @Synchronized fun peek(mediaId: String?): LyraSpeechKind? =
-        activeKind?.takeIf { mediaId != null && id == mediaId && SystemClock.elapsedRealtime() <= until }
+        activeKind?.takeIf { mediaId != null && id == mediaId && (activeSelection != null || SystemClock.elapsedRealtime() <= until) }
     @Synchronized fun consume(mediaId: String?) {
         if (peek(mediaId) != null) { activeKind = null; activeQueue = null; activeSelection = null; id = null }
     }
