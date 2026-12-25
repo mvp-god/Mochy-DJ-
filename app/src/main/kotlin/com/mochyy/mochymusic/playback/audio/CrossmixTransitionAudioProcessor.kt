@@ -560,8 +560,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             val s = armed.script
             val performance = s.style.isPerformance && s.transport == null && s.mixIt == null && beat.isFinite()
             val outgoing = s.role == CrossmixRole.Outgoing
-            val accent = if (performance && !armed.accentCancelled && armed.accent?.rate == rate) armed.accent else null
-            val beatPlayer = if (performance && !armed.accentCancelled && armed.beatPlayer?.sampleRate == rate) armed.beatPlayer else null
+            val accent = if (performance && beat >= 0f && !armed.accentCancelled && armed.accent?.rate == rate) armed.accent else null
+            val beatPlayer = if (performance && beat >= 0f && !armed.accentCancelled && armed.beatPlayer?.sampleRate == rate) armed.beatPlayer else null
             val swapFrame = if (accent == null && beatPlayer == null) 0 else ((beat - s.swapBeat) * s.mediaPerBeatMs * rate / 1_000.0).roundToInt()
             // Keep wet returns (echo/reverb) independent of the dry fader; apply only a brief
             // 0.25-beat anti-click release at the very end of the scripted window.
