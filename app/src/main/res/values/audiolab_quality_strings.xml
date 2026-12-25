@@ -18,12 +18,12 @@
     <string name="aq_quality_lossless">Lossless</string>
     <string name="aq_desc_auto">High on Wi-Fi, Medium on mobile data</string>
     <string name="aq_desc_high">The best the streamer has: less compression, more data</string>
-    <string name="aq_desc_medium">Around 128 kbps, easy on data</string>
+    <string name="aq_desc_medium">Balanced quality and data use</string>
     <string name="aq_desc_low">The smallest streams, for slow connections</string>
     <string name="aq_fmt_adaptive">Adaptive</string>
-    <string name="aq_fmt_high">~160 kbps · Opus</string>
-    <string name="aq_fmt_medium">~128 kbps · AAC</string>
-    <string name="aq_fmt_low">~50–70 kbps · Opus</string>
+    <string name="aq_fmt_high">Best available</string>
+    <string name="aq_fmt_medium">Balanced</string>
+    <string name="aq_fmt_low">Data saver</string>
     <string name="aq_desc_monochrome_lossless">FLAC, as Monochrome has it: CD quality or better</string>
     <string name="aq_module_settings">%1$s settings</string>
     <string name="aq_dl_desc_high">The best YouTube has: ~160 kbps Opus</string>

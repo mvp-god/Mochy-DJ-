@@ -18,6 +18,14 @@ internal data class QoreReportExit(
     val traceAvailable: Boolean? = null,
 )
 
+internal data class QorePreloadSnapshot(
+    val attempts: Long,
+    val promotions: Long,
+    val lastReadyMs: Long?,
+    val prefixHits: Long,
+    val prefixReadBytes: Long,
+)
+
 internal data class QoreReportSnapshot(
     val versionCode: Int,
     val androidSdk: Int,
@@ -59,6 +67,11 @@ internal data class QoreReportSnapshot(
     val voiceCompleteMs: Long? = null,
     val voiceOnsetMs: Long? = null,
     val voicePlaybackMs: Long? = null,
+    val preload: QorePreloadSnapshot? = null,
+    val sourceBitrate: Int? = null,
+    val dithered: Boolean? = null,
+    val decodedEncoding: Int? = null,
+    val outputEncoding: Int? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -235,6 +248,15 @@ internal object QoreBugReport {
         appendLine("Output sample rate (Hz): ${value(snapshot.outputRate)}")
         appendLine("Source bit depth: ${value(snapshot.sourceBitDepth)}")
         appendLine("Decoded sample rate (Hz): ${value(snapshot.decodedRate)}")
+        appendLine("Declared source bitrate (bps): ${value(snapshot.sourceBitrate)}")
+        appendLine("PCM encoding IDs (decoded / configured): ${value(snapshot.decodedEncoding)} / ${value(snapshot.outputEncoding)}")
+        appendLine("Dither: ${value(snapshot.dithered)}")
+        appendLine("Output refers to AudioTrack configuration. Hardware delivery is unverified.")
+        snapshot.preload?.let {
+            appendLine("Performance segment attempts / promotions: ${it.attempts} / ${it.promotions}")
+            appendLine("Last segment READY (ms): ${value(it.lastReadyMs)}")
+            appendLine("Prefix cache hits / bytes read: ${it.prefixHits} / ${it.prefixReadBytes}")
+        }
         appendLine("Output buffer (bytes): ${value(snapshot.outputBufferBytes)}")
         appendLine("Audio offload: ${value(snapshot.offload)}")
         appendLine("Resampled from (Hz): ${value(snapshot.resampledFrom)}")

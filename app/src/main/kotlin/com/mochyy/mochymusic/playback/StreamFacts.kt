@@ -21,7 +21,7 @@ data class StreamFacts(
 ) {
     // the format and bitrate for discord's quality text, the bitrate comes from youtube's record of the stream and without one like lossless files and modules the sample rate stands in
     fun describe(youtubeFormat: FormatEntity?): String? {
-        val kbps = youtubeFormat?.bitrate?.takeIf { it > 0 }?.let { "${(it + 500) / 1000} kbps" }
+        val kbps = youtubeFormat?.takeUnless { fromModule }?.bitrate?.takeIf { it > 0 }?.let { "${(it + 500) / 1000} kbps" }
         val rate = sampleRate?.let { String.format(java.util.Locale.US, "%.1f kHz", it / 1000f) }
         return listOfNotNull(codec, kbps ?: rate).joinToString(" · ").ifEmpty { null }
     }
@@ -45,9 +45,7 @@ data class StreamFacts(
                 mime == MimeTypes.AUDIO_VORBIS || codec == "vorbis" -> "VORBIS"
                 mime == MimeTypes.AUDIO_MPEG || codec == "mp3" -> "MP3"
                 mime == MimeTypes.AUDIO_RAW || mime == MimeTypes.AUDIO_WAV -> "PCM"
-                // YouTube's container types, when its record has no codec
-                mime == "audio/webm" -> "OPUS"
-                mime == "audio/mp4" -> "AAC"
+                // A container alone does not identify its codec. An unknown codec stays unknown.
                 else -> null
             }
         }

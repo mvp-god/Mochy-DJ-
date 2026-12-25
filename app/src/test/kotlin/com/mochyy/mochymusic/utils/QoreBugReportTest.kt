@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QoreBugReportTest {
+    @Test fun segmentCountersDistinguishUnknownLatencyFromZeroHits() {
+        val report = QoreBugReport.render(base.copy(preload = QorePreloadSnapshot(3, 2, null, 0, 512)))
+        assertTrue(report.contains("Performance segment attempts / promotions: 3 / 2"))
+        assertTrue(report.contains("Last segment READY (ms): Unavailable"))
+        assertTrue(report.contains("Prefix cache hits / bytes read: 0 / 512"))
+    }
+
     private val base = QoreReportSnapshot(
         versionCode = 340, androidSdk = 35,
         device = null, sourceRate = null, outputRate = null, underruns = null,

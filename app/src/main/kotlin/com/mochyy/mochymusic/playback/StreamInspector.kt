@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+// A new format can have the same media ID. Never carry its previous bitrate across a quality change.
+internal fun declaredBitrate(average: Int, declared: Int): Int? =
+    average.takeIf { it > 0 } ?: declared.takeIf { it > 0 }
+
 /** what one player's song really is on its way to the speaker, for stream info's stats for nerds */
 data class StreamDetails(
     val mediaId: String? = null,
@@ -82,10 +86,10 @@ class StreamInspector : AnalyticsListener {
         readingId = id
         edit(id) { old ->
             old.copy(
-                containerMime = format.containerMimeType ?: old.containerMime,
+                containerMime = format.containerMimeType,
                 sampleMime = format.sampleMimeType,
                 codecs = format.codecs,
-                bitrate = format.averageBitrate.takeIf { it > 0 } ?: format.bitrate.takeIf { it > 0 } ?: old.bitrate,
+                bitrate = declaredBitrate(format.averageBitrate, format.bitrate),
                 sampleRate = format.sampleRate.takeIf { it > 0 },
                 channels = format.channelCount.takeIf { it > 0 },
                 sourceBitDepth = com.mochyy.mochymusic.playback.audio.AudioDecoderPolicy.sourceBitDepth(format),

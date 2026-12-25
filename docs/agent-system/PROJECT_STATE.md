@@ -337,3 +337,7 @@ User authorized implementation, checkpoints, branch push and one signed ARM64 ca
 ## HiQore Music 3.5.0 A (2026-12-25)
 
 Candidate hiqore-music-3.5.0-crossmix-performance-hifi from e2f4cfd48240fc92b138e6b23a2ae8297aec1a46. Original by default, Subtle and Performance profiles, six continuous styles, procedural accents in outgoing PCM, audible-position rotation, next-deck segment preparation and a 12-second entry-bound Lyra window after effects. No change to ducking without physical A/B evidence. Isolated JVM checks passed (8 selection, 12 DSP/style, 10 FM and 11 adaptive policy). Matched 336 Original plans and 54 PCM checksums against base in synthetic fixtures. Android dependencies partially stubbed. Gradle could not obtain the JDK 21 toolchain from Foojay. Full Android validation, device and network measurements outstanding.
+
+### 3.5.0 B — quality reporting and release preparation
+
+Local A checkpoint 3e127ff8016d125ec554e7e7cb7bde8ce4323efd. Corrected stale source bitrate and container inference. Added numeric segment and PCM reporting on demand. No audio route change. Three quality tests and 17 report tests passed in JVM isolation. Release checks now require 1,348 app + 14 provider tests with no failed or skipped cases. Static preflight passed. Android CI and device checks remain pending. See [handoff](3.5.0-handoff.md).

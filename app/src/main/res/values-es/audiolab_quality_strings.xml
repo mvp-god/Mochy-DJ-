@@ -18,12 +18,12 @@
     <string name="aq_quality_lossless">Sin pérdida (Lossless)</string>
     <string name="aq_desc_auto">Alta en Wi-Fi, Media en datos móviles</string>
     <string name="aq_desc_high">La mejor calidad disponible del proveedor</string>
-    <string name="aq_desc_medium">Alrededor de 128 kbps, menor consumo de datos</string>
+    <string name="aq_desc_medium">Equilibrio entre calidad y consumo de datos</string>
     <string name="aq_desc_low">Transmisiones reducidas para conexiones lentas</string>
     <string name="aq_fmt_adaptive">Adaptativo</string>
-    <string name="aq_fmt_high">~160 kbps · Opus</string>
-    <string name="aq_fmt_medium">~128 kbps · AAC</string>
-    <string name="aq_fmt_low">~50–70 kbps · Opus</string>
+    <string name="aq_fmt_high">Máxima disponible</string>
+    <string name="aq_fmt_medium">Equilibrada</string>
+    <string name="aq_fmt_low">Ahorro de datos</string>
     <string name="aq_desc_monochrome_lossless">FLAC calidad CD o superior</string>
     <string name="aq_module_settings">Ajustes de %1$s</string>
     <string name="aq_dl_desc_high">Lo mejor de YouTube: ~160 kbps Opus</string>

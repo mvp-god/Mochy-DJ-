@@ -246,7 +246,9 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                         try {
                             val measured = QoreDeviceDiagnostics.capture(context, requestedMs = 10_000L)
                             val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
-                            reportPreview = captureQoreBugReport(context, measured, stream)
+                            reportPreview = captureQoreBugReport(
+                                context, measured, stream, connection?.service?.performancePreloadSummary(),
+                            )
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (_: Exception) {

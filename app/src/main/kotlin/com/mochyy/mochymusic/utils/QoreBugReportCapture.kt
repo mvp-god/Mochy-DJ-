@@ -21,6 +21,7 @@ internal suspend fun captureQoreBugReport(
     context: Context,
     device: QoreDiagnosticSnapshot,
     stream: StreamDetails?,
+    preload: QorePreloadSnapshot? = null,
 ): String = withContext(Dispatchers.IO) {
     val app = context.applicationContext
     val prefs = DjVoice.prefs(app)
@@ -50,6 +51,11 @@ internal suspend fun captureQoreBugReport(
             androidSdk = Build.VERSION.SDK_INT,
             device = device,
             sourceRate = stream?.sampleRate,
+            preload = preload,
+            sourceBitrate = stream?.bitrate,
+            decodedEncoding = stream?.decodedEncoding,
+            outputEncoding = stream?.outputEncoding,
+            dithered = stream?.takeIf { it.decodedEncoding != null }?.dithered,
             outputRate = stream?.outputSampleRate,
             underruns = stream?.underruns,
             firstFrameMs = QoreLaunchTiming.firstFrameMs,

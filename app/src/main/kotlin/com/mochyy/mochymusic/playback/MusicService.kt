@@ -6500,9 +6500,10 @@ class MusicService :
     @Volatile private var segmentReadyMs = -1L
     private val prefixHits = java.util.concurrent.atomic.AtomicLong()
     private val prefixReadBytes = java.util.concurrent.atomic.AtomicLong()
-    internal fun performancePreloadSummary(): String =
-        "segmentAttempts=$segmentAttempts promotions=$segmentPromotions lastReadyMs=$segmentReadyMs " +
-            "prefixCacheHits=${prefixHits.get()} prefixReadBytes=${prefixReadBytes.get()}"
+    internal fun performancePreloadSummary() = com.mochyy.mochymusic.utils.QorePreloadSnapshot(
+        segmentAttempts, segmentPromotions, segmentReadyMs.takeIf { it >= 0 },
+        prefixHits.get(), prefixReadBytes.get(),
+    )
 
     private fun prefetchNeighbours() {
         updateHifiPlaylistPreload()
