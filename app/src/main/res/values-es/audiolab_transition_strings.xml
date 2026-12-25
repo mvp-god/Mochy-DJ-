@@ -35,4 +35,17 @@
     <string name="crossmix_profile_original_desc">Conserva la selección y los tiempos clásicos de CrossMix.</string>
     <string name="crossmix_profile_subtle_desc">El modo automático alterna mezclas suaves, filtros y ecos.</string>
     <string name="crossmix_profile_performance_desc">Activa «Efectos creativos» para añadir seis estilos. El modo automático adapta los efectos al ritmo, la energía y las voces.</string>
+    <string name="qore_dj_live_label">DJ Live</string>
+    <string name="qore_dj_live_on">Qore Live DJ activo</string>
+    <string name="qore_dj_live_off">Activar Qore Live DJ</string>
+    <string name="qore_dj_live_clock_only">Solo hora mientras DJ Live está activo</string>
+    <string name="qore_dj_live_blocked_dsp">No disponible con BitPerfect, Cast o audio directo activo</string>
+    <string name="qore_dj_selection_title">Selección de cola DJ</string>
+    <string name="qore_dj_selection_queue">Respetar orden de la cola</string>
+    <string name="qore_dj_selection_auto">DJ elige mejor compatibilidad armónica</string>
+    <string name="qore_dj_mix_now">Mezclar ahora</string>
+    <string name="qore_dj_taste_like">Buena mezcla</string>
+    <string name="qore_dj_taste_dislike">Probar otro efecto</string>
+    <string name="qore_dj_taste_reset">Restablecer gustos DJ</string>
+    <string name="qore_dj_monitor_title">Monitor DJ Live</string>
 </resources>

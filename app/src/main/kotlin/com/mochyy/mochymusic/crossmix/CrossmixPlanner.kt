@@ -198,8 +198,8 @@ object CrossmixPlanner {
                         val entry = inVoice.average(landing.timeMs - 2 * landingBeat, landing.timeMs + landingBeat)
                         val maxVoice = when (style) {
                             CrossmixStyle.DrumRollRelease, CrossmixStyle.BeatLoopImpact -> 0.28f
-                            CrossmixStyle.AtmosphericDrop -> 0.42f
-                            else -> 0.55f
+                            CrossmixStyle.AtmosphericDrop -> 0.65f
+                            else -> 0.72f
                         }
                         if (max(lastBars, entry) > maxVoice) continue
                     }
@@ -244,9 +244,20 @@ object CrossmixPlanner {
         // the listener's own style first; when it can't play here (it needs a beat match these two don't have), the planner picks as usual
         settings.style?.takeIf { settings.profile.offers(it, settings.stunts) }?.let { consider(it, picked = true) }
         if (candidates.isEmpty()) {
-            for (style in CrossmixStyle.entries) {
-                if (!settings.profile.allowsAutomatic(style, settings.stunts)) continue
-                consider(style, picked = false)
+            // In Qore Live DJ (Performance), evaluate expressive Performance recipes FIRST
+            // so ordinary fades never crowd out audible DJ effects when tracks are compatible.
+            if (settings.profile == CrossmixProfile.Performance && settings.stunts) {
+                for (style in CrossmixStyle.entries) {
+                    if (style.isPerformance && settings.profile.allowsAutomatic(style, settings.stunts)) {
+                        consider(style, picked = false)
+                    }
+                }
+            }
+            if (candidates.isEmpty()) {
+                for (style in CrossmixStyle.entries) {
+                    if (!settings.profile.allowsAutomatic(style, settings.stunts)) continue
+                    consider(style, picked = false)
+                }
             }
         }
 
@@ -258,10 +269,22 @@ object CrossmixPlanner {
             .thenBy { it.plan.outStartMs }
         if (settings.profile == CrossmixProfile.Original || settings.style != null) return candidates.maxWith(ranking).plan
         val finalists = candidates.groupBy { it.plan.style }.mapValues { it.value.maxWith(ranking) }
-        val selected = CrossmixPerformancePolicy.choose(
-            finalists.mapValues { it.value.score }, history,
-            seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
-        )
+        val selected = if (settings.profile == CrossmixProfile.Performance) {
+            CrossmixDjBrain.chooseExpressive(
+                scores = finalists.mapValues { it.value.score },
+                heardStyles = history,
+                heardFamilies = history.map { MergeFxFamily.of(it) },
+                seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
+            ) ?: CrossmixPerformancePolicy.choose(
+                finalists.mapValues { it.value.score }, history,
+                seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
+            )
+        } else {
+            CrossmixPerformancePolicy.choose(
+                finalists.mapValues { it.value.score }, history,
+                seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
+            )
+        }
         return finalists[selected]?.plan ?: noPlan()
     }
 

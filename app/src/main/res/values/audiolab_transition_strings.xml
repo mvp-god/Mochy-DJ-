@@ -35,4 +35,17 @@
     <string name="crossmix_profile_original_desc">Keep the classic CrossMix selection and timing.</string>
     <string name="crossmix_profile_subtle_desc">Auto rotates gentle blends, filters and echoes.</string>
     <string name="crossmix_profile_performance_desc">Enable stunts for six extra styles. Auto matches effects to the beat, energy and vocals.</string>
+    <string name="qore_dj_live_label">DJ Live</string>
+    <string name="qore_dj_live_on">Qore Live DJ active</string>
+    <string name="qore_dj_live_off">Activate Qore Live DJ</string>
+    <string name="qore_dj_live_clock_only">Clock only while DJ Live is active</string>
+    <string name="qore_dj_live_blocked_dsp">Unavailable while BitPerfect, Cast or Direct audio is active</string>
+    <string name="qore_dj_selection_title">DJ queue selection</string>
+    <string name="qore_dj_selection_queue">Respect queue order</string>
+    <string name="qore_dj_selection_auto">DJ chooses best harmonic match</string>
+    <string name="qore_dj_mix_now">Mix Now</string>
+    <string name="qore_dj_taste_like">Great mix</string>
+    <string name="qore_dj_taste_dislike">Try different FX</string>
+    <string name="qore_dj_taste_reset">Reset DJ taste</string>
+    <string name="qore_dj_monitor_title">DJ Live Monitor</string>
 </resources>

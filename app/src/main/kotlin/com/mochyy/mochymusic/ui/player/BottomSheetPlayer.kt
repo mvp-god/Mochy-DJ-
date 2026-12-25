@@ -1890,9 +1890,15 @@ private fun PlayerSheet(
             )
         }
 
-        // Shared Lyra layer, outside all skin-specific branches (including lyrics and queue).
+        // Shared Lyra & Qore Live DJ layer, outside all skin-specific branches (including lyrics and queue).
         if (!onTv && state.isExpanded && !studioEngaged && !showExpandMenu && !showActionMenu) {
             com.mochyy.mochymusic.ui.component.LyraFloatingControl(playerConnection)
+            com.mochyy.mochymusic.ui.component.QoreDjLivePill(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 10.dp, end = 14.dp),
+            )
         }
 
         // Above the player and its controls, so a heart can fly over everything on its way home.

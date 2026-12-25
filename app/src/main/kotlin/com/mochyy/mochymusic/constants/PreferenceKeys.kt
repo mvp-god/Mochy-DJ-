@@ -334,6 +334,9 @@ val CrossmixDefaultMovedKey = booleanPreferencesKey("crossmixDefaultMoved")
 
 // how crossmix mixes: how long the two songs overlap, how far tempos may be stretched to meet, one style or the planner's pick, and whether the stunts are in the pool
 val CrossmixProfileKey = stringPreferencesKey("crossmixProfile")
+val CrossmixDjPreviousProfileKey = stringPreferencesKey("crossmixDjPreviousProfile")
+val CrossmixDjSelectionModeKey = stringPreferencesKey("crossmixDjSelectionMode")
+val CrossmixDjTasteKey = stringPreferencesKey("crossmixDjTaste")
 val CrossmixLengthKey = stringPreferencesKey("crossmixLength")
 val CrossmixTempoMatchKey = stringPreferencesKey("crossmixTempoMatch")
 /** a CrossmixStyle name, or CrossmixStyleAuto for the planner's own pick */

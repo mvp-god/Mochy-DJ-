@@ -62,6 +62,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val generation: Int,
         val preserveDelayAndHistory: Boolean,
         val accent: CrossmixPerformanceAccents?,
+        val beatPlayer: CrossmixBeatPlayer?,
     ) {
         @Volatile var firstEffectBeat = Float.NaN
         val rendered get() = firstEffectBeat.isFinite()
@@ -129,7 +130,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val accent = if (script.transport == null && script.mixIt == null && script.style.isPerformance) {
             CrossmixPerformanceAccents.prepare(script.role, script.style, sampleRate, script.mediaPerBeatMs)
         } else null
-        armedScript = ArmedScript(script, gen, preserveDelayAndHistory, accent)
+        val beatPlayer = if (script.transport == null && script.mixIt == null && script.style.isPerformance) {
+            CrossmixBeatPlayer.prepare(script.role, script.style, sampleRate, script.mediaPerBeatMs)
+        } else null
+        armedScript = ArmedScript(script, gen, preserveDelayAndHistory, accent, beatPlayer)
         idle = false
     }
 
@@ -557,9 +561,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             val performance = s.style.isPerformance && s.transport == null && s.mixIt == null && beat.isFinite()
             val outgoing = s.role == CrossmixRole.Outgoing
             val accent = if (performance && !armed.accentCancelled && armed.accent?.rate == rate) armed.accent else null
-            val swapFrame = if (accent == null) 0 else ((beat - s.swapBeat) * s.mediaPerBeatMs * rate / 1_000.0).roundToInt()
-            // Taper even the wet returns within the scripted window. No extra PCM after EOS.
+            val beatPlayer = if (performance && !armed.accentCancelled && armed.beatPlayer?.sampleRate == rate) armed.beatPlayer else null
+            val swapFrame = if (accent == null && beatPlayer == null) 0 else ((beat - s.swapBeat) * s.mediaPerBeatMs * rate / 1_000.0).roundToInt()
+            // Keep wet returns (echo/reverb) independent of the dry fader; apply only a brief
+            // 0.25-beat anti-click release at the very end of the scripted window.
             val tail = if (performance && outgoing) (s.lengthBeats - beat).coerceIn(0f, 1f) else 1f
+            val wetTail = if (performance && outgoing) ((s.lengthBeats - beat) * 4f).coerceIn(0f, 1f) else 1f
             // The two independently queued decks can carry correlated peaks. Divide the
             // instantaneous ceiling smoothly between them, in addition to the joint limiter.
             val share = if (performance) {
@@ -749,8 +756,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 }
 
                 val sendL = l; val sendR = r
-                var mixL = l * gain * gate
-                var mixR = r * gain * gate
+                var wetLTotal = 0f
+                var wetRTotal = 0f
 
                 // beat-synced echo: dark or bright repeats, optionally bouncing side to side
                 if (echoSend > 0.0005f || echoL.isNotEmpty() && abs(echoToneL) > 1e-6f) {
@@ -767,29 +774,41 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         echoR[echoCursor] = sendR * echoSend * echoInput + wetR * feedback + Denormal
                     }
                     echoCursor = (echoCursor + 1) % echoL.size
-                    mixL += wetL; mixR += wetR
+                    wetLTotal += wetL; wetRTotal += wetR
                 }
 
                 if (reverbSend > 0.0005f || reverb.ringing) {
                     reverb.process(sendL * reverbSend, sendR * reverbSend)
-                    mixL += reverb.outL; mixR += reverb.outR
+                    wetLTotal += reverb.outL; wetRTotal += reverb.outR
                 }
 
                 if (noiseLevel > 0.0001f) {
                     noiseSeed = noiseSeed * 1_664_525 + 1_013_904_223
                     val white = (noiseSeed ushr 9) * (1f / 4_194_304f) - 1f
                     val band = noiseFilter.bandPass(white) * noiseLevel
-                    mixL += band; mixR += band
+                    wetLTotal += band; wetRTotal += band
                 }
 
+                var percHit = 0f
                 if (accent != null) {
-                    val hit = accent.sample(swapFrame + i)
-                    mixL += hit
-                    mixR += hit
+                    percHit += accent.sample(swapFrame + i)
                 }
-                if (tail < 1f) {
-                    mixL *= tail
-                    mixR *= tail
+                if (beatPlayer != null) {
+                    percHit += beatPlayer.sample(swapFrame + i, peak)
+                }
+
+                var mixL: Float
+                var mixR: Float
+                if (performance) {
+                    mixL = CrossmixMasterBalance.combineLayers(l, wetLTotal, percHit, gain * gate, tail, wetTail)
+                    mixR = CrossmixMasterBalance.combineLayers(r, wetRTotal, percHit, gain * gate, tail, wetTail)
+                } else {
+                    mixL = l * gain * gate + wetLTotal + percHit
+                    mixR = r * gain * gate + wetRTotal + percHit
+                    if (tail < 1f) {
+                        mixL *= tail
+                        mixR *= tail
+                    }
                 }
 
                 // width, then an equal-power pan
@@ -817,8 +836,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 // the two songs play on two tracks that android adds together after this, so each side keeps the pair under the ceiling, tails included
                 val level = max(abs(mixL), abs(mixR))
                 if (!level.isNaN()) peak += (level - peak) * (if (level > peak) attack else release)
-                val together = sqrt(peak * peak + partner * partner)
-                val want = if (together > Ceiling) Ceiling / together else 1f
+                val want = if (performance) {
+                    CrossmixMasterBalance.coordinatedDuckGain(peak, partner, Ceiling)
+                } else {
+                    val together = sqrt(peak * peak + partner * partner)
+                    if (together > Ceiling) Ceiling / together else 1f
+                }
                 duck += (want - duck) * (if (want < duck) attack else release)
                 mixL *= duck; mixR *= duck
 
@@ -834,9 +857,11 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     }
                 }
                 mixL = limit(mixL); mixR = limit(mixR)
+                val hasRealFx = echoSend > 0.001f || reverbSend > 0.001f || bassCutMix > 0.001f ||
+                    hpOn || lpOn || max(abs(wetLTotal), abs(wetRTotal)) > 0.001f || abs(percHit) > 0.001f
                 if (!armed.rendered && beat > 0f && beat <= s.lengthBeats && !finishing && !fadingOut &&
                     s.transport == null && s.mixIt == null && max(abs(mixL), abs(mixR)) > 0.001f &&
-                    (gain < 0.999f || echoSend > 0.001f || reverbSend > 0.001f || bassCutMix > 0.001f || hpOn || lpOn)
+                    (hasRealFx || (!performance && gain < 0.999f))
                 ) armed.firstEffectBeat = beat
                 if (mixL.isNaN() || mixR.isNaN()) { mixL = 0f; mixR = 0f; clearState() }
                 output.putShort((mixL * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())

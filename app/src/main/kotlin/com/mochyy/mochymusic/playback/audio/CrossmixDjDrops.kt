@@ -1,0 +1,111 @@
+package com.mochyy.mochymusic.playback.audio
+
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Original procedural non-vocal DJ Drop bank (24 distinct synthesized variants across
+ * 5 families) for Qore Live DJ.
+ *
+ * Per 3.5.1 specification (A3): zero commercial samples, zero remote calls per mix,
+ * zero Android TTS substitution. Spoken vocal DJ drops remain explicitly partial
+ * until user-provided or Fish-authorized local clips are supplied.
+ */
+internal object CrossmixDjDrops {
+    const val VocalClipsStatus = "PARTIAL_INSTRUMENTAL_SYNTH_ONLY"
+
+    enum class Family { PARTY, LATIN, CLUB, CHILL, IDENTITY }
+
+    data class DropPreset(
+        val id: String,
+        val family: Family,
+        val baseFreqHz: Float,
+        val sweepHz: Float,
+        val durationMs: Int,
+        val bursts: Int,
+        val noiseMix: Float,
+    )
+
+    /** 24 original non-vocal procedural drop presets across all 5 families. */
+    val bank: List<DropPreset> = listOf(
+        // PARTY (5)
+        DropPreset("party_horn_up", Family.PARTY, 440f, 220f, 650, 2, 0.15f),
+        DropPreset("party_crowd_swell", Family.PARTY, 260f, 180f, 900, 1, 0.72f),
+        DropPreset("party_stinger_double", Family.PARTY, 520f, -120f, 520, 2, 0.20f),
+        DropPreset("party_riser_pop", Family.PARTY, 320f, 480f, 750, 1, 0.45f),
+        DropPreset("party_celebration_hit", Family.PARTY, 392f, 140f, 600, 3, 0.28f),
+        // LATIN (5)
+        DropPreset("latin_timbale_fill", Family.LATIN, 310f, 90f, 550, 3, 0.35f),
+        DropPreset("latin_brass_stab", Family.LATIN, 466f, 60f, 480, 2, 0.12f),
+        DropPreset("latin_clave_lift", Family.LATIN, 620f, 140f, 420, 3, 0.25f),
+        DropPreset("latin_sabor_sweep", Family.LATIN, 280f, 340f, 720, 1, 0.55f),
+        DropPreset("latin_fiesta_burst", Family.LATIN, 500f, 190f, 580, 2, 0.22f),
+        // CLUB (5)
+        DropPreset("club_sub_drop", Family.CLUB, 110f, -72f, 850, 1, 0.10f),
+        DropPreset("club_laser_sweep", Family.CLUB, 980f, -760f, 500, 1, 0.18f),
+        DropPreset("club_airhorn_triple", Family.CLUB, 390f, 45f, 700, 3, 0.14f),
+        DropPreset("club_white_impact", Family.CLUB, 180f, -90f, 680, 1, 0.78f),
+        DropPreset("club_synth_riser", Family.CLUB, 240f, 620f, 820, 1, 0.35f),
+        // CHILL (4)
+        DropPreset("chill_warm_chime", Family.CHILL, 528f, 0f, 900, 1, 0.08f),
+        DropPreset("chill_soft_wash", Family.CHILL, 220f, 110f, 950, 1, 0.60f),
+        DropPreset("chill_shimmer_pad", Family.CHILL, 432f, 40f, 880, 2, 0.18f),
+        DropPreset("chill_velvet_down", Family.CHILL, 300f, -140f, 800, 1, 0.42f),
+        // IDENTITY (5)
+        DropPreset("identity_qore_opening", Family.IDENTITY, 330f, 330f, 1100, 2, 0.30f),
+        DropPreset("identity_qore_pulse", Family.IDENTITY, 440f, 110f, 620, 2, 0.20f),
+        DropPreset("identity_live_spark", Family.IDENTITY, 587f, 180f, 540, 2, 0.25f),
+        DropPreset("identity_session_chime", Family.IDENTITY, 494f, 90f, 760, 1, 0.16f),
+        DropPreset("identity_dj_signature", Family.IDENTITY, 370f, 250f, 680, 3, 0.24f),
+    )
+
+    /** Spacing & safety gate: never overlap vocals, clock speech, or consecutive drops. */
+    fun shouldTrigger(
+        transitionsSinceLastDrop: Int,
+        vocalActive: Boolean,
+        clockSpeechActive: Boolean,
+        isSessionOpening: Boolean,
+    ): Boolean {
+        if (clockSpeechActive) return false
+        if (isSessionOpening) return true
+        return !vocalActive && transitionsSinceLastDrop >= 3
+    }
+
+    /** Rotates preset cleanly without repeating the last used ID or family when possible. */
+    fun selectPreset(
+        family: Family,
+        lastPresetId: String?,
+        seed: Int,
+    ): DropPreset {
+        val candidates = bank.filter { it.family == family && it.id != lastPresetId }
+            .ifEmpty { bank.filter { it.id != lastPresetId } }
+            .ifEmpty { bank }
+        return candidates[(seed and Int.MAX_VALUE) % candidates.size]
+    }
+
+    /** Synthesizes a bounded mono PCM buffer for [preset] outside the audio callback. */
+    fun synthesize(preset: DropPreset, sampleRate: Int): FloatArray {
+        val rate = sampleRate.coerceIn(8_000, 96_000)
+        val total = ((rate.toLong() * preset.durationMs) / 1_000L).toInt().coerceIn(256, rate * 2)
+        val out = FloatArray(total)
+        val burstLen = (total / preset.bursts.coerceAtLeast(1)).coerceAtLeast(64)
+        var seed = preset.id.hashCode() xor 0x5F37_59DF
+        var prev = 0f
+        for (i in 0 until total) {
+            seed = seed * 1_664_525 + 1_013_904_223
+            val white = (seed ushr 9) * (1f / 4_194_304f) - 1f
+            val bright = (white - prev) * 0.5f
+            prev = white
+            val p = i.toFloat() / total
+            val localP = (i % burstLen).toFloat() / burstLen
+            val env = min(1f, localP * 18f) * exp(-localP * 3.8).toFloat() * (1f - 0.25f * p)
+            val freq = (preset.baseFreqHz + preset.sweepHz * p).coerceAtLeast(35f)
+            val t = i.toDouble() / rate
+            val tone = sin(2.0 * PI * freq * t).toFloat() * 0.7f + sin(4.0 * PI * freq * t).toFloat() * 0.25f
+            out[i] = (tone * (1f - preset.noiseMix) + bright * preset.noiseMix) * env * 0.42f
+        }
+        return out
+    }
+}

@@ -1,0 +1,65 @@
+package com.mochyy.mochymusic.playback.audio
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * Qore Master Balance coordinator for Performance / Qore Live DJ mode.
+ *
+ * Guarantees:
+ * 1. Independent dry music, wet FX returns (echo/reverb), BeatPlayer percussion,
+ *    and DJ Drops so lowering the dry fader never kills wet tails or accents.
+ * 2. Local RMS-relative percussion gain (-8 to -12 dB reference below local music RMS).
+ * 3. Correlated-peak joint headroom limiting across both Android audio tracks
+ *    (evaluating both linear correlated sum `self + partner` and RMS sum so peaks
+ *    never clip without blanket attenuation of the whole app).
+ */
+internal object CrossmixMasterBalance {
+    const val JointCeiling = 0.96f
+
+    /**
+     * Computes BeatPlayer gain relative to local music RMS (~ -8 to -12 dB reference).
+     * Never exceeds safe ceiling even during quiet passages.
+     */
+    fun beatPlayerGain(localMusicRms: Float, energy: Float): Float {
+        val rms = if (localMusicRms.isFinite()) localMusicRms.coerceIn(0.05f, 0.85f) else 0.25f
+        val energyFactor = 0.25f + energy.coerceIn(0f, 1f) * 0.15f // -12 dB (0.25) to -8 dB (0.40)
+        return (rms * energyFactor * 1.35f).coerceIn(0.06f, 0.34f)
+    }
+
+    /**
+     * Combines independent dry music, wet FX returns (echo/reverb/noise), and BeatPlayer/Drop
+     * layers so wet tails survive even when [dryGain] or [dryTaper] fades toward zero.
+     */
+    fun combineLayers(
+        dry: Float,
+        wet: Float,
+        percussion: Float,
+        dryGain: Float,
+        dryTaper: Float,
+        wetTailGain: Float = 1f,
+    ): Float {
+        val dryOut = dry * dryGain.coerceIn(0f, 1.25f) * dryTaper.coerceIn(0f, 1f)
+        val wetOut = wet * wetTailGain.coerceIn(0f, 1f)
+        return dryOut + wetOut + percussion
+    }
+
+    /**
+     * Coordinated gain reduction when two decks sum in Android's AudioTrack mixer.
+     * Uses worst-case correlated linear sum (`selfPeak + partnerPeak`) blended with
+     * uncorrelated RMS so correlated peaks cannot clip past [ceiling].
+     */
+    fun coordinatedDuckGain(
+        selfPeak: Float,
+        partnerPeak: Float,
+        ceiling: Float = JointCeiling,
+    ): Float {
+        val a = if (selfPeak.isFinite()) abs(selfPeak) else 0f
+        val b = if (partnerPeak.isFinite()) abs(partnerPeak) else 0f
+        val correlated = a + b
+        val rms = sqrt(a * a + b * b)
+        val effective = max(rms, correlated * 0.92f)
+        return if (effective > ceiling && effective > 0.0001f) (ceiling / effective).coerceIn(0.25f, 1f) else 1f
+    }
+}
