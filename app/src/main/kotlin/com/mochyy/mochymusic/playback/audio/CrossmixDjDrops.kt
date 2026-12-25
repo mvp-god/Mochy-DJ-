@@ -109,3 +109,49 @@ internal object CrossmixDjDrops {
         return out
     }
 }
+
+/** One arm owns one clip. The PCM clock may jump forward, but a repeated timestamp
+ * must never play an already consumed transient a second time. */
+internal class RenderDrop(
+    val preset: CrossmixDjDrops.DropPreset,
+    val token: Long,
+    val startFrame: Int,
+    val rate: Int,
+) {
+    private val pcm = CrossmixDjDrops.synthesize(preset, rate)
+    @Volatile var cursor = 0
+        private set
+    val complete get() = cursor >= pcm.size
+    @Volatile var peak = 0f
+        private set
+    @Volatile private var squares = 0.0
+    val rms get() = kotlin.math.sqrt(squares / cursor.coerceAtLeast(1)).toFloat()
+
+    fun openingSample(outputFrame: Long, outputRate: Int): Float {
+        val position = outputFrame * rate.toDouble() / outputRate
+        val index = position.toInt()
+        if (index >= pcm.lastIndex) {
+            cursor = pcm.size
+            return 0f
+        }
+        val interpolated = pcm[index] + (pcm[index + 1] - pcm[index]) * (position - index).toFloat()
+        val value = interpolated * 0.8f * min(1f, (pcm.size - index) * 200f / rate)
+        peak = maxOf(peak, kotlin.math.abs(value))
+        squares += value.toDouble() * value * rate / outputRate
+        cursor = index
+        return value
+    }
+
+    fun sample(frame: Int, level: Float): Float {
+        if (frame < cursor || complete) return 0f
+        if (frame >= pcm.size) {
+            cursor = pcm.size
+            return 0f
+        }
+        cursor = frame + 1
+        val value = pcm[frame] * level * min(1f, (pcm.size - frame) * 200f / rate)
+        peak = maxOf(peak, kotlin.math.abs(value))
+        squares += value.toDouble() * value
+        return value
+    }
+}

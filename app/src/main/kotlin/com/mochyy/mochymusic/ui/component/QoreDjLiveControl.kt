@@ -1,6 +1,10 @@
 package com.mochyy.mochymusic.ui.component
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.mochyy.mochymusic.playback.MusicService
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -9,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,26 +26,51 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.constants.CrossmixDjPreviousProfileKey
-import com.mochyy.mochymusic.constants.CrossmixProfileKey
-import com.mochyy.mochymusic.crossmix.CrossmixProfile
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
-import com.mochyy.mochymusic.utils.rememberPreference
 
-/**
- * Compact, accessible one-tap Qore Live DJ toggle using existing Liquid Glass
- * material (zero shader or optical engine changes). Synced directly with
- * [CrossmixProfileKey] in Audio Lab and restores the previous profile on exit.
- */
 @Composable
 internal fun QoreDjLivePill(
-    blockedReason: String? = null,
+    service: MusicService,
     modifier: Modifier = Modifier,
 ) {
-    val (savedProfile, setProfile) = rememberPreference(CrossmixProfileKey, CrossmixProfile.Original.name)
-    val (previousProfile, setPreviousProfile) = rememberPreference(CrossmixDjPreviousProfileKey, CrossmixProfile.Original.name)
-    val active = CrossmixProfile.from(savedProfile) == CrossmixProfile.Performance
+    val status by service.djLive.collectAsState()
+    val active = status.enabled && !status.waiting
+    val blockedReason = status.reason
+    var monitor by remember { mutableStateOf(false) }
+    if (monitor) {
+        var report by remember { mutableStateOf(service.liveMonitor()) }
+        var pending by remember { mutableStateOf(service.mixNowPending()) }
+        LaunchedEffect(service) {
+            while (true) {
+                report = service.liveMonitor()
+                pending = service.mixNowPending()
+                kotlinx.coroutines.delay(400)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { monitor = false },
+            title = { Text(stringResource(R.string.qore_dj_live_label)) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text(blockedReason ?: report)
+                    val family = service.liveFamily()
+                    if (family != null) Row {
+                        TextButton(onClick = { service.voteLive(family, true) }) { Text("+") }
+                        TextButton(onClick = { service.voteLive(family, false) }) { Text("−") }
+                        TextButton(onClick = { service.voteLive(null, null) }) {
+                            Text(stringResource(R.string.qore_dj_taste_reset))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = active, onClick = { service.mixNow() }) {
+                    Text(stringResource(if (pending) android.R.string.cancel else R.string.qore_dj_mix_now))
+                }
+            },
+        )
+    }
     val description = when {
         blockedReason != null -> blockedReason
         active -> stringResource(R.string.qore_dj_live_on)
@@ -62,17 +90,10 @@ internal fun QoreDjLivePill(
                 selected = active
                 contentDescription = description
             }
-            .clickable(enabled = blockedReason == null) {
-                if (active) {
-                    val restore = CrossmixProfile.from(previousProfile)
-                        .takeIf { it != CrossmixProfile.Performance } ?: CrossmixProfile.Original
-                    setProfile(restore.name)
-                } else {
-                    val current = CrossmixProfile.from(savedProfile)
-                    if (current != CrossmixProfile.Performance) setPreviousProfile(current.name)
-                    setProfile(CrossmixProfile.Performance.name)
-                }
-            }
+            .combinedClickable(
+                onClick = { service.toggleDjLive() },
+                onLongClick = { monitor = true },
+            )
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -84,7 +105,11 @@ internal fun QoreDjLivePill(
             modifier = Modifier.size(15.dp),
         )
         Text(
-            text = stringResource(R.string.qore_dj_live_label),
+            text = stringResource(R.string.qore_dj_live_label) + when {
+                blockedReason != null -> " !"
+                status.enabled && status.waiting -> " …"
+                else -> ""
+            },
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             color = if (active) Color(0xFFB7F322) else Color.White.copy(alpha = if (blockedReason == null) 0.90f else 0.45f),

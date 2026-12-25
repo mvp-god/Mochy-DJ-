@@ -43,7 +43,7 @@
     <string name="qore_dj_selection_title">Selección de cola DJ</string>
     <string name="qore_dj_selection_queue">Respetar orden de la cola</string>
     <string name="qore_dj_selection_auto">DJ elige mejor compatibilidad armónica</string>
-    <string name="qore_dj_mix_now">Mezclar ahora</string>
+    <string name="qore_dj_mix_now">Enganchar ya</string>
     <string name="qore_dj_taste_like">Buena mezcla</string>
     <string name="qore_dj_taste_dislike">Probar otro efecto</string>
     <string name="qore_dj_taste_reset">Restablecer gustos DJ</string>

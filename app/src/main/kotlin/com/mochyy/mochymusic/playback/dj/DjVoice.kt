@@ -643,7 +643,8 @@ internal object DjVoice {
                         onStart: suspend (Long?) -> Unit = {}, preferredDevice: AudioDeviceInfo? = null,
                         masterGain: () -> Float = { 1f }, timeOpening: Boolean = false,
                         onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false,
-                        progressiveStream: ProgressiveFishStream? = null, preview: Boolean = false) =
+                        progressiveStream: ProgressiveFishStream? = null, preview: Boolean = false,
+                        bindOutput: (androidx.media3.exoplayer.ExoPlayer?) -> Unit = {}) =
         withContext(Dispatchers.Main) {
             if (preview) {
                 if (!playbackMutex.tryLock()) throw SpeechOutputFailure("Lyra está reproduciendo otra locución")
@@ -664,6 +665,7 @@ internal object DjVoice {
             val player = androidx.media3.exoplayer.ExoPlayer.Builder(context, renderers).build()
             var visualToken: Long? = null
             try {
+                bindOutput(player)
                 player.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                     .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
@@ -788,6 +790,7 @@ internal object DjVoice {
             } finally {
                 visualToken?.let(LyraSpeechMeter::end)
                 progressiveStream?.let { recordStreamMetrics(context, it); it.close() }
+                bindOutput(null)
                 player.release()
             }
             } finally {

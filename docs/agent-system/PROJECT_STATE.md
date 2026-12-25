@@ -350,3 +350,6 @@ Candidate branch `hiqore-music-3.5.1-qore-live-dj` from verified signed 3.5.0 `9
 - **Tests & Gates**: 19 new unit tests (`CrossmixDjBrainTest` 8, `CrossmixBeatPlayerAndBalanceTest` 6, `FmLiveDjSyncTest` 5), raising CI gate to `>= 1,381` (`>= 1,367` app + `>= 14` open-audio, 0 failed/skipped). All 21 Antigravity Liquid Glass/appearance/module files preserved byte-identical to `44bb8157780da731faf38b5543a63cee8581484e`, all 5 Lyra files byte-identical to `148448fe1b9f522ddacaae1fb0142ff1cc276b3a`.
 - **Pending**: Local VM lacks Gradle network access (`services.gradle.org` unreachable); Kotlin compilation, 1,381+ unit tests, and signed ARM64 Release APK are verified by GitHub Actions. Physical device listening (15+ real mixes, A/B perceptibility, 15+ min thermal/CPU/battery) remains pending. See [3.5.1 handoff](3.5.1-handoff.md).
 
+
+## 3.5.2 Qore Live DJ Engine Recovery
+Candidate from 88263d9. See [audit and measurements](3.5.2-handoff.md). 32 additional test cases, 1,413 minimum including provider tests. Full Gradle validation and official signature are separate gates. No physical acceptance recorded.

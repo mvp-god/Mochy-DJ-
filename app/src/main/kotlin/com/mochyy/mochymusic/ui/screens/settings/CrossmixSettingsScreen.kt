@@ -217,6 +217,7 @@ private fun CrossmixControls() {
     val (stunts, onStuntsChange) = rememberPreference(CrossmixStuntsKey, defaultValue = true)
     val (alwaysMix, onAlwaysMixChange) = rememberPreference(CrossmixAlwaysMixKey, defaultValue = true)
     val (profileName, onProfileNameChange) = rememberPreference(CrossmixProfileKey, defaultValue = CrossmixProfile.Original.name)
+    val service = com.mochyy.mochymusic.LocalPlayerConnection.current?.service
     val profile = CrossmixProfile.from(profileName)
     val styles = PinnableStyles.filter { profile.offers(it, stunts) }
     val pinned = styles.indexOfFirst { it.name == styleName }
@@ -236,11 +237,25 @@ private fun CrossmixControls() {
             stringResource(R.string.crossmix_profile_performance),
         ),
         selectedIndex = profile.ordinal,
-        onSelect = { onProfileNameChange(CrossmixProfile.entries[it].name) },
+        onSelect = {
+            val selected = CrossmixProfile.entries[it]
+            if (service != null) service.toggleDjLive(selected)
+            else onProfileNameChange(selected.name)
+        },
         contentDescription = title,
     )
 
     Spacer(Modifier.height(16.dp))
+    if (profile == CrossmixProfile.Performance) {
+        val (mode, update) = rememberPreference(com.mochyy.mochymusic.constants.CrossmixDjSelectionModeKey,
+            defaultValue = "RESPECT_QUEUE")
+        LabSelect(
+            options = listOf(stringResource(R.string.qore_dj_selection_queue), stringResource(R.string.qore_dj_selection_auto)),
+            selectedIndex = if (mode == "DJ_CHOOSES") 1 else 0,
+            onSelect = { update(if (it == 1) "DJ_CHOOSES" else "RESPECT_QUEUE") },
+            contentDescription = stringResource(R.string.qore_dj_selection_auto),
+        )
+    }
     ControlHeading(stringResource(R.string.crossmix_style_title), stringResource(R.string.crossmix_style_desc))
     Spacer(Modifier.height(12.dp))
     LabSelect(

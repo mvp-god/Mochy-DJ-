@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.constants
 
 import android.os.Build
+import com.mochyy.mochymusic.crossmix.CrossmixProfile
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -334,9 +335,38 @@ val CrossmixDefaultMovedKey = booleanPreferencesKey("crossmixDefaultMoved")
 
 // how crossmix mixes: how long the two songs overlap, how far tempos may be stretched to meet, one style or the planner's pick, and whether the stunts are in the pool
 val CrossmixProfileKey = stringPreferencesKey("crossmixProfile")
+val CrossmixDjPreviousModeKey = stringPreferencesKey("crossmixDjPreviousMode")
 val CrossmixDjPreviousProfileKey = stringPreferencesKey("crossmixDjPreviousProfile")
 val CrossmixDjSelectionModeKey = stringPreferencesKey("crossmixDjSelectionMode")
 val CrossmixDjTasteKey = stringPreferencesKey("crossmixDjTaste")
+
+/** One DataStore transaction. A later manual mode change wins over the saved mode. */
+internal fun changeLivePreferences(
+    prefs: androidx.datastore.preferences.core.MutablePreferences,
+    selectedProfile: CrossmixProfile? = null,
+) {
+    if (selectedProfile != null && selectedProfile != CrossmixProfile.Performance &&
+        CrossmixProfile.from(prefs[CrossmixProfileKey]) != CrossmixProfile.Performance) {
+        prefs[CrossmixProfileKey] = selectedProfile.name
+        return
+    }
+    if (selectedProfile == CrossmixProfile.Performance &&
+        CrossmixProfile.from(prefs[CrossmixProfileKey]) == selectedProfile) return
+    val profile = CrossmixProfile.from(prefs[CrossmixProfileKey])
+    val mode = transitionModeOf(prefs)
+    if (profile == CrossmixProfile.Performance && (mode == CrossmixMode.CROSSMIX || selectedProfile != null)) {
+        prefs[CrossmixProfileKey] = selectedProfile?.name ?: CrossmixProfile.from(prefs[CrossmixDjPreviousProfileKey])
+            .takeUnless { it == CrossmixProfile.Performance }?.name ?: CrossmixProfile.Original.name
+        prefs.remove(CrossmixDjPreviousModeKey)?.takeIf { mode == CrossmixMode.CROSSMIX }?.let { prefs[CrossmixModeKey] = it }
+        prefs.remove(CrossmixDjPreviousProfileKey)
+    } else {
+        if (profile != CrossmixProfile.Performance) prefs[CrossmixDjPreviousProfileKey] = profile.name
+        prefs[CrossmixDjPreviousModeKey] = mode.name
+        prefs[CrossmixModeKey] = CrossmixMode.CROSSMIX.name
+        prefs[CrossmixProfileKey] = CrossmixProfile.Performance.name
+    }
+}
+
 val CrossmixLengthKey = stringPreferencesKey("crossmixLength")
 val CrossmixTempoMatchKey = stringPreferencesKey("crossmixTempoMatch")
 /** a CrossmixStyle name, or CrossmixStyleAuto for the planner's own pick */

@@ -547,7 +547,22 @@ internal fun LyraHomePanel(
             }
         }
     }
-    if (open) {
+    val djLive by player.service.djLive.collectAsState()
+    if (open && djLive.enabled) {
+        LaunchedEffect(Unit) { stopVoice() }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(localized("¿Salir de DJ Live para abrir Lyra?", "Leave DJ Live to open Lyra?")) },
+            confirmButton = {
+                TextButton(onClick = { player.service.toggleDjLive() }) {
+                    Text(localized("Salir y abrir Lyra", "Leave and open Lyra"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { open = false }) { Text(localized("Cancelar", "Cancel")) }
+            },
+        )
+    } else if (open) {
         val dialogGlass = qoreAreaGlassEnabled(QoreGlassArea.Overlays)
         val dialogShape = RoundedCornerShape(26.dp)
         AlertDialog(

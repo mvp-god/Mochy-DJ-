@@ -84,12 +84,13 @@ class CrossmixPerformancePolicyTest {
     @Test fun noGridOrLowConfidenceCannotTriggerAnAccent() {
         for (analysis in listOf(null, track().copy(bpmConfidence = .2f), track().copy(beatsMs = longArrayOf()))) {
             val plan = CrossmixPlanner.plan(a, b.copy(analysis = analysis), performance)
-            assertFalse(plan.style.isPerformance)
+            assertTrue(plan.style.isPerformance && plan.vocalSafe)
+            assertFalse(MergeFxFamily.of(plan.style).requiresBeatGrid)
             assertFalse(plan.beatMatched)
         }
         val noBeat = a.copy(analysis = null)
         val next = CrossmixPlanner.plan(noBeat, b, performance, listOf(CrossmixStyle.FilterSweep))
-        assertEquals(CrossmixStyle.SilkBlend, next.style)
+        assertTrue(next.style.isPerformance && !next.beatMatched && next.vocalSafe)
     }
 
     @Test fun stuntsOffAndSubtleExcludeSignatureEffects() {

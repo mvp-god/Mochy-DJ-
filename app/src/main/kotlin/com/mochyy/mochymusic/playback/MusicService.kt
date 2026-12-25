@@ -130,7 +130,12 @@ import com.mochyy.mochymusic.constants.CrossmixLength
 import com.mochyy.mochymusic.constants.CrossmixLengthKey
 import com.mochyy.mochymusic.constants.CrossmixStartLatencyKey
 import com.mochyy.mochymusic.constants.CrossmixStuntsKey
+import com.mochyy.mochymusic.constants.changeLivePreferences
 import com.mochyy.mochymusic.constants.CrossmixProfileKey
+import com.mochyy.mochymusic.constants.CrossmixDjSelectionModeKey
+import com.mochyy.mochymusic.constants.CrossmixDjTasteKey
+import com.mochyy.mochymusic.crossmix.CrossmixDjSelection
+import com.mochyy.mochymusic.crossmix.CrossmixDjTaste
 import com.mochyy.mochymusic.constants.CrossmixStyleKey
 import com.mochyy.mochymusic.constants.CrossmixTempoMatch
 import com.mochyy.mochymusic.constants.CrossmixTempoMatchKey
@@ -917,7 +922,79 @@ class MusicService :
     // every line Crossmix decides, sent out as it happens so a test can pop each one up as a notification
     val crossmixStatus = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    /** plans this song's Crossmix hand-over, then jumps to just before it: for trying mixes out */
+    internal data class LiveStatus(val requested: Boolean, val enabled: Boolean, val reason: String?, val waiting: Boolean)
+    internal val djLive = MutableStateFlow(LiveStatus(false, false, null, true))
+
+    internal fun toggleDjLive(selectedProfile: CrossmixProfile? = null) {
+        scope.launch {
+            dataStore.edit { prefs ->
+                changeLivePreferences(prefs, selectedProfile)
+            }
+        }
+    }
+
+    private fun reconcileDjLive() {
+        if (!playerInitialized.value) return
+        val requested = crossmixSettings.profile == CrossmixProfile.Performance
+        val reason = when {
+            !requested -> null
+            !audioProfile.value.allowNativeCrossmix -> audioProfile.value.name
+            audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "BitPerfect"
+            crossmixMode != CrossmixMode.CROSSMIX || !crossfadeEnabled -> "CrossMix OFF"
+            else -> CrossmixHost().crossmixBlocker(false)
+        }
+        val enabled = requested && reason == null
+        val next = LiveStatus(requested, enabled, reason, player.currentMediaItem == null)
+        if (next == djLive.value) return
+        djLive.value = next
+        radioDj?.setDjLive(enabled)
+        if (requested || crossmixDirectorInit) {
+            crossmixDirector.liveMode(enabled)
+            if (!enabled) selectedFor = null
+        }
+    }
+
+    private var selectionMode = CrossmixDjSelection.Mode.RESPECT_QUEUE
+    private var selectedFor: MediaItem? = null
+
+    private fun selectLiveNext() {
+        if (!djLive.value.enabled || selectionMode != CrossmixDjSelection.Mode.DJ_CHOOSES ||
+            activePlaylistMixItEnabled || player.shuffleModeEnabled || player.repeatMode != REPEAT_MODE_OFF ||
+            !player.isPlaying || crossmixDirector.isArmingOrRunning) return
+        val current = player.currentMediaItem ?: return
+        if (current === selectedFor) return
+        val next = player.nextMediaItemIndex
+        if (next !in 0 until player.mediaItemCount || next != player.currentMediaItemIndex + 1) return
+        val analysis = crossmixAnalysisRepository.cached(current) ?: return
+        val window = (next until minOf(player.mediaItemCount, next + CrossmixDjSelection.MaxLookahead))
+            .map { index ->
+                val item = player.getMediaItemAt(index)
+                CrossmixDjSelection.Candidate(index, item.mediaId, item.mediaMetadata.artist?.toString().orEmpty(),
+                    item.isManualQueued || item.isAutoplay || item.isLyraMixed, crossmixAnalysisRepository.cached(item))
+            }.takeWhile { !it.pinnedByUser }
+        if (window.size < 2 || window.any { it.analysis == null }) return
+        val choice = CrossmixDjSelection.chooseNext(selectionMode, analysis,
+            current.mediaMetadata.artist?.toString().orEmpty(), window) ?: return
+        selectedFor = current
+        if (choice.selectedIndex != next) player.moveMediaItem(choice.selectedIndex, next)
+    }
+
+    internal fun liveFamily() = crossmixDirector.lastHeard()
+    internal fun voteLive(family: com.mochyy.mochymusic.crossmix.MergeFxFamily?, liked: Boolean?) {
+        if (liked != null && (family == null || family != liveFamily())) return
+        scope.launch {
+            dataStore.edit { prefs ->
+                val taste = CrossmixDjTaste(prefs[CrossmixDjTasteKey])
+                if (liked == null) taste.reset() else taste.recordFeedback(requireNotNull(family), liked)
+                prefs[CrossmixDjTasteKey] = taste.serialize()
+            }
+        }
+    }
+
+    internal fun liveMonitor() = crossmixDirector.liveReport()
+    internal fun mixNowPending() = crossmixDirector.mixNowPending
+    internal fun mixNow() { if (djLive.value.enabled) crossmixDirector.mixNow() }
+
     fun testCrossmix() { if (audioProfile.value.allowNativeCrossmix) crossmixDirector.testMix() }
 
     /** the stream each song was handed to the player as, when it wasn't the plain YouTube one */
@@ -1296,9 +1373,15 @@ class MusicService :
             fmVolumePending = true
             reconcileFmVolume()
         }
+        radioDj?.setDjLive(djLive.value.enabled)
+        radioDj?.liveFxBusy = {
+            (crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) || isCrossfading ||
+                transport.isFading || playerCrossmixProcessors[player]?.openingActive == true
+        }
         radioDjJob = scope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
+                    reconcileDjLive()
                     val blocked = when {
                         lyraListening -> "Escuchando tu solicitud"
                         fmCallActive -> "Llamada activa"
@@ -1337,6 +1420,7 @@ class MusicService :
             dataStore.data.map(::qoreAudioProfileOf).distinctUntilChanged().collect { profile ->
                 if (audioProfile.value != profile) {
                     audioProfile.value = profile
+                    reconcileDjLive()
                     audioLab.setProfileBypassed(profile.bypassStudioEffects)
                     if (profile.bypassStudioEffects) audioFx.normalize = false
                     if (!profile.allowNativeCrossmix) stopMixItPreview()
@@ -1804,29 +1888,8 @@ class MusicService :
                 CrossmixMode.CROSSMIX -> (prefs[CrossfadeDurationKey] ?: 12f).coerceIn(8f, 20f)
                 CrossmixMode.OFF -> prefs[CrossfadeDurationKey] ?: 5f
             }
-            CrossfadeConfig(mode, enabled, duration, prefs[CrossfadeGaplessKey] ?: true)
-        }
-            .distinctUntilChanged()
-            .collect(scope) { config ->
-                val changed = crossmixMode != config.mode ||
-                    crossfadeEnabled != config.enabled ||
-                    crossfadeDuration != config.durationSeconds * 1000f ||
-                    crossfadeGapless != config.disableForGaplessAlbums
-                crossmixMode = config.mode
-                crossfadeEnabled = config.enabled
-                crossfadeDuration = config.durationSeconds * 1000f
-                crossfadeGapless = config.disableForGaplessAlbums
-                if (changed) {
-                    crossmixDirector.onSettingsChanged()
-                    scheduleCrossfade()
-                    updateHifiPlaylistPreload()
-                }
-            }
-
-        // how crossmix mixes; a change re-plans the mix coming up the new way
-        dataStore.data.map { prefs ->
             val profile = CrossmixProfile.from(prefs[CrossmixProfileKey])
-            CrossmixSettings(
+            val settings = CrossmixSettings(
                 profile = profile,
                 length = prefs[CrossmixLengthKey].toEnum(CrossmixLength.MEDIUM),
                 tempoMatch = prefs[CrossmixTempoMatchKey].toEnum(CrossmixTempoMatch.FULL),
@@ -1834,15 +1897,37 @@ class MusicService :
                 stunts = prefs[CrossmixStuntsKey] ?: true,
                 alwaysMix = prefs[CrossmixAlwaysMixKey] ?: true,
             )
+            // A single snapshot prevents a transient Performance profile on an old route.
+            CrossfadeConfig(mode, enabled, duration, prefs[CrossfadeGaplessKey] ?: true) to settings
         }
             .distinctUntilChanged()
-            .collect(scope) { settings ->
-                val changed = crossmixSettings != settings
+            .collect(scope) { (config, settings) ->
                 val profileChanged = crossmixSettings.profile != settings.profile
+                val changed = crossmixSettings != settings || crossmixMode != config.mode ||
+                    crossfadeEnabled != config.enabled ||
+                    crossfadeDuration != config.durationSeconds * 1000f ||
+                    crossfadeGapless != config.disableForGaplessAlbums
                 crossmixSettings = settings
-                if (changed) crossmixDirector.onSettingsChanged()
+                crossmixMode = config.mode
+                crossfadeEnabled = config.enabled
+                crossfadeDuration = config.durationSeconds * 1000f
+                crossfadeGapless = config.disableForGaplessAlbums
+                reconcileDjLive()
+                if (changed) {
+                    crossmixDirector.onSettingsChanged()
+                    scheduleCrossfade()
+                    updateHifiPlaylistPreload()
+                }
                 if (profileChanged) prefetchNeighbours()
             }
+
+        dataStore.data.map { it[CrossmixDjSelectionModeKey] to it[CrossmixDjTasteKey] }
+            .distinctUntilChanged().collect(scope) { (mode, taste) ->
+                selectionMode = CrossmixDjSelection.Mode.from(mode)
+                crossmixDirector.taste = CrossmixDjTaste(taste)
+                if (djLive.value.enabled && !crossmixDirector.isArmingOrRunning) scheduleCrossfade()
+            }
+
 
         dataStore.data
             .map { Triple(qoreAudioProfileOf(it).allowTransitions && (it[SkipBlendKey] ?: false), it[StudioForVideosKey] ?: false, it[SkipBlendAheadKey] ?: 1) }
@@ -4216,6 +4301,7 @@ class MusicService :
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady && crossmixDirectorInit) crossmixDirector.pauseLive()
 
         // A direct user transport action overrides a pending manual pre-roll decision.
         if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
@@ -4254,6 +4340,7 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        reconcileDjLive()
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED
@@ -6189,7 +6276,10 @@ class MusicService :
 
     private fun scheduleCrossfade() {
         // crossmix plans its own hand-overs, but not mid-blend: standing down then wiped the new song's effect, so it's asked again once the blend is over
-        if (!isCrossfading) crossmixDirector.schedule()
+        if (!isCrossfading) {
+            selectLiveNext()
+            crossmixDirector.schedule()
+        }
         crossfadeTriggerJob?.cancel()
         crossfadeTriggerJob = null
         // repeat one goes straight round on the same player; crossfaded into itself, the second time round played silent
@@ -7296,6 +7386,7 @@ class MusicService :
 
     /** what the Crossmix director needs from the service: players, the session, the queue */
     private inner class CrossmixHost : CrossmixDirector.Host {
+        override fun speechBusy() = radioDj?.isBusyForNativeAnalysis() == true || lyraListening
         override val currentPlayer: ExoPlayer get() = player
 
         override fun preparationLeadMs(hasCustomTransition: Boolean): Double =
@@ -7458,6 +7549,9 @@ class MusicService :
             if (player.currentMediaItem?.mediaId?.let(ExperimentalAudioSources::isMediaId) == true ||
                 (nextIndex in 0 until player.mediaItemCount && ExperimentalAudioSources.isMediaId(player.getMediaItemAt(nextIndex).mediaId)))
                 return "Experimental source: direct playback only"
+            if (crossmixSettings.profile == CrossmixProfile.Performance && !hasCustomTransition &&
+                (audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true))
+                return "BitPerfect"
             if (!audioProfile.value.allowNativeCrossmix) return "CrossMix is suspended by the Qore audio profile"
             when {
                 isCrossfading -> return "A plain crossfade is running"

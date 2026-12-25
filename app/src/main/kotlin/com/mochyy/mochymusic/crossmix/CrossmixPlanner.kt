@@ -1,6 +1,7 @@
 package com.mochyy.mochymusic.crossmix
 
 import com.mochyy.mochymusic.constants.CrossmixLength
+import com.mochyy.mochymusic.constants.CrossmixTempoMatch
 import com.mochyy.mochymusic.lyrics.LyricsUtils
 import com.mochyy.mochymusic.mixit.MixItSpec
 import kotlin.math.abs
@@ -36,7 +37,23 @@ data class CrossmixPlan(
     val exactLengthBeats: Float? = null,
     /** fractional swap beat for custom Mix It transitions */
     val exactSwapBeat: Float? = null,
+    val targetPeakTempo: Float = 1f,
+    val energy: Float = 0.5f,
+    val vocalSafe: Boolean = true,
+    val fallbackReason: String? = null,
+    val measuredOutBpm: Float? = null,
+    val measuredInBpm: Float? = null,
 ) {
+    /** Both decks traverse the same media beat faster. Their ratio and cue stay fixed.
+     * Four steps each way bound parameter changes, even when polling at audio rate. */
+    fun tempoFactorAt(beat: Float): Float {
+        if (!beatMatched || targetPeakTempo <= 1f || !beat.isFinite() ||
+            beat <= 0f || beat >= effectiveLengthBeats) return 1f
+        val progress = beat / effectiveLengthBeats
+        val step = (min(progress, 1f - progress) * 8f).roundToInt()
+        return 1f + (targetPeakTempo - 1f) * 0.25f * step
+    }
+
     /** length in beats used by the audio renderer */
     val effectiveLengthBeats: Float get() = exactLengthBeats ?: lengthBeats.toFloat()
 
@@ -114,16 +131,44 @@ object CrossmixPlanner {
         incoming: CrossmixTrackInput,
         settings: CrossmixSettings = CrossmixSettings.Default,
         history: List<CrossmixStyle> = emptyList(),
+        tasteBias: (MergeFxFamily) -> Float = { 0f },
     ): CrossmixPlan {
         val out = outgoing.analysis
         val inc = incoming.analysis
         val naturalEnd = naturalEnd(outgoing)
         val windowStart = (outgoing.durationMs - MaxLeadMs).coerceAtLeast(0L)
 
-        // nothing to plan around: a plain fade, or with always mix on, a real blend counted in seconds
+        val live = settings.profile == CrossmixProfile.Performance && settings.stunts
+        val seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode()
+        val families = history.map { MergeFxFamily.of(it) }
+        // Retain the measured silence bounds and cue. Unlocked recipes count elapsed
+        // time in sixteen equal slices, with no rhythmic accent or speed request.
         fun noPlan(): CrossmixPlan {
             val fallback = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings)
                 else smoothFade(outgoing, incoming, naturalEnd, settings)
+            if (live) {
+                val energy = out?.vibe?.energy ?: 0.5f
+                val delta = (inc?.vibe?.energy ?: 0.5f) - energy
+                val options = mapOf(
+                    CrossmixStyle.AtmosphericDrop to if (energy < CalmEnergy) 2f else 1f,
+                    CrossmixStyle.SignatureEchoDrop to 1f,
+                    CrossmixStyle.ReverseCymbal to if (delta > 0.18f) 2f else 0.7f,
+                )
+                val style = settings.style?.takeIf { it in options }
+                    ?: CrossmixDjBrain.chooseExpressive(options, history, families, tasteBias, seed)
+                    ?: CrossmixStyle.AtmosphericDrop
+                return fallback.copy(
+                    style = style, energy = energy, vocalSafe = true,
+                    measuredOutBpm = out?.takeIf { it.isBeatReliable }?.bpm,
+                    measuredInBpm = inc?.takeIf { it.isBeatReliable }?.bpm,
+                    fallbackReason = when {
+                        out?.isBeatReliable != true -> "outgoing_grid_unavailable"
+                        inc?.isBeatReliable != true -> "incoming_grid_unavailable"
+                        tempoFactor(out, inc, settings.tempoMatch.maxSpeedUp) == null -> "incompatible_bpm"
+                        else -> "no_safe_local_lock"
+                    },
+                )
+            }
             // Same sixteen-beat window, swap and speed. Never guess a tempo or add a hit.
             return if (settings.profile != CrossmixProfile.Original && settings.style == null &&
                 history.lastOrNull() == fallback.style
@@ -253,6 +298,7 @@ object CrossmixPlanner {
                     }
                 }
             }
+            if (live && candidates.isEmpty()) return noPlan()
             if (candidates.isEmpty()) {
                 for (style in CrossmixStyle.entries) {
                     if (!settings.profile.allowsAutomatic(style, settings.stunts)) continue
@@ -267,13 +313,38 @@ object CrossmixPlanner {
             .thenBy { it.plan.lengthBeats }
             .thenByDescending { it.plan.style.ordinal }
             .thenBy { it.plan.outStartMs }
-        if (settings.profile == CrossmixProfile.Original || settings.style != null) return candidates.maxWith(ranking).plan
+        fun finish(plan: CrossmixPlan): CrossmixPlan {
+            if (!live || !plan.style.isPerformance || inc == null) return plan
+            // Reject a vocal anywhere in the ramp, including before the swap window.
+            val load = max(
+                outVoice.peak(plan.outMediaAt(0f), plan.outMediaAt(plan.effectiveLengthBeats)),
+                inVoice.peak(plan.inMediaAt(0f), plan.inMediaAt(plan.effectiveLengthBeats)),
+            )
+            val energy = min(out.energyAround(plan.outMediaAt(plan.effectiveSwapBeat).toLong()),
+                inc.energyAround(plan.inCueMs)).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+            val allowed = settings.stretches && settings.tempoMatch == CrossmixTempoMatch.FULL
+            val requested = CrossmixDjBrain.briefTempoPeak(plan.beatMatched, allowed, load, energy, plan.style)
+            val peak = if (requested >= 1.5f) min(requested, 1.6f / max(plan.inSpeed, plan.outSpeed)) else 1f
+            return plan.copy(
+                targetPeakTempo = peak, energy = energy, vocalSafe = load > 0.30f || energy < CalmEnergy,
+                measuredOutBpm = out.bpm, measuredInBpm = inc.bpm,
+                fallbackReason = when {
+                    !allowed -> "tempo_restricted"
+                    load > 0.30f -> "vocal_or_unmeasured"
+                    energy < 0.55f -> "low_energy"
+                    peak == 1f -> "recipe_keeps_tempo"
+                    else -> null
+                },
+            )
+        }
+        if (settings.profile == CrossmixProfile.Original || settings.style != null) return finish(candidates.maxWith(ranking).plan)
         val finalists = candidates.groupBy { it.plan.style }.mapValues { it.value.maxWith(ranking) }
         val selected = if (settings.profile == CrossmixProfile.Performance) {
             CrossmixDjBrain.chooseExpressive(
                 scores = finalists.mapValues { it.value.score },
                 heardStyles = history,
-                heardFamilies = history.map { MergeFxFamily.of(it) },
+                heardFamilies = families,
+                tasteBias = tasteBias,
                 seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
             ) ?: CrossmixPerformancePolicy.choose(
                 finalists.mapValues { it.value.score }, history,
@@ -285,7 +356,7 @@ object CrossmixPlanner {
                 seed = 31 * outgoing.mediaId.hashCode() + incoming.mediaId.hashCode(),
             )
         }
-        return finalists[selected]?.plan ?: noPlan()
+        return finish(finalists[selected]?.plan ?: noPlan())
     }
 
     /** where a song's voice is, 0..1: from synced lyrics if it has them, else the analyser's lead curve (a good guess), else a middling guess */
@@ -299,6 +370,16 @@ object CrossmixPlanner {
             }
             val values = curve?.takeIf { it.isNotEmpty() } ?: return 0.35f
             return values.getOrNull(second)?.takeIf { it.isFinite() && it in 0f..1f }?.times(0.85f) ?: 0.35f
+        }
+
+        fun peak(fromMs: Double, toMs: Double): Float {
+            var value = 0f
+            var t = fromMs
+            while (t < toMs) {
+                value = max(value, at(t))
+                t += 200.0
+            }
+            return value
         }
 
         fun average(fromMs: Double, toMs: Double): Float {
@@ -453,7 +534,7 @@ object CrossmixPlanner {
             CrossmixStyle.TapeStop -> 0.2f - delta * 0.6f + out.vibe.energy * 0.3f
             CrossmixStyle.PowerDown -> 0.15f - delta * 0.9f + (if (out.vibe.minor) 0.2f else 0f)
             CrossmixStyle.Downlifter -> 0.15f - delta * 1.3f
-            // All six require a locked local grid, including a verified incoming beat.
+            // Locked recipes. Unlocked variants are evaluated separately in noPlan().
             CrossmixStyle.SignatureEchoDrop -> if (inEnergy >= 0.38f) 3.1f + abs(delta) else -10f
             CrossmixStyle.ReverseCymbal -> if (delta >= -0.15f && inEnergy >= 0.4f) 2.95f + delta else -10f
             CrossmixStyle.DrumRollRelease -> if (dance >= 0.48f && inEnergy >= 0.5f) 2.7f + dance else -10f

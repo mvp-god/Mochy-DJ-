@@ -1896,6 +1896,7 @@ private fun PlayerSheet(
         if (!onTv && state.isExpanded && !studioEngaged && !showExpandMenu && !showActionMenu) {
             com.mochyy.mochymusic.ui.component.LyraFloatingControl(playerConnection)
             com.mochyy.mochymusic.ui.component.QoreDjLivePill(
+                service = playerConnection.service,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .windowInsetsPadding(WindowInsets.safeDrawing)

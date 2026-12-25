@@ -208,3 +208,7 @@ All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkr
 - Objective B: `FmClockOnlyPolicy.kt` (temporary Clock Only during Performance/DJ Live without altering prefs), `FmSessionSyncPolicy.kt` (silent brief pauses < 15 min, preserve in-flight staged Fish synthesis on natural promotion, immediate normal Play vs interactive Sorpréndeme), wired in `RadioDj.kt`.
 - Protects exact 21 Antigravity Liquid Glass files + 5 Lyra visual/policy files, preserves Original/Subtle/Hi-Fi/Mix It/credits/no-ONNX, requires `>= 1,381` tests (`CrossmixDjBrainTest >= 8`, `CrossmixBeatPlayerAndBalanceTest >= 6`, `FmLiveDjSyncTest >= 5`). One signed ARM64 Release workflow; stop at run link until user requests verification. Physical listening and thermal tests remain separate from CI.
 
+
+### HiQore Music 3.5.2 — Qore Live DJ Engine Recovery
+- Branch `hiqore-music-3.5.2-qore-live-dj-recovery` from `88263d93fe52733a1a7ae5197bb5273485e0ee56`. Read the 3.5.2 handoff and preserve all prior protections.
+- Require at least 1,413 tests, no skipped or failed tests, before ARM64 Release signing. Report device QA separately. Stop at the official Actions URL pending “Verifica”.

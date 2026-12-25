@@ -41,3 +41,25 @@ internal object FmClockOnlyPolicy {
     ): MutableSet<FmIntervention> =
         ready.filter { allowsIntervention(it, profile, lyraEnabled) }.toMutableSet()
 }
+
+/** Main-thread session shared by reply admission, scheduling and the voice output callbacks. */
+internal class FmVoiceSession(private val replies: LyraReplyQueue) {
+    var live = false
+        private set
+    val profile get() = if (live) CrossmixProfile.Performance else CrossmixProfile.Original
+
+    fun setLive(active: Boolean, invalidate: () -> Unit) {
+        if (live == active) return
+        live = active
+        replies.clear()
+        invalidate()
+    }
+
+    fun offer(text: String, now: Long): Boolean =
+        FmClockOnlyPolicy.allowsAutomaticReply(profile) && replies.offer(text, now)
+
+    fun permits(plan: List<FmIntervention>, enabled: Boolean, clockEnabled: Boolean, fxBusy: Boolean): Boolean =
+        plan.isNotEmpty() && (!live || !fxBusy) &&
+            plan.all { FmClockOnlyPolicy.allowsIntervention(it, profile, enabled) &&
+                (it != FmIntervention.HOUR || clockEnabled) }
+}
