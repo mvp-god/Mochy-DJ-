@@ -364,3 +364,12 @@ New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f342667582794
 - **Deferred / Partial**: T08 real-time neural stem separation deferred (`docs/agent-system/3.5.4-stem-feasibility.md`); vocal DJ drops remain `PARTIAL_INSTRUMENTAL_SYNTH_ONLY`.
 - **Local JVM Verification**: 83/83 tests passed (`QoreDjProSessionPolicyTest` 20 + `QoreDjProPcmAudioTest` 24 + `CrossmixSessionLayerPcmTest` 14 + `CrossmixPerformancePolicyTest` 8 + `CrossmixDjBrainTest` 8 + `QoreSessionTempoTest` 9); 0/26 protected files modified; QM-DSP `SHA256SUMS` OK; 0 ONNX files.
 - **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,504` tests) and physical Android listening/thermal validation.
+
+
+## HiQore Music 3.5.5 — DJ QORE Audio Recovery & Dynamic Mixer (2026-12-26)
+- **Base**: Signed 3.5.4 `hiqore-music-3.5.4-dj-qore-pro-session` (`5564490fc456c0394ba0f74c9bdcb978176bd661`, run `51947651936`, 1,508 tests, artifact `17913380531`).
+- **Branch**: `hiqore-music-3.5.5-dj-qore-audio-recovery` | `versionName = 3.5.5` | `versionCode = 30425`.
+- **Implemented**: P01–P07 complete (see [3.5.5 handoff](3.5.5-handoff.md)).
+- **Deferred / Partial**: Vocal DJ drops remain `PARTIAL_INSTRUMENTAL_SYNTH_ONLY`; real-time neural stem separation remains deferred.
+- **Local JVM Verification**: **112/112 tests passed** (`QoreDjDynamicMixerAudioTest` 24 + `QoreDjProPcmAudioTest` 24 + `CrossmixSessionLayerPcmTest` 14 + `CrossmixBeatPlayerAndBalanceTest` 6 + `QoreDjProSessionPolicyTest` 20 + `CrossmixRecoveryTest` 8 + `CrossmixPerformancePolicyTest` 8 + `CrossmixDjBrainTest` 8); 0/26 protected files modified; 0 ONNX files.
+- **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,528` tests) and physical Android listening/thermal validation.

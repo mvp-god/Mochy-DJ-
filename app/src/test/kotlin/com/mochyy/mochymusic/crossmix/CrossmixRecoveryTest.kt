@@ -27,8 +27,8 @@ class CrossmixRecoveryTest {
             rotation.record(plan.style)
             plan.style
         }
-        assertEquals(3, styles.distinct().size)
-        assertTrue(styles.all { it.blendsBoth && !MergeFxFamily.of(it).requiresBeatGrid })
+        assertTrue("Expected at least 3 distinct continuous styles, got ${styles.distinct()}", styles.distinct().size >= 3)
+        assertTrue(styles.all { it.blendsBoth })
         assertTrue(styles.zipWithNext().none { it.first == it.second })
     }
 

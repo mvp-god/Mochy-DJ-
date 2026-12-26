@@ -98,7 +98,10 @@ class CrossmixAnalysisRepository(
             // Direct-only sources may expose already observed playback PCM, never a new fetch.
             return cached(item)?.also { onPartial?.invoke(it) }
         }
-        val id = identity(item) ?: return null
+        val id = identity(item) ?: run {
+            if (item.mediaId.isNotBlank()) failures.put(item.mediaId, "source_unavailable: missing local config")
+            return null
+        }
         val requestKey = "${id.mediaId}|${id.source}"
         val earlyHead = earlyReturnOnReliableHead && !wholeTrack && rhythmRequired
         // A whole request can join an already running head without opening another decoder.
@@ -136,6 +139,7 @@ class CrossmixAnalysisRepository(
                                 }
                                 if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor)) {
                                     QoreNativeAnalysisDiagnostics.policySkip()
+                                    failures.put(id.mediaId, "budget_paused")
                                     return@useAnalysisSlot null
                                 }
                                 // Cache and manual editor requests bypass a brief cooldown.
@@ -143,6 +147,7 @@ class CrossmixAnalysisRepository(
                                 // the same native source and spend that CPU/network work again.
                                 if (!retryGate.allows(requestKey, android.os.SystemClock.elapsedRealtime(), editor)) {
                                     QoreNativeAnalysisDiagnostics.retrySkip()
+                                    failures.put(id.mediaId, "retry_cooldown")
                                     return@useAnalysisSlot null
                                 }
                                 if (recovering) rhythmRetryGate.begin(requestKey, clock)
@@ -182,6 +187,7 @@ class CrossmixAnalysisRepository(
                         throw cancel
                     } catch (_: BudgetStopped) {
                         QoreNativeAnalysisDiagnostics.policySkip()
+                        failures.put(id.mediaId, "budget_paused")
                         null
                     } catch (error: Exception) {
                         failures.put(id.mediaId, "analysis failed: ${error.javaClass.simpleName}")
@@ -193,6 +199,7 @@ class CrossmixAnalysisRepository(
                 Pending(job, partial)
             } ?: run {
                 QoreNativeAnalysisDiagnostics.queueDrop()
+                failures.put(id.mediaId, "queue_full")
                 return null
             }
             if (lease.joined) QoreNativeAnalysisDiagnostics.joined()

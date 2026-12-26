@@ -924,13 +924,49 @@ class MusicService :
 
     internal data class LiveStatus(val requested: Boolean, val enabled: Boolean, val reason: String?, val waiting: Boolean)
     internal val djLive = MutableStateFlow(LiveStatus(false, false, null, true))
-    internal val djQoreIntensity = MutableStateFlow(0.8f)
+    internal val djQoreIntensity = MutableStateFlow(1f)
+    internal val djMixerSettings = MutableStateFlow(com.mochyy.mochymusic.crossmix.QoreDjMixerSettings.Default)
     private var normalPlaybackParameters = PlaybackParameters.DEFAULT
 
     internal fun setDjQoreIntensity(value: Float) {
         if (!value.isFinite()) return
         djQoreIntensity.value = value.coerceIn(0f, 1f)
         if (crossmixDirectorInit) crossmixDirector.intensity = djQoreIntensity.value
+    }
+
+    internal fun setDjMixerSettings(settings: com.mochyy.mochymusic.crossmix.QoreDjMixerSettings, persist: Boolean = false) {
+        val clean = settings.sanitized()
+        djMixerSettings.value = clean
+        if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(clean)
+        if (persist) {
+            scope.launch {
+                dataStore.edit { prefs ->
+                    prefs[DjQoreDropTrimDbKey] = clean.dropTrimDb
+                    prefs[DjQoreBeatTrimDbKey] = clean.beatTrimDb
+                    prefs[DjQoreFxDepthKey] = clean.fxDepth
+                    prefs[DjQoreAutoBalanceKey] = clean.autoBalance
+                    prefs[DjQoreDropMutedKey] = clean.dropMuted
+                    prefs[DjQoreBeatMutedKey] = clean.beatMuted
+                    prefs[DjQoreFxMutedKey] = clean.fxMuted
+                }
+            }
+        }
+    }
+
+    internal fun resetDjMixerSettings() = setDjMixerSettings(com.mochyy.mochymusic.crossmix.QoreDjMixerSettings.Default, persist = true)
+
+    private fun restoreDjMixerSettings() {
+        val restored = com.mochyy.mochymusic.crossmix.QoreDjMixerSettings(
+            dropTrimDb = dataStore.get(DjQoreDropTrimDbKey, 0f),
+            beatTrimDb = dataStore.get(DjQoreBeatTrimDbKey, 0f),
+            fxDepth = dataStore.get(DjQoreFxDepthKey, 1f),
+            autoBalance = dataStore.get(DjQoreAutoBalanceKey, true),
+            dropMuted = dataStore.get(DjQoreDropMutedKey, false),
+            beatMuted = dataStore.get(DjQoreBeatMutedKey, false),
+            fxMuted = dataStore.get(DjQoreFxMutedKey, false),
+        ).sanitized()
+        djMixerSettings.value = restored
+        if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(restored)
     }
 
     private fun effectiveSessionParameters(): PlaybackParameters =
@@ -944,8 +980,21 @@ class MusicService :
 
     internal fun djQoreMonitor() = if (playerInitialized.value) crossmixDirector.monitor(djLive.value.reason)
         else com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot()
-    internal fun previewDjDrop(id: String): Boolean = djLive.value.enabled &&
-        crossmixDirector.preview(id)
+    internal fun previewDjDrop(
+        id: String,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean = djLive.value.enabled && crossmixDirector.preview(id, mode)
+    internal fun previewDjBeat(
+        pattern: String,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean = djLive.value.enabled && crossmixDirector.previewBeat(pattern, mode)
+    internal fun previewDjFx(
+        style: com.mochyy.mochymusic.crossmix.CrossmixStyle,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean = djLive.value.enabled && crossmixDirector.previewFx(style, mode)
+    internal fun stopDjPreview() {
+        if (crossmixDirectorInit) crossmixDirector.stopPreview()
+    }
 
 
     internal fun toggleDjLive(selectedProfile: CrossmixProfile? = null) {
@@ -975,7 +1024,9 @@ class MusicService :
         djLive.value = next
         radioDj?.setDjLive(enabled)
         if (requested || crossmixDirectorInit) {
+            if (changed && enabled) restoreDjMixerSettings()
             crossmixDirector.intensity = djQoreIntensity.value
+            crossmixDirector.updateMixerSettings(djMixerSettings.value)
             crossmixDirector.liveMode(enabled)
             if (!enabled) selectedFor = null
         }

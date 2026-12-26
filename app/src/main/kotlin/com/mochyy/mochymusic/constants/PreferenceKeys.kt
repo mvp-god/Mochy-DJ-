@@ -1540,3 +1540,12 @@ val FontCustomizerConfigKey = stringPreferencesKey("fontCustomizerConfig")
 
 // true = redesigned grid settings layout (default), false = classic list layout
 val SettingsGridViewKey = booleanPreferencesKey("settingsGridView")
+
+// DJ QORE 3.5.5 Dynamic Mixer persistent preferences (isolated to DJ QORE)
+val DjQoreDropTrimDbKey = floatPreferencesKey("djQoreDropTrimDb")
+val DjQoreBeatTrimDbKey = floatPreferencesKey("djQoreBeatTrimDb")
+val DjQoreFxDepthKey = floatPreferencesKey("djQoreFxDepth")
+val DjQoreAutoBalanceKey = booleanPreferencesKey("djQoreAutoBalance")
+val DjQoreDropMutedKey = booleanPreferencesKey("djQoreDropMuted")
+val DjQoreBeatMutedKey = booleanPreferencesKey("djQoreBeatMuted")
+val DjQoreFxMutedKey = booleanPreferencesKey("djQoreFxMuted")

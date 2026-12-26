@@ -167,6 +167,15 @@ internal object CrossmixDjDrops {
             val noise = if (preset.family == Family.CHILL) lp * 1.4f else bright
             out[i] = (tone * (1f - preset.noiseMix) + noise * preset.noiseMix) * env * 0.48f
         }
+        // Offline active-window RMS normalization (P02-A01): ensures every preset starts at a
+        // consistent calibrated loudness (~0.20 active RMS, peak <= 0.58) without per-frame work.
+        val activeRms = CrossmixMasterBalance.activeWindowRms(out, threshold = 0.01f)
+        if (activeRms > 0.005f) {
+            var maxAbs = 0f
+            for (s in out) maxAbs = maxOf(maxAbs, kotlin.math.abs(s))
+            val targetScale = (0.20f / activeRms).coerceAtMost(if (maxAbs > 0f) 0.58f / maxAbs else 1f)
+            for (i in out.indices) out[i] = (out[i] * targetScale).coerceIn(-0.59f, 0.59f)
+        }
         return out
     }
 }
@@ -180,6 +189,7 @@ internal class RenderDrop(
     val rate: Int,
 ) {
     private val pcm = CrossmixDjDrops.synthesize(preset, rate)
+    val activeRms: Float = CrossmixMasterBalance.activeWindowRms(pcm, threshold = 0.01f).coerceAtLeast(0.08f)
     @Volatile var cursor = 0
         private set
     val complete get() = cursor >= pcm.size
@@ -188,7 +198,7 @@ internal class RenderDrop(
     @Volatile private var squares = 0.0
     val rms get() = kotlin.math.sqrt(squares / cursor.coerceAtLeast(1)).toFloat()
 
-    fun openingSample(outputFrame: Long, outputRate: Int, intensity: Float = 1f): Float {
+    fun openingSample(outputFrame: Long, outputRate: Int, gain: Float = 1f): Float {
         val position = outputFrame * rate.toDouble() / outputRate
         val index = position.toInt()
         if (index >= pcm.lastIndex) {
@@ -196,7 +206,8 @@ internal class RenderDrop(
             return 0f
         }
         val interpolated = pcm[index] + (pcm[index + 1] - pcm[index]) * (position - index).toFloat()
-        val value = interpolated * 0.8f * intensity * min(1f, (pcm.size - index) * 200f / rate)
+        val fadeOut = min(1f, (pcm.size - index) * 200f / rate)
+        val value = CrossmixMasterBalance.softBusCompress(interpolated * gain * fadeOut)
         peak = maxOf(peak, kotlin.math.abs(value))
         squares += value.toDouble() * value * rate / outputRate
         cursor = index

@@ -77,9 +77,12 @@ internal object NativeAnalysisPolicy {
         val err = failure?.lowercase().orEmpty()
         return when {
             err.contains("timeout") -> "timeout"
+            err.contains("budget") -> "budget_paused"
+            err.contains("cooldown") -> "retry_cooldown"
+            err.contains("queue") -> "queue_full"
             err.contains("low confidence") || err.contains("not reliable") -> "low_confidence"
             err.contains("insufficient") || err.contains("coverage") -> "insufficient_coverage"
-            err.contains("failed") || err.contains("unavailable") -> "source_unavailable"
+            err.contains("failed") || err.contains("unavailable") || err.contains("local config") -> "source_unavailable"
             queued -> "queued"
             analysis != null && analysis.analyzedMs < MinPlaybackHeadMs -> "insufficient_coverage"
             analysis != null && !analysis.queenMaryReviewed -> "stale_cache"

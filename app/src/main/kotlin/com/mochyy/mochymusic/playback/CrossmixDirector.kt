@@ -122,7 +122,9 @@ class CrossmixDirector(
     private var immediate = false
     private var lastBeat = Int.MIN_VALUE
     private var lastEvidence = ""
-    var intensity = 0.8f
+    var intensity = 1f
+    private var mixerSettings = com.mochyy.mochymusic.crossmix.QoreDjMixerSettings.Default
+    @Volatile private var waitingForArm = false
     private var openingDone = false
     private var lastOpeningPresetId: String? = null
     private var clipToken = 0L
@@ -134,6 +136,18 @@ class CrossmixDirector(
     private var layerMedia: MediaItem? = null
     val ownsTempo get() = speedRamp != null || running != null || armed != null
 
+    /** Live 3-bus mixer propagation without re-arming, flushing, or interrupting active events. */
+    fun updateMixerSettings(settings: com.mochyy.mochymusic.crossmix.QoreDjMixerSettings) {
+        val clean = settings.sanitized()
+        mixerSettings = clean
+        host.processorFor(host.currentPlayer)?.mixerSettings = clean
+        armed?.let(host::processorFor)?.mixerSettings = clean
+        running?.let {
+            it.outProcessor.mixerSettings = clean
+            it.inProcessor.mixerSettings = clean
+        }
+    }
+
     fun suspendLiveLayers() {
         if (!live || running != null) return
         host.processorFor(host.currentPlayer)?.let {
@@ -143,10 +157,42 @@ class CrossmixDirector(
         }
     }
 
-    fun preview(id: String): Boolean {
+    fun preview(
+        id: String,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean {
         val deck = host.currentPlayer
+        val fx = host.processorFor(deck) ?: return false
+        fx.mixerSettings = mixerSettings
         return live && deck.isPlaying && deck.volume > 0f && !isArmingOrRunning && !host.speechAudible() &&
-            host.processorFor(deck)?.schedulePreview(++clipToken, id, intensity) == true
+            fx.schedulePreview(++clipToken, id, intensity, mode)
+    }
+
+    fun previewBeat(
+        pattern: String,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean {
+        val deck = host.currentPlayer
+        val fx = host.processorFor(deck) ?: return false
+        fx.mixerSettings = mixerSettings
+        val beatMs = deck.currentMediaItem?.let(analyses::cached)?.beatMs?.toDouble() ?: 480.0
+        return live && deck.isPlaying && deck.volume > 0f && !isArmingOrRunning && !host.speechAudible() &&
+            fx.schedulePreviewBeat(++clipToken, pattern, beatMs, mode)
+    }
+
+    fun previewFx(
+        style: CrossmixStyle,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean {
+        val deck = host.currentPlayer
+        val fx = host.processorFor(deck) ?: return false
+        fx.mixerSettings = mixerSettings
+        return live && deck.isPlaying && deck.volume > 0f && !isArmingOrRunning && !host.speechAudible() &&
+            fx.schedulePreviewFx(++clipToken, style, mode)
+    }
+
+    fun stopPreview() {
+        host.processorFor(host.currentPlayer)?.stopPreview()
     }
 
     /** A single phrase from the measured media grid, independent of the transition scheduler. */
@@ -155,6 +201,7 @@ class CrossmixDirector(
         val deck = host.currentPlayer
         val item = deck.currentMediaItem ?: return
         val fx = host.processorFor(deck) ?: return
+        fx.mixerSettings = mixerSettings
         if (deck !== layerDeck || item !== layerMedia) {
             layerDeck = deck
             layerMedia = item
@@ -167,16 +214,16 @@ class CrossmixDirector(
         if (!openingDone && fx.openingRenderedFor(sessionId)) openingDone = true
         val cached = analyses.cached(item)
         val localVocal = cached?.vocal?.getOrNull((deck.currentPosition / 1000).toInt())
-        if (!openingDone && !fx.openingActive && fx.canRender && (localVocal == null || localVocal < .55f)) {
+        if (!openingDone && !fx.openingActive && fx.canRender && !mixerSettings.dropMuted && (localVocal == null || localVocal < .55f)) {
             // Unknown voice is not evidence of a silent vocalist: keep this original cue modest.
             val openingFamily = CrossmixDjDrops.Family.IDENTITY
             val preset = CrossmixDjDrops.selectPreset(openingFamily, lastOpeningPresetId, (sessionId + dropIndex).toInt())
-            if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * if (localVocal == null) .75f else 1f)) {
+            if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * if (localVocal == null) .85f else 1f)) {
                 lastOpeningPresetId = preset.id
                 recordHistory("opening:${preset.id}")
             }
         }
-        if (fx.openingActive || fx.idleBeatActive || intensity <= 0f) return
+        if (fx.openingActive || fx.idleBeatActive || intensity <= 0f || mixerSettings.beatMuted) return
         val analysis = cached?.takeIf { it.isBeatReliable } ?: return
         val beat = analysis.beatMs ?: return
         val position = deck.currentPosition
@@ -239,7 +286,9 @@ class CrossmixDirector(
         val cb = (b?.currentMediaItem ?: next)?.let(analyses::cached)
         val state = brain.monitorState()
         val idleFx = host.processorFor(deck)?.takeIf { live && run == null }
-        val idleMeter = idleFx?.layerTelemetry()
+        val beatBus = idleFx?.beatBusTelemetry()
+        val dropBus = idleFx?.sessionDropBusTelemetry()
+        val prevBus = idleFx?.previewBusTelemetry()
         val outReason = a.currentMediaItem?.let(analyses::diagnoseRhythm)
         val inReason = (b?.currentMediaItem ?: next)?.let(analyses::diagnoseRhythm)
         return DjQoreMonitorSnapshot(state.phase, deck.playbackParameters.speed.takeIf { live },
@@ -249,18 +298,21 @@ class CrossmixDirector(
             if (ca?.isBeatReliable != true) "outgoing_grid_unavailable" else if (cb?.isBeatReliable != true && next != null) "incoming_grid_unavailable" else state.fallbackReason,
             a.playbackParameters.speed.takeIf { a.isPlaying && a.volume > 0f },
             b?.takeIf { it.isPlaying && it.volume > 0f }?.playbackParameters?.speed, sessionId, epoch,
-            sessionBeatRms = idleMeter?.beat?.rms?.takeIf { idleFx?.idleBeatRendered == true },
-            sessionBeatPeak = idleMeter?.beat?.peak?.takeIf { idleFx?.idleBeatRendered == true },
+            sessionBeatRms = beatBus?.activeRms?.takeIf { beatBus.peak > 0.001f },
+            sessionBeatPeak = beatBus?.peak?.takeIf { it > 0.001f },
             sessionDrop = idleFx?.sessionDropId,
-            sessionDropRms = idleFx?.takeIf { it.sessionDropId != null }?.sessionDropRms,
-            sessionDropPeak = idleFx?.takeIf { it.sessionDropId != null }?.sessionDropPeak,
+            sessionDropRms = dropBus?.activeRms?.takeIf { dropBus.peak > 0.001f } ?: idleFx?.takeIf { it.sessionDropId != null }?.sessionDropRms,
+            sessionDropPeak = dropBus?.peak?.takeIf { it > 0.001f } ?: idleFx?.takeIf { it.sessionDropId != null }?.sessionDropPeak,
             sessionBeatPattern = idleFx?.idleBeatPattern,
             lastPreviewDrop = idleFx?.lastPreviewDropId,
-            lastPreviewRms = idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewRms,
-            lastPreviewPeak = idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewPeak,
+            lastPreviewRms = prevBus?.activeRms?.takeIf { prevBus.peak > 0.001f } ?: idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewRms,
+            lastPreviewPeak = prevBus?.peak?.takeIf { it > 0.001f } ?: idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewPeak,
             outgoingAnalysisReason = outReason,
             incomingAnalysisReason = inReason,
-            history = eventHistory.toList())
+            history = eventHistory.toList(),
+            beatBus = beatBus,
+            sessionDropBus = dropBus,
+            previewBus = prevBus)
     }
 
 
@@ -278,6 +330,7 @@ class CrossmixDirector(
             dropIndex = 0
             lastEvidence = ""
             replanAttemptedKey = null
+            waitingForArm = false
             eventHistory.clear()
             brain.resetSession()
             brain.activate()
@@ -285,6 +338,7 @@ class CrossmixDirector(
             lastPhraseEnd = -1L
             plannedPair = null
             lastPair = null
+            host.processorFor(deck)?.mixerSettings = mixerSettings
             if (running != null) abortRunning("DJ QORE enabled") else cancelPending()
             startRhythmWatch()
             schedule()
@@ -292,6 +346,7 @@ class CrossmixDirector(
             rhythmWatchJob?.cancel()
             rhythmWatchJob = null
             replanAttemptedKey = null
+            waitingForArm = false
             eventHistory.clear()
             host.processorFor(deck)?.let {
                 it.cancelOpening()
@@ -318,7 +373,11 @@ class CrossmixDirector(
         rhythmWatchJob?.cancel()
         rhythmWatchJob = scope.launch {
             analyses.rhythmUpdates.collect { updatedMediaId ->
-                if (!live || running != null || armed != null || speedRamp != null || planningJob?.isActive == true) return@collect
+                // Allow upgrading a provisional non-beat-matched plan even while waitingForArm
+                // (planningJob is alive sleeping in waitForOutgoing before armed != null).
+                val canUpgrade = live && running == null && armed == null && speedRamp == null &&
+                    (planningJob?.isActive != true || waitingForArm)
+                if (!canUpgrade) return@collect
                 val pair = plannedPair ?: return@collect
                 if (pair.beatMatched) return@collect
                 val key = planningKey ?: return@collect
@@ -329,6 +388,7 @@ class CrossmixDirector(
                 val nextId = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx).mediaId else null
                 if (updatedMediaId == currentId || updatedMediaId == nextId) {
                     replanAttemptedKey = key
+                    waitingForArm = false
                     planningKey = null
                     schedule()
                 }
@@ -795,7 +855,13 @@ class CrossmixDirector(
         fmPlannedBoundary = fmBoundary
         try {
             if (rampMs > 0.0) {
-                if (!waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs - rampMs).coerceAtLeast(0.0))) return
+                val reachedRamp = try {
+                    waitingForArm = true
+                    waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs - rampMs).coerceAtLeast(0.0))
+                } finally {
+                    waitingForArm = false
+                }
+                if (!reachedRamp) return
                 host.crossmixBlocker(hasCustomTransition = custom != null)?.let { report(it, quietWhileMixing = true); return }
                 // only ramp ahead of time once any previous transition's outgoing player is gone, and stop an earlier relax job first if it's stil idling
                 val prev = running?.takeIf { it.incoming === outgoing }
@@ -868,7 +934,13 @@ class CrossmixDirector(
         armLeadMs: Double,
         hasCustom: Boolean = false,
     ) {
-        if (!waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs).coerceAtLeast(0.0))) return
+        val reachedArm = try {
+            waitingForArm = true
+            waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs).coerceAtLeast(0.0))
+        } finally {
+            waitingForArm = false
+        }
+        if (!reachedArm) return
         host.crossmixBlocker(hasCustomTransition = hasCustom)?.let { report(it, quietWhileMixing = true); return }
         if (hasCustom) {
             if (outgoing.currentPosition > plan.outStartMs + CustomCatchUpMs) {
@@ -889,6 +961,7 @@ class CrossmixDirector(
             if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
+        outProcessor.mixerSettings = mixerSettings
 
         // Re-fit pre-roll right before preparing incoming so it fits tightly without cutting into a running T1
         val prevForPreRoll = running?.takeIf { it.incoming === outgoing }
@@ -926,6 +999,7 @@ class CrossmixDirector(
             if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
+        inProcessor.mixerSettings = mixerSettings
         // armed before it has decoded a thing, a paused player still fills its audio buffer and that is the first audio heard on play, so it must already be the transition's and never a blip of the next song at full volume
         inProcessor.arm(script(effectivePlan, CrossmixRole.Incoming, effectivePlan.inStartMs.toDouble(), 0L))
         inProcessor.setBeatLockDelay(initialDelayMs)
@@ -1434,7 +1508,18 @@ class CrossmixDirector(
     }
 
     private fun script(plan: CrossmixPlan, role: CrossmixRole, calibrationMs: Double, calibrationNanos: Long) =
-        renderScript(plan, role, calibrationMs, calibrationNanos, live, sinceDrop, dropIndex, live && host.speechAudible(), intensity)
+        renderScript(
+            plan = plan,
+            role = role,
+            calibrationMs = calibrationMs,
+            calibrationNanos = calibrationNanos,
+            live = live,
+            sinceDrop = sinceDrop,
+            dropIndex = dropIndex,
+            speechBusy = live && host.speechAudible(),
+            intensity = intensity,
+            contextualDrop = true,
+        )
 
     private fun stillCurrent(player: ExoPlayer, item: MediaItem): Boolean =
         host.currentPlayer === player && player.currentMediaItem?.mediaId == item.mediaId
@@ -1475,17 +1560,35 @@ class CrossmixDirector(
 
     internal companion object {
         fun renderScript(
-            plan: CrossmixPlan, role: CrossmixRole, calibrationMs: Double, calibrationNanos: Long,
-            live: Boolean, sinceDrop: Int, dropIndex: Int, speechBusy: Boolean, intensity: Float = 1f,
-        ) =
-            CrossmixTransitionAudioProcessor.Script(
+            plan: CrossmixPlan,
+            role: CrossmixRole,
+            calibrationMs: Double,
+            calibrationNanos: Long,
+            live: Boolean,
+            sinceDrop: Int,
+            dropIndex: Int,
+            speechBusy: Boolean,
+            intensity: Float = 1f,
+            contextualDrop: Boolean = false,
+        ): CrossmixTransitionAudioProcessor.Script {
+            val allowDrop = if (contextualDrop) {
+                CrossmixDjDrops.shouldTriggerContextual(
+                    transitionsSinceLastDrop = sinceDrop + 1,
+                    energyDelta = (plan.energy - 0.55f).coerceAtLeast(0f),
+                    vocalActive = plan.vocalSafe && plan.beatMatched,
+                    clockSpeechActive = speechBusy,
+                    isSessionOpening = false,
+                )
+            } else {
+                CrossmixDjDrops.shouldTrigger(sinceDrop + 1, plan.vocalSafe && plan.beatMatched, speechBusy, false)
+            }
+            return CrossmixTransitionAudioProcessor.Script(
                 role = role,
                 performanceMode = live && plan.mixIt == null,
                 energy = plan.energy,
                 vocalSafe = plan.vocalSafe,
                 beatMatched = plan.beatMatched,
-                dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null &&
-                    CrossmixDjDrops.shouldTrigger(sinceDrop + 1, plan.vocalSafe && plan.beatMatched, speechBusy, false))
+                dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null && allowDrop)
                     CrossmixDjDrops.Family.entries.let { families ->
                         val family = families[dropIndex % families.size]
                         val choices = CrossmixDjDrops.bank.filter { it.family == family && (plan.beatMatched || !it.requiresGrid) }
@@ -1506,6 +1609,7 @@ class CrossmixDirector(
                 swapBeat = plan.effectiveSwapBeat,
                 mixIt = plan.mixIt,
             )
+        }
 
         const val Tag = "Crossmix"
         const val MinTrackMs = 45_000L

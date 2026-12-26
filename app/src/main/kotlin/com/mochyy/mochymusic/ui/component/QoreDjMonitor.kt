@@ -60,6 +60,9 @@ data class DjQoreMonitorSnapshot(
     val outgoingAnalysisReason: String? = null,
     val incomingAnalysisReason: String? = null,
     val history: List<String> = emptyList(),
+    val beatBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
+    val sessionDropBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
+    val previewBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
 ) {
     private val mixing get() = phase in setOf(DjSessionPhase.BUILD, DjSessionPhase.RELEASE, DjSessionPhase.DROP, DjSessionPhase.TAIL, DjSessionPhase.SETTLE)
     private fun current(pair: DjQorePair?) = pair?.takeIf {
@@ -130,7 +133,8 @@ private fun positiveText(value: Float?, format: String): String =
 private fun privateReason(reason: String?): String = when (reason) {
     null -> "—"
     "ready", "no_pcm", "source_unavailable", "insufficient_coverage", "timeout", "queued", "stale_cache",
-    "low_confidence", "direct_only_provider", "no_local_phase",
+    "low_confidence", "direct_only_provider", "no_local_phase", "budget_paused", "retry_cooldown", "queue_full",
+    "route_incompatible_format", "mixing_in_progress", "muted_output",
     "outgoing_grid_unavailable", "incoming_grid_unavailable", "vocal_unknown", "vocals_unknown", "vocal_safety_unknown",
     "tempo_out_of_range", "incompatible_bpm", "no_safe_local_lock", "tempo_restricted", "tempo_refused", "vocal_or_unmeasured",
     "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF" -> reasonText(reason, false)
@@ -149,6 +153,13 @@ internal fun reasonText(reason: String, spanish: Boolean): String = when (reason
     "low_confidence" -> if (spanish) "Baja confianza rítmica en el audio observado" else "Low beat confidence in observed audio"
     "direct_only_provider" -> if (spanish) "Fuente experimental directa sin análisis secundario" else "Experimental direct source without secondary analysis"
     "no_local_phase" -> if (spanish) "Sin fase rítmica local estable" else "No stable local beat phase"
+    "budget_paused" -> if (spanish) "Análisis en pausa por presupuesto térmico/energético" else "Analysis paused by thermal/energy budget"
+    "retry_cooldown" -> if (spanish) "Esperando enfriamiento antes de reintentar análisis" else "Waiting for analysis retry cooldown"
+    "queue_full" -> if (spanish) "Cola de análisis rítmico ocupada" else "Beat analysis queue busy"
+    "route_incompatible_format" -> if (spanish) "Ruta de audio actual no admite DSP PCM 16-bit" else "Current audio route does not support 16-bit PCM DSP"
+    "mixing_in_progress" -> if (spanish) "Preescucha no disponible durante mezcla activa" else "Preview unavailable during active mix"
+    "muted_output" -> if (spanish) "Salida silenciada" else "Output muted"
+    "user_stopped" -> if (spanish) "Detenido por el usuario" else "Stopped by user"
     "outgoing_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la pista actual" else "No reliable beat grid for the current track"
     "incoming_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la próxima pista" else "No reliable beat grid for the next track"
     "vocal_unknown", "vocals_unknown", "vocal_safety_unknown" -> if (spanish) "No se conoce la seguridad vocal" else "Vocal safety unknown"

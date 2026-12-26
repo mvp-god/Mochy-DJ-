@@ -25,12 +25,22 @@ internal object CrossmixMasterBalance {
         @Volatile var samples = 0L
             private set
         @Volatile private var squares = 0.0
+        @Volatile var activeSamples = 0L
+            private set
+        @Volatile private var activeSquares = 0.0
         val rms: Float get() = sqrt(squares / samples.coerceAtLeast(1)).toFloat()
+        /** RMS measured exclusively on active non-silent frames (|x| > 0.005), never diluted by rests. */
+        val activeRms: Float get() = if (activeSamples > 0L) sqrt(activeSquares / activeSamples).toFloat() else 0f
         fun observe(value: Float) {
             if (!value.isFinite()) return
-            peak = max(peak, abs(value))
+            val a = abs(value)
+            peak = max(peak, a)
             squares += value.toDouble() * value
             samples++
+            if (a > 0.005f) {
+                activeSquares += value.toDouble() * value
+                activeSamples++
+            }
         }
     }
 
@@ -46,6 +56,68 @@ internal object CrossmixMasterBalance {
         val over = (a - knee) / (1f - knee)
         val shaped = knee + (1f - knee) * (over / (1f + over))
         return if (x < 0f) -shaped else shaped
+    }
+
+    /** -1 dBFS (~0.891) soft-knee master peak limiter preventing digital clipping even at +10 dB trim. */
+    fun masterLimit(x: Float, knee: Float = 0.78f, ceiling: Float = 0.94f): Float {
+        val a = abs(x)
+        if (a <= knee) return x
+        val span = (ceiling - knee).coerceAtLeast(0.02f)
+        val over = (a - knee) / span
+        val shaped = knee + span * (over / (1f + over))
+        return if (x < 0f) -shaped else shaped
+    }
+
+    /** Soft-knee bus compressor for sample layers (drops/beat) to preserve punch without harsh clipping. */
+    fun softBusCompress(x: Float, threshold: Float = 0.52f, ratio: Float = 3.2f): Float {
+        val a = abs(x)
+        if (a <= threshold) return x
+        val compressed = threshold + (a - threshold) / ratio
+        val bounded = compressed.coerceAtMost(0.95f)
+        return if (x < 0f) -bounded else bounded
+    }
+
+    fun dbToLinear(db: Float): Float =
+        if (db.isFinite()) Math.pow(10.0, db.coerceIn(-60f, 14f) / 20.0).toFloat() else 1f
+
+    fun linearToDb(linear: Float): Float =
+        if (linear.isFinite() && linear > 1e-6f) (20.0 * kotlin.math.log10(linear.toDouble())).toFloat() else -96f
+
+    /** Active-window RMS over non-silent samples (offline calibration outside audio callback). */
+    fun activeWindowRms(samples: FloatArray, threshold: Float = 0.01f): Float {
+        var sum = 0.0
+        var count = 0
+        for (s in samples) {
+            if (s.isFinite() && abs(s) > threshold) {
+                sum += s.toDouble() * s
+                count++
+            }
+        }
+        return if (count > 0) sqrt(sum / count).toFloat() else 0f
+    }
+
+    /**
+     * Dynamic bus gain formula (P02-A02):
+     * gAuto = (RMS_dry_ref * 10^(targetRelDb/20)) / max(RMS_sample_active, epsilon)
+     * gTotal = gAuto * 10^(trimDb/20) when not muted.
+     * Auto Balance ON adapts RMS_dry_ref to the playing track; OFF uses a fixed 0.22 reference.
+     */
+    fun dynamicBusGain(
+        dryRms: Float,
+        sampleActiveRms: Float,
+        targetRelDb: Float,
+        trimDb: Float,
+        autoBalance: Boolean,
+        muted: Boolean,
+        maxLinearGain: Float = 7.5f,
+    ): Float {
+        if (muted) return 0f
+        val safeDry = if (dryRms.isFinite() && dryRms > 0f) dryRms else 0.22f
+        val refDry = if (autoBalance) safeDry.coerceIn(0.08f, 0.45f) else 0.22f
+        val safeSample = if (sampleActiveRms.isFinite()) sampleActiveRms.coerceAtLeast(0.05f) else 0.22f
+        val gAuto = (refDry * dbToLinear(targetRelDb)) / safeSample
+        val gTrim = dbToLinear(trimDb.coerceIn(-18f, 10f))
+        return (gAuto * gTrim).coerceIn(0f, maxLinearGain)
     }
 
 

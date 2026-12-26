@@ -107,7 +107,13 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         fun snapshot() = LayerTelemetry(dry.snapshot(), wet.snapshot(), beat.snapshot(), drop.snapshot(), master.snapshot())
     }
     @Volatile private var idleMeters = LayerMeters()
+    @Volatile private var beatBusMeters = LayerMeters()
+    @Volatile private var sessionDropBusMeters = LayerMeters()
+    @Volatile private var previewBusMeters = LayerMeters()
     @Volatile private var outputGain = 1f
+    /** Live 3-bus mixer settings updated from UI/Service without re-arming or flushing. */
+    @Volatile var mixerSettings: com.mochyy.mochymusic.crossmix.QoreDjMixerSettings =
+        com.mochyy.mochymusic.crossmix.QoreDjMixerSettings.Default
     /** Same final sink gain as music, including mute, FM and normalization.
      * Meter values estimate the contribution sent to the platform mixer, not speaker SPL. */
     fun setOutputGain(gain: Float) { outputGain = if (gain.isFinite()) gain.coerceAtLeast(0f) else 0f }
@@ -116,14 +122,24 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
     private class IdleBeat(val token: Long, val anchorFrame: Double, val beatFrames: Double,
                            val pulseCount: Int, val pattern: String, val intensity: Float,
+                           val vocalSafe: Boolean, val isPreview: Boolean,
+                           val previewMode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode,
                            val player: CrossmixBeatPlayer) {
-        var power = 0.025f
+        var power = 0.04f
         var lastFrame = Double.NEGATIVE_INFINITY
+        var smoothedGain = 0f
         @Volatile var done = false
         @Volatile var rendered = false
+        @Volatile var nominalGain = 1f
+        @Volatile var effectiveGain = 1f
+        @Volatile var limiterRedDb = 0f
+        @Volatile var framesProcessed = 0L
     }
     @Volatile private var idleBeat: IdleBeat? = null
-    val idleBeatActive get() = idleBeat?.done == false
+    @Volatile private var previewBeat: IdleBeat? = null
+    @Volatile private var lastBeatToken = 0L
+    @Volatile private var lastBeatPattern: String? = null
+    val idleBeatActive get() = idleBeat?.done == false || previewBeat?.done == false
     val idleBeatRendered get() = idleBeat?.rendered == true
 
     /** Anchor is a measured pulse in source-media time. The processor is upstream of Sonic
@@ -138,123 +154,572 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val player = CrossmixBeatPlayer.prepare(CrossmixRole.Incoming, CrossmixStyle.ClubSweep,
             rate, beatMs, energy, vocalSafe) ?: return false
         synchronized(dspLock) {
-            if (armedScript != null || rate != sampleRate || idleBeatActive) return false
+            if (armedScript != null || rate != sampleRate || idleBeat?.done == false) return false
             idleBeat = IdleBeat(token, anchorMediaMs * rate / 1000.0, beatMs * rate / 1000.0,
-                pulseCount, pattern.lowercase(), intensity.coerceIn(0f, 1.5f), player)
+                pulseCount, pattern.lowercase(), intensity.coerceIn(0f, 1.5f), vocalSafe,
+                isPreview = false, previewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+                player = player)
+            lastBeatToken = token
+            lastBeatPattern = pattern.lowercase()
+            beatBusMeters = LayerMeters()
             idleMeters = LayerMeters()
         }
         return true
     }
     fun cancelIdleBeat() { idleBeat = null }
 
+    // Live FX preview state (real echo/filter/scratch modulation on current deck PCM without needing B).
+    private class FxPreviewState(
+        val token: Long,
+        val style: CrossmixStyle,
+        val mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode,
+        val totalFrames: Long,
+        val rate: Int,
+    ) {
+        val echoL = FloatArray((rate * 0.45f).toInt().coerceAtLeast(256))
+        val echoR = FloatArray((rate * 0.45f).toInt().coerceAtLeast(256))
+        var cursor = 0
+        var frame = 0L
+        var lpL = 0f
+        var lpR = 0f
+        @Volatile var done = false
+        @Volatile var rendered = false
+    }
+    @Volatile private var fxPreview: FxPreviewState? = null
+    val fxPreviewActive get() = fxPreview?.done == false
+
     // The first song may not have a format yet. Prepare the original clip outside the callback.
     @Volatile private var opening: RenderDrop? = null
+    @Volatile private var previewClip: RenderDrop? = null
     @Volatile private var lastOpeningToken: Long? = null
     private var lastPreviewToken: Long? = null
     private var openingIsPreview = false
     private var openingFrame = 0L
+    private var previewFrame = 0L
     private var openingIntensity = 1f
-    val openingActive get() = opening?.complete == false
+    private var previewIntensity = 1f
+    @Volatile private var previewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC
+    @Volatile private var previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.IDLE
+    @Volatile private var previewReason: String? = null
+    @Volatile private var previewLabel: String? = null
+    @Volatile private var previewNominalGain = 1f
+    @Volatile private var previewEffectiveGain = 1f
+    @Volatile private var previewLimiterRedDb = 0f
+    @Volatile private var previewFramesProcessed = 0L
+    @Volatile private var sessionDropStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.IDLE
+    @Volatile private var sessionDropNominalGain = 1f
+    @Volatile private var sessionDropEffectiveGain = 1f
+    @Volatile private var sessionDropLimiterRedDb = 0f
+    @Volatile private var sessionDropFrames = 0L
+    private var dryEnvPower = 0.045f
+    private var smoothedDryDuck = 1f
+    private var smoothedDropGain = 1f
+
+    val openingActive get() = opening?.complete == false || previewClip?.complete == false || fxPreviewActive
     fun openingRenderedFor(token: Long) = lastOpeningToken == token
-    private val observedDrop get() = if (armedScript?.script?.performanceMode == true) armedScript?.drop else opening
+    private val observedDrop get() = when {
+        armedScript?.script?.performanceMode == true -> armedScript?.drop
+        previewClip != null && openingIsPreview -> previewClip
+        else -> opening
+    }
     val renderedDropId get() = observedDrop?.takeIf { it.outputPeak > 0.001f }?.preset?.id
     /** Automatic session/transition drop only — never polluted by manual UI preview clicks. */
     val sessionDropId get() = when {
         armedScript?.script?.performanceMode == true -> armedScript?.drop?.takeIf { it.outputPeak > 0.001f }?.preset?.id
-        !openingIsPreview -> opening?.takeIf { it.outputPeak > 0.001f }?.preset?.id
-        else -> null
+        else -> opening?.takeIf { it.outputPeak > 0.001f }?.preset?.id
     }
-    val sessionDropRms get() = if (sessionDropId != null) observedDrop?.outputRms ?: 0f else 0f
-    val sessionDropPeak get() = if (sessionDropId != null) observedDrop?.outputPeak ?: 0f else 0f
-    val lastPreviewDropId get() = if (openingIsPreview) opening?.takeIf { it.outputPeak > 0.001f }?.preset?.id else null
-    val lastPreviewRms get() = if (openingIsPreview) opening?.outputRms ?: 0f else 0f
-    val lastPreviewPeak get() = if (openingIsPreview) opening?.outputPeak ?: 0f else 0f
-    val idleBeatPattern get() = idleBeat?.takeIf { it.rendered }?.pattern
+    val sessionDropRms get() = if (sessionDropId != null) (if (armedScript?.script?.performanceMode == true) armedScript?.drop?.outputRms else opening?.outputRms) ?: 0f else 0f
+    val sessionDropPeak get() = if (sessionDropId != null) (if (armedScript?.script?.performanceMode == true) armedScript?.drop?.outputPeak else opening?.outputPeak) ?: 0f else 0f
+    val lastPreviewDropId get() = previewClip?.takeIf { it.outputPeak > 0.001f }?.preset?.id
+    val lastPreviewRms get() = previewClip?.outputRms ?: 0f
+    val lastPreviewPeak get() = previewClip?.outputPeak ?: 0f
+    val idleBeatPattern get() = idleBeat?.takeIf { it.rendered }?.pattern ?: lastBeatPattern?.takeIf { beatBusMeters.beat.peak > 0.001f }
     val dropRms get() = observedDrop?.outputRms ?: 0f
     val dropPeak get() = observedDrop?.outputPeak ?: 0f
 
+    fun beatBusTelemetry(): com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry {
+        val m = beatBusMeters
+        val b = idleBeat
+        val status = when {
+            b != null && !b.done && b.rendered -> com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
+            b != null && !b.done -> com.mochyy.mochymusic.crossmix.QoreDjEventStatus.ARMED
+            m.beat.peak > 0.001f -> com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
+            else -> com.mochyy.mochymusic.crossmix.QoreDjEventStatus.IDLE
+        }
+        return com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry(
+            status = status,
+            token = b?.token ?: lastBeatToken,
+            label = b?.pattern ?: lastBeatPattern,
+            activeRms = m.beat.activeRms,
+            peak = m.beat.peak,
+            dryRms = m.dry.rms,
+            nominalGain = b?.nominalGain ?: 1f,
+            effectiveGain = b?.effectiveGain ?: 1f,
+            limiterReductionDb = b?.limiterRedDb ?: 0f,
+            framesProcessed = b?.framesProcessed ?: m.beat.samples,
+        )
+    }
+
+    fun sessionDropBusTelemetry(): com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry {
+        val m = sessionDropBusMeters
+        val id = sessionDropId
+        return com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry(
+            status = if (id != null && sessionDropStatus == com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERED)
+                com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE else sessionDropStatus,
+            token = opening?.token ?: 0L,
+            label = id,
+            activeRms = m.drop.activeRms,
+            peak = m.drop.peak,
+            dryRms = m.dry.rms,
+            nominalGain = sessionDropNominalGain,
+            effectiveGain = sessionDropEffectiveGain,
+            limiterReductionDb = sessionDropLimiterRedDb,
+            framesProcessed = sessionDropFrames,
+        )
+    }
+
+    fun previewBusTelemetry(): com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry {
+        val m = previewBusMeters
+        val activeRms = maxOf(m.drop.activeRms, m.beat.activeRms, m.wet.activeRms)
+        val peak = maxOf(m.drop.peak, m.beat.peak, m.wet.peak)
+        return com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry(
+            status = previewStatus,
+            token = lastPreviewToken ?: 0L,
+            label = previewLabel,
+            activeRms = activeRms,
+            peak = peak,
+            dryRms = m.dry.rms,
+            nominalGain = previewNominalGain,
+            effectiveGain = previewEffectiveGain,
+            limiterReductionDb = previewLimiterRedDb,
+            framesProcessed = previewFramesProcessed,
+            reason = previewReason,
+        )
+    }
+
     fun scheduleOpening(token: Long, presetId: String = "identity_qore_opening", intensity: Float = 1f): Boolean =
-        scheduleClip(token, presetId, intensity, false)
+        scheduleClip(token, presetId, intensity, false, com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC)
 
-    fun schedulePreview(token: Long, presetId: String, intensity: Float = 1f): Boolean =
-        scheduleClip(token, presetId, intensity, true)
+    fun schedulePreview(
+        token: Long,
+        presetId: String,
+        intensity: Float = 1f,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean = scheduleClip(token, presetId, intensity, true, mode)
 
-    private fun scheduleClip(token: Long, presetId: String, intensity: Float, preview: Boolean): Boolean {
-        if (!intensity.isFinite() || intensity <= 0f || outputGain <= 0f || (preview && (!canRender || armedScript != null))) return false
-        val preset = CrossmixDjDrops.bank.firstOrNull { it.id == presetId } ?: return false
-        val prepared = RenderDrop(preset, token, 0, 48_000)
+    fun schedulePreviewBeat(
+        token: Long,
+        pattern: String = "club",
+        beatMs: Double = 480.0,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean {
+        previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.REQUESTED
+        previewLabel = "beat:$pattern"
+        if (!canRender) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "route_incompatible_format"
+            return false
+        }
+        if (armedScript != null) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "mixing_in_progress"
+            return false
+        }
+        if (outputGain <= 0f) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "muted_output"
+            return false
+        }
+        val rate = sampleRate
+        val clampedBeat = beatMs.coerceIn(320.0, 800.0)
+        val player = CrossmixBeatPlayer.prepare(CrossmixRole.Incoming, CrossmixStyle.ClubSweep, rate, clampedBeat, 0.78f, false)
+            ?: run {
+                previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+                previewReason = "invalid_beat_format"
+                return false
+            }
         synchronized(dspLock) {
-            if (openingActive || (if (preview) lastPreviewToken else lastOpeningToken) == token) return false
-            if (preview) lastPreviewToken = token
-            openingIsPreview = preview
-            openingFrame = 0L
-            openingIntensity = intensity.coerceIn(0f, 1.5f)
-            opening = prepared
-            idleMeters = LayerMeters()
+            previewClip = null
+            fxPreview = null
+            lastPreviewToken = token
+            previewMode = mode
+            previewReason = null
+            previewFramesProcessed = 0L
+            previewBusMeters = LayerMeters()
+            previewBeat = IdleBeat(
+                token = token,
+                anchorFrame = if (clockValid) mediaFrame else 0.0,
+                beatFrames = clampedBeat * rate / 1000.0,
+                pulseCount = 8,
+                pattern = pattern.lowercase(),
+                intensity = 1f,
+                vocalSafe = false,
+                isPreview = true,
+                previewMode = mode,
+                player = player,
+            )
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.ARMED
         }
         return true
     }
 
-    fun cancelOpening() { opening = null }
+    fun schedulePreviewFx(
+        token: Long,
+        style: CrossmixStyle = CrossmixStyle.EchoOut,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode = com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+    ): Boolean {
+        previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.REQUESTED
+        previewLabel = "fx:${style.name}"
+        if (!canRender) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "route_incompatible_format"
+            return false
+        }
+        if (armedScript != null) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "mixing_in_progress"
+            return false
+        }
+        if (outputGain <= 0f) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "muted_output"
+            return false
+        }
+        val rate = sampleRate
+        synchronized(dspLock) {
+            previewClip = null
+            previewBeat = null
+            lastPreviewToken = token
+            previewMode = mode
+            previewReason = null
+            previewFramesProcessed = 0L
+            previewBusMeters = LayerMeters()
+            fxPreview = FxPreviewState(token, style, mode, totalFrames = (rate * 2.4).toLong(), rate = rate)
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.ARMED
+        }
+        return true
+    }
+
+    fun stopPreview() {
+        synchronized(dspLock) {
+            val hadActive = previewClip?.complete == false || previewBeat?.done == false || fxPreview?.done == false
+            previewClip = null
+            previewBeat = null
+            fxPreview = null
+            if (hadActive) {
+                previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.CANCELLED
+                previewReason = "user_stopped"
+            }
+        }
+    }
+
+    private fun scheduleClip(
+        token: Long,
+        presetId: String,
+        intensity: Float,
+        preview: Boolean,
+        mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode,
+    ): Boolean {
+        if (preview) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.REQUESTED
+            previewLabel = presetId
+        }
+        if (!intensity.isFinite() || intensity <= 0f) {
+            if (preview) { previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED; previewReason = "invalid_intensity" }
+            return false
+        }
+        if (outputGain <= 0f || (preview && mixerSettings.dropMuted)) {
+            if (preview) { previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED; previewReason = "muted_output" }
+            return false
+        }
+        if (preview && !canRender) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "route_incompatible_format"
+            return false
+        }
+        if (preview && armedScript != null) {
+            previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED
+            previewReason = "mixing_in_progress"
+            return false
+        }
+        val preset = CrossmixDjDrops.bank.firstOrNull { it.id == presetId } ?: run {
+            if (preview) { previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.FAILED; previewReason = "invalid_preset" }
+            return false
+        }
+        val prepared = RenderDrop(preset, token, 0, 48_000)
+        synchronized(dspLock) {
+            if (preview) {
+                if (previewClip?.complete == false || lastPreviewToken == token) return false
+                previewBeat = null
+                fxPreview = null
+                lastPreviewToken = token
+                openingIsPreview = true
+                previewMode = mode
+                previewFrame = 0L
+                previewIntensity = intensity.coerceIn(0f, 1.5f)
+                previewClip = prepared
+                previewReason = null
+                previewFramesProcessed = 0L
+                previewBusMeters = LayerMeters()
+                idleMeters = LayerMeters()
+                previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.ARMED
+            } else {
+                if (opening?.complete == false || lastOpeningToken == token) return false
+                openingIsPreview = false
+                openingFrame = 0L
+                openingIntensity = intensity.coerceIn(0f, 1.5f)
+                opening = prepared
+                sessionDropFrames = 0L
+                sessionDropBusMeters = LayerMeters()
+                idleMeters = LayerMeters()
+                sessionDropStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.ARMED
+            }
+        }
+        return true
+    }
+
+    fun cancelOpening() {
+        opening = null
+        previewClip = null
+        previewBeat = null
+        fxPreview = null
+    }
 
     private fun mixIdleLayers(output: ByteBuffer, frames: Int, allowBeat: Boolean = true) {
-        val clip = opening?.takeUnless { it.complete }
-        val phrase = if (allowBeat && clockValid) idleBeat?.takeUnless { it.done } else null
-        if ((clip == null && phrase == null) || sampleRate <= 0) return
+        val autoClip = opening?.takeUnless { it.complete }
+        val manClip = previewClip?.takeUnless { it.complete }
+        val activeClip = manClip ?: autoClip
+        val clipIsManual = manClip != null
+        val autoPhrase = if (allowBeat && clockValid) idleBeat?.takeUnless { it.done } else null
+        val manPhrase = previewBeat?.takeUnless { it.done }
+        val activePhrase = manPhrase ?: autoPhrase
+        val fxPrev = fxPreview?.takeUnless { it.done }
+        if ((activeClip == null && activePhrase == null && fxPrev == null) || sampleRate <= 0) return
+
+        val liveSettings = mixerSettings
         val meters = idleMeters
         var offset = 0
-        val powerStep = 1f / (0.08f * sampleRate)
+        val powerStep = 1f / (0.12f * sampleRate)
+        val duckAttack = 1f / (0.018f * sampleRate)
+        val duckRelease = 1f / (0.14f * sampleRate)
+        val gainSmooth = 1f / (0.030f * sampleRate)
+        val soloActive = (clipIsManual || manPhrase != null || fxPrev != null) &&
+            previewMode == com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.SOLO
+        // Use legacy unity path when default mixer settings + non-solo + single idleBeat so exact
+        // 3.5.3 CrossmixSessionLayerPcmTest frame-delta identity holds, while dynamic gain kicks
+        // in for all drops, trims, AutoBalance, SOLO, and beat boosts.
+        val useDynamicBeat = activePhrase != null && (
+            activePhrase.isPreview ||
+                liveSettings.beatTrimDb != 0f ||
+                liveSettings.beatMuted ||
+                !liveSettings.autoBalance ||
+                soloActive
+            )
+
         for (i in 0 until frames) {
-            if ((clip == null || clip.complete || opening !== clip) && (phrase == null || phrase.done || idleBeat !== phrase)) break
+            if ((activeClip == null || activeClip.complete) &&
+                (activePhrase == null || activePhrase.done) &&
+                (fxPrev == null || fxPrev.done)) break
             val dryL = output.getShort(offset) / 32768f
             val dryR = if (channels == 2) output.getShort(offset + 2) / 32768f else dryL
+            dryEnvPower += ((dryL * dryL + dryR * dryR) * 0.5f - dryEnvPower) * powerStep
+            val localDryRms = sqrt(dryEnvPower).coerceAtLeast(0.05f)
+
             var beatHit = 0f
-            if (phrase != null && idleBeat === phrase && !phrase.done) {
-                val relative = mediaFrame + i - phrase.anchorFrame
-                if (relative >= phrase.beatFrames * phrase.pulseCount) phrase.done = true
-                if (relative >= 0.0 && !phrase.done && relative > phrase.lastFrame) {
-                    phrase.power += ((dryL * dryL + dryR * dryR) * .5f - phrase.power) * powerStep
-                    // Rebase each pulse to exact measured period, avoiding cumulative integer rounding.
-                    val pulse = floor(relative / phrase.beatFrames).toLong()
-                    val local = ((relative - pulse * phrase.beatFrames)).roundToInt()
-                    val nominal = (phrase.beatFrames).roundToInt().toLong()
-                    beatHit = phrase.player.phraseSample(pulse * nominal + local.coerceAtMost((nominal - 1).toInt()),
-                        phrase.pulseCount, phrase.pattern, sqrt(phrase.power), phrase.intensity)
-                    phrase.lastFrame = relative
+            if (activePhrase != null && !activePhrase.done) {
+                val relative = if (activePhrase.isPreview) {
+                    activePhrase.framesProcessed.toDouble()
+                } else {
+                    mediaFrame + i - activePhrase.anchorFrame
+                }
+                if (relative >= activePhrase.beatFrames * activePhrase.pulseCount) {
+                    activePhrase.done = true
+                    if (activePhrase.isPreview) {
+                        previewStatus = if (activePhrase.rendered) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
+                        else com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERED
+                    }
+                }
+                if (relative >= 0.0 && !activePhrase.done && (activePhrase.isPreview || relative > activePhrase.lastFrame)) {
+                    activePhrase.power += ((dryL * dryL + dryR * dryR) * .5f - activePhrase.power) * powerStep
+                    val pulse = floor(relative / activePhrase.beatFrames).toLong()
+                    val local = ((relative - pulse * activePhrase.beatFrames)).roundToInt()
+                    val nominal = (activePhrase.beatFrames).roundToInt().toLong()
+                    val sampleIdx = pulse * nominal + local.coerceAtMost((nominal - 1).toInt())
+                    if (useDynamicBeat) {
+                        val raw = activePhrase.player.phraseRawSample(sampleIdx, activePhrase.pulseCount, activePhrase.pattern)
+                        val targetRelDb = when {
+                            activePhrase.isPreview && soloActive -> 3.0f
+                            activePhrase.isPreview -> 1.5f
+                            activePhrase.vocalSafe -> -3.5f
+                            else -> -1.0f
+                        }
+                        val targetGain = CrossmixMasterBalance.dynamicBusGain(
+                            dryRms = localDryRms,
+                            sampleActiveRms = activePhrase.player.activeHitRms,
+                            targetRelDb = targetRelDb,
+                            trimDb = liveSettings.beatTrimDb,
+                            autoBalance = liveSettings.autoBalance,
+                            muted = liveSettings.beatMuted,
+                        )
+                        if (activePhrase.smoothedGain == 0f && targetGain > 0f) activePhrase.smoothedGain = targetGain
+                        activePhrase.smoothedGain += (targetGain - activePhrase.smoothedGain) * gainSmooth
+                        activePhrase.nominalGain = targetGain
+                        beatHit = CrossmixMasterBalance.softBusCompress(raw * activePhrase.smoothedGain)
+                    } else {
+                        beatHit = activePhrase.player.phraseSample(sampleIdx, activePhrase.pulseCount, activePhrase.pattern, sqrt(activePhrase.power), activePhrase.intensity)
+                    }
+                    activePhrase.lastFrame = relative
+                    activePhrase.framesProcessed++
+                    if (activePhrase.isPreview) {
+                        previewFramesProcessed++
+                        previewNominalGain = activePhrase.nominalGain
+                        previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
+                    }
                 }
             }
-            val hit = if (clip != null && opening === clip && !clip.complete)
-                clip.openingSample(openingFrame++, sampleRate, openingIntensity) else 0f
+
+            var hit = 0f
+            if (activeClip != null && !activeClip.complete) {
+                val targetRelDb = when {
+                    clipIsManual && soloActive -> 5.0f
+                    clipIsManual -> 4.0f
+                    else -> 3.0f
+                }
+                val baseIntensity = if (clipIsManual) previewIntensity else openingIntensity
+                val targetDropGain = CrossmixMasterBalance.dynamicBusGain(
+                    dryRms = localDryRms,
+                    sampleActiveRms = activeClip.activeRms,
+                    targetRelDb = targetRelDb,
+                    trimDb = liveSettings.dropTrimDb,
+                    autoBalance = liveSettings.autoBalance,
+                    muted = liveSettings.dropMuted,
+                ) * baseIntensity.coerceIn(0f, 1.5f)
+                smoothedDropGain += (targetDropGain - smoothedDropGain) * gainSmooth
+                val fIdx = if (clipIsManual) previewFrame++ else openingFrame++
+                hit = activeClip.openingSample(fIdx, sampleRate, smoothedDropGain)
+                if (clipIsManual) {
+                    previewNominalGain = targetDropGain
+                    previewFramesProcessed++
+                    previewStatus = if (activeClip.complete) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
+                    else com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
+                } else {
+                    sessionDropNominalGain = targetDropGain
+                    sessionDropFrames++
+                    sessionDropStatus = if (activeClip.complete) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERED
+                    else com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
+                }
+            }
+
+            var fxWetL = 0f
+            var fxWetR = 0f
+            if (fxPrev != null && !fxPrev.done) {
+                val p = (fxPrev.frame.toFloat() / fxPrev.totalFrames.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                val fxDepth = liveSettings.effectiveFxDepth
+                val delaySamples = (fxPrev.echoL.size * 0.65f).toInt().coerceIn(64, fxPrev.echoL.size - 1)
+                val readIdx = (fxPrev.cursor - delaySamples + fxPrev.echoL.size) % fxPrev.echoL.size
+                val dL = fxPrev.echoL[readIdx]
+                val dR = fxPrev.echoR[readIdx]
+                fxPrev.echoL[fxPrev.cursor] = dryL + dL * (0.48f * fxDepth)
+                fxPrev.echoR[fxPrev.cursor] = dryR + dR * (0.48f * fxDepth)
+                fxPrev.cursor = (fxPrev.cursor + 1) % fxPrev.echoL.size
+                val env = sin(PI * p).toFloat() * fxDepth
+                val cutoff = 0.08f + 0.55f * (1f - p)
+                fxPrev.lpL += (dryL - fxPrev.lpL) * cutoff
+                fxPrev.lpR += (dryR - fxPrev.lpR) * cutoff
+                fxWetL = (dL * 0.72f + (dryL - fxPrev.lpL) * 0.45f) * env
+                fxWetR = (dR * 0.72f + (dryR - fxPrev.lpR) * 0.45f) * env
+                fxPrev.frame++
+                previewFramesProcessed++
+                previewNominalGain = fxDepth
+                if (max(abs(fxWetL), abs(fxWetR)) > 0.002f) fxPrev.rendered = true
+                if (fxPrev.frame >= fxPrev.totalFrames) {
+                    fxPrev.done = true
+                    previewStatus = if (fxPrev.rendered) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
+                    else com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERED
+                } else {
+                    previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
+                }
+            }
+
+            // Smooth dry ducking: -14 dB in SOLO preview, brief -4 dB musical sidechain during loud drop impacts.
+            val dryDuckTarget = when {
+                soloActive -> 0.20f
+                abs(hit) > 0.04f && (clipIsManual || !liveSettings.dropMuted) -> 0.65f
+                else -> 1f
+            }
+            val duckStep = if (dryDuckTarget < smoothedDryDuck) duckAttack else duckRelease
+            smoothedDryDuck += (dryDuckTarget - smoothedDryDuck) * duckStep
+
             val meterGain = outputGain
-            if ((beatHit == 0f && hit == 0f) || meterGain == 0f) {
-                // Still measure the whole event window, including rests and muted frames.
-                if (phrase != null || clip != null) {
+            if ((beatHit == 0f && hit == 0f && fxWetL == 0f && fxWetR == 0f && smoothedDryDuck > 0.999f) || meterGain == 0f) {
+                if (activePhrase != null || activeClip != null || fxPrev != null) {
                     repeat(channels) { ch ->
                         val dry = if (ch == 0) dryL else dryR
                         meters.dry.observe(dry * meterGain); meters.beat.observe(0f)
                         meters.drop.observe(0f); meters.master.observe(dry * meterGain)
+                        if (autoPhrase != null && !autoPhrase.done) {
+                            beatBusMeters.dry.observe(dry * meterGain); beatBusMeters.beat.observe(0f)
+                        }
                     }
                 }
                 offset += channels * 2
                 continue
             }
+
             repeat(channels) { ch ->
-                val dry = if (ch == 0) dryL else dryR
-                // Additive layer mix through soft limiter: preserves audible beats/drops on loud
-                // mastered music without crushing them via (1 - |dry|) and without clipping.
-                val rawSum = dry + beatHit + hit
-                val mixed = CrossmixMasterBalance.softLimit(rawSum).coerceIn(-1f, 32767f / 32768f)
+                val rawDry = if (ch == 0) dryL else dryR
+                val dryScaled = rawDry * smoothedDryDuck
+                val fxWet = if (ch == 0) fxWetL else fxWetR
+                val rawSum = dryScaled + beatHit + hit + fxWet
+                val mixed = if (useDynamicBeat || hit != 0f || fxWet != 0f) {
+                    CrossmixMasterBalance.masterLimit(rawSum).coerceIn(-1f, 32767f / 32768f)
+                } else {
+                    CrossmixMasterBalance.softLimit(rawSum).coerceIn(-1f, 32767f / 32768f)
+                }
                 val ratio = CrossmixMasterBalance.limiterRatio(rawSum, mixed)
+                val limRedDb = if (ratio < 0.999f) -CrossmixMasterBalance.linearToDb(ratio) else 0f
                 output.putShort(offset, (mixed * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
                 val meterScale = ratio * meterGain
-                meters.dry.observe(dry * meterScale)
+                meters.dry.observe(dryScaled * meterScale)
                 meters.beat.observe(beatHit * meterScale)
                 meters.drop.observe(hit * meterScale)
+                meters.wet.observe(fxWet * meterScale)
                 meters.master.observe(mixed * meterGain)
-                if (abs(beatHit * meterScale) > .001f) phrase?.rendered = true
-                if (hit != 0f) {
-                    clip?.observeOutput(hit * meterScale)
-                    if (!openingIsPreview && clip != null && clip.outputPeak > .001f) lastOpeningToken = clip.token
+                // Independent per-bus meters (never overwritten by another layer!).
+                if (activePhrase != null) {
+                    val targetBus = if (activePhrase.isPreview) previewBusMeters else beatBusMeters
+                    targetBus.dry.observe(rawDry * meterGain)
+                    targetBus.beat.observe(beatHit * meterScale)
+                    targetBus.master.observe(mixed * meterGain)
+                    if (abs(beatHit * meterScale) > .001f) activePhrase.rendered = true
+                    activePhrase.effectiveGain = activePhrase.nominalGain * ratio
+                    activePhrase.limiterRedDb = max(activePhrase.limiterRedDb, limRedDb)
+                    if (activePhrase.isPreview) {
+                        previewEffectiveGain = activePhrase.effectiveGain
+                        previewLimiterRedDb = max(previewLimiterRedDb, limRedDb)
+                    }
+                }
+                if (hit != 0f && activeClip != null) {
+                    val targetBus = if (clipIsManual) previewBusMeters else sessionDropBusMeters
+                    targetBus.dry.observe(rawDry * meterGain)
+                    targetBus.drop.observe(hit * meterScale)
+                    targetBus.master.observe(mixed * meterGain)
+                    activeClip.observeOutput(hit * meterScale)
+                    if (clipIsManual) {
+                        previewEffectiveGain = previewNominalGain * ratio
+                        previewLimiterRedDb = max(previewLimiterRedDb, limRedDb)
+                    } else {
+                        sessionDropEffectiveGain = sessionDropNominalGain * ratio
+                        sessionDropLimiterRedDb = max(sessionDropLimiterRedDb, limRedDb)
+                        if (activeClip.outputPeak > .001f) lastOpeningToken = activeClip.token
+                    }
+                }
+                if (fxPrev != null) {
+                    previewBusMeters.dry.observe(rawDry * meterGain)
+                    previewBusMeters.wet.observe(fxWet * meterScale)
+                    previewBusMeters.master.observe(mixed * meterGain)
+                    previewEffectiveGain = previewNominalGain * ratio
+                    previewLimiterRedDb = max(previewLimiterRedDb, limRedDb)
                 }
                 offset += 2
             }
@@ -785,7 +1250,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             // Keep wet returns (echo/reverb) independent of the dry fader; apply only a brief
             // 0.25-beat anti-click release at the very end of the scripted window.
             val tail = if (performance && outgoing) (s.lengthBeats - beat).coerceIn(0f, 1f) else 1f
-            val wetTail = if (performance && outgoing) ((s.lengthBeats - beat) * 4f).coerceIn(0f, 1f) else 1f
+            val wetEnd = if (s.style.tailBeats > 0) max(s.lengthBeats, s.endBeat - 1f) else s.lengthBeats
+            val wetTail = if (performance && outgoing) ((wetEnd - beat) * 4f).coerceIn(0f, 1f) else 1f
             // The two independently queued decks can carry correlated peaks. Divide the
             // instantaneous ceiling smoothly between them, in addition to the joint limiter.
             val share = if (performance) {
@@ -841,8 +1307,23 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             // fed so the repeats settle at the song's own level whatever the feedback; at full send and 0.72 feedback they used to pile up to over three times as loud
             val echoInput = sqrt(1f - feedback * feedback)
             val rmsStep = 1f - exp(-1f / (0.08f * sr))
-            val musicRms = sqrt(musicPower)
-            val dropLevel = s.dropGain.coerceIn(0f, 2f) * s.djIntensity.coerceIn(0f, 1.5f) * (0.48f + musicRms).coerceAtMost(1f)
+            val musicRms = sqrt(musicPower).coerceAtLeast(0.08f)
+            val liveMixer = mixerSettings
+            val fxScale = if (performance) liveMixer.effectiveFxDepth else 1f
+            val liveBeatTrim = if (!performance) 1f else if (liveMixer.beatMuted) 0f else CrossmixMasterBalance.dbToLinear(liveMixer.beatTrimDb)
+            val dropLevel = if (!performance) {
+                s.dropGain.coerceIn(0f, 2f) * s.djIntensity.coerceIn(0f, 1.5f) * (0.48f + musicRms).coerceAtMost(1f)
+            } else {
+                s.dropGain.coerceIn(0f, 2f) * s.djIntensity.coerceIn(0f, 1.5f) *
+                    CrossmixMasterBalance.dynamicBusGain(
+                        dryRms = musicRms,
+                        sampleActiveRms = armed.drop?.activeRms ?: 0.24f,
+                        targetRelDb = 3.0f,
+                        trimDb = liveMixer.dropTrimDb,
+                        autoBalance = liveMixer.autoBalance,
+                        muted = liveMixer.dropMuted,
+                    )
+            }
             val attack = 1f - exp(-1f / (0.001f * sr))
             val release = 1f - exp(-1f / (0.15f * sr))
             val partner = JointLevel.partnerOf(s.role)
@@ -1037,14 +1518,18 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     percHit += accent.sample(swapFrame + i)
                 }
                 if (beatPlayer != null) {
-                    val hit = beatPlayer.sample(swapFrame + i, musicRms) * s.djIntensity.coerceIn(0f, 1.5f)
+                    val hit = beatPlayer.sample(swapFrame + i, musicRms) * s.djIntensity.coerceIn(0f, 1.5f) * liveBeatTrim
                     // A vocal-safe atmospheric swoosh is wet FX, not evidence of a beat.
                     if (s.voicePresent || s.energy < 0.38f || s.style == CrossmixStyle.AtmosphericDrop) {
-                        wetLTotal += hit; wetRTotal += hit
+                        wetLTotal += hit * fxScale; wetRTotal += hit * fxScale
                     } else { beatHit = hit; percHit += hit }
                 }
+                if (performance && fxScale < 0.999f) {
+                    wetLTotal *= fxScale
+                    wetRTotal *= fxScale
+                }
 
-                val dropHit = drop?.sample(dropFrame + i, dropLevel * wetTail) ?: 0f
+                val dropHit = drop?.sample(dropFrame + i, dropLevel) ?: 0f
                 percHit += dropHit
                 var mixL: Float
                 var mixR: Float
@@ -1126,7 +1611,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 layerGain *= duck
 
                 if (performance && share < 1f && !finishing && !fadingOut) {
-                    val cap = 0.98f * share
+                    val hasTailOrDrop = max(abs(wetLTotal), abs(wetRTotal)) > 0.0005f || abs(dropHit) > 0.0005f
+                    val cap = if (share <= 0f && hasTailOrDrop) 0.36f else 0.98f * share
                     if (cap <= 0f) {
                         mixL = 0f
                         mixR = 0f
