@@ -1428,6 +1428,11 @@ class MusicService :
                 deck.currentMediaItem?.takeIf { crossmixAnalysisInit && playingStreams[it.mediaId] == null }?.let {
                     crossmixAnalysisRepository.quietWindow(it, start, end)
                 }
+            },
+            nextQuietWindow = { item, start, end ->
+                if (crossmixAnalysisInit && playingStreams[item.mediaId] == null) {
+                    crossmixAnalysisRepository.quietWindow(item, start, end)
+                } else null
             }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true

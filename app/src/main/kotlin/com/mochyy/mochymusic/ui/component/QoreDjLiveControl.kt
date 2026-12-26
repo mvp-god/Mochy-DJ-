@@ -152,9 +152,9 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                     Text((report.sessionDrop?.let { dropLabel(it, spanish) } ?: "Drop") +
                         ": ${levelText(report.sessionDropRms)} / ${levelText(report.sessionDropPeak)}")
                 }
-                if (report.lastPreviewDrop != null) {
+                report.lastPreviewDrop?.let { previewId ->
                     Text(t("Última preescucha manual", "Last manual preview") + ": " +
-                        dropLabel(report.lastPreviewDrop, spanish) +
+                        dropLabel(previewId, spanish) +
                         " (${levelText(report.lastPreviewRms)} / ${levelText(report.lastPreviewPeak)})")
                 }
                 val family = service.liveFamily()

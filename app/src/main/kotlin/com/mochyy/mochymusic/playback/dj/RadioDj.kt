@@ -15,7 +15,7 @@ import java.io.File
 import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
-internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val nativeVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null }, private val applyVolume: () -> Unit) {
+internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val nativeVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null }, private val nextQuietWindow: (androidx.media3.common.MediaItem, Long, Long) -> Boolean? = { _, _, _ -> null }, private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -777,7 +777,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             // before CrossMix/end using shared read-only A/B analysis evidence.
                             val minCloudWindowMs = if (!voiceSession.live) 12_000L else 35_000L
                             val allowCloud = remember && speculativeEntry != key && remaining >= minCloudWindowMs && budget.audioPrefetch
-                            val nextIntroQuiet = quietWindow(next, 0L, 6_000L)
+                            val nextIntroQuiet = nextQuietWindow(next, 0L, 6_000L)
                             lastPreloadCause = when {
                                 !allowCloud && !budget.audioPrefetch -> "deferred_budget"
                                 !allowCloud -> "cache_only_window"
