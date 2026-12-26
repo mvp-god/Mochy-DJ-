@@ -71,6 +71,10 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
     val hasPoToken = CatalogBackend.hasSessionToken
     val connection = com.mochyy.mochymusic.LocalPlayerConnection.current
     val scope = rememberCoroutineScope()
+    var djMonitor by remember { mutableStateOf(false) }
+    connection?.service?.let { service ->
+        if (djMonitor) com.mochyy.mochymusic.ui.component.DjQoreMonitorDialog(service) { djMonitor = false }
+    }
     var snapshot by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var lyraStatus by remember { mutableStateOf<String?>(null) }
     var measuring by remember { mutableStateOf(false) }
@@ -237,6 +241,9 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                     }) { Text(stringResource(R.string.qore_diag_copy)) }
                 }
                 Spacer(Modifier.height(8.dp))
+                if (connection != null) {
+                    TextButton(onClick = { djMonitor = true }) { Text(stringResource(R.string.qore_dj_monitor_title)) }
+                }
                 Text(stringResource(R.string.qore_bug_report_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.qore_bug_report_privacy), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -248,6 +255,7 @@ fun PlaybackDiagnosticsScreen(navController: NavController) {
                             val stream = connection?.let { it.service.inspectorOf(it.player)?.details?.value }
                             reportPreview = captureQoreBugReport(
                                 context, measured, stream, connection?.service?.performancePreloadSummary(),
+                                connection?.service?.djQoreMonitor(),
                             )
                         } catch (cancel: CancellationException) {
                             throw cancel

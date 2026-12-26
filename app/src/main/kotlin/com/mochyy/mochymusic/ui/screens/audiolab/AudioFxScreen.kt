@@ -391,6 +391,17 @@ private val SpeedPresets = listOf(
 
 @Composable
 private fun SpeedCard(viewModel: AudioLabViewModel) {
+    val service = LocalPlayerConnection.current?.service
+    var qoreSpeed by remember(service) { mutableStateOf<Float?>(null) }
+    var qoreEnabled by remember(service) { mutableStateOf(false) }
+    LaunchedEffect(service) {
+        if (service == null) return@LaunchedEffect
+        while (true) {
+            qoreEnabled = service.djLive.value.enabled
+            qoreSpeed = if (qoreEnabled) service.djQoreMonitor().effectiveSpeed else null
+            kotlinx.coroutines.delay(500)
+        }
+    }
     val playback by viewModel.playback.collectAsState()
     val reverb by viewModel.reverb.collectAsState()
     // a preset can open or close the reverb card above (slowed + reverb), so for a moment after a tap the page scrolls along to keep this card where it was
@@ -432,6 +443,15 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
         },
         expanded = true,
         options = {
+            if (qoreEnabled) {
+                Text(
+                    stringResource(R.string.qore_dj_effective_speed,
+                        com.mochyy.mochymusic.ui.component.speedText(qoreSpeed)),
+                    fontFamily = InterFontFamily, fontSize = 12.sp, color = LabColors.Secondary,
+                )
+                Text(stringResource(R.string.qore_dj_speed_restore),
+                    fontFamily = InterFontFamily, fontSize = 12.sp, color = LabColors.Secondary)
+            }
             LabChips(
                 chips = SpeedPresets.map { LabChip(it.key, it.labelRes?.let { id -> stringResource(id) } ?: it.rawLabel.orEmpty()) },
                 selectedKey = if (playback.speed == 0.85f && !playback.preservePitch) {

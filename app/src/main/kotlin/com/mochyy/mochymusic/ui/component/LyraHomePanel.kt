@@ -552,7 +552,7 @@ internal fun LyraHomePanel(
         LaunchedEffect(Unit) { stopVoice() }
         AlertDialog(
             onDismissRequest = { open = false },
-            title = { Text(localized("¿Salir de DJ Live para abrir Lyra?", "Leave DJ Live to open Lyra?")) },
+            title = { Text(localized("¿Salir de DJ QORE para abrir Lyra?", "Leave DJ QORE to open Lyra?")) },
             confirmButton = {
                 TextButton(onClick = { player.service.toggleDjLive() }) {
                     Text(localized("Salir y abrir Lyra", "Leave and open Lyra"))

@@ -22,6 +22,7 @@ internal suspend fun captureQoreBugReport(
     device: QoreDiagnosticSnapshot,
     stream: StreamDetails?,
     preload: QorePreloadSnapshot? = null,
+    djQore: com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot? = null,
 ): String = withContext(Dispatchers.IO) {
     val app = context.applicationContext
     val prefs = DjVoice.prefs(app)
@@ -52,6 +53,7 @@ internal suspend fun captureQoreBugReport(
             device = device,
             sourceRate = stream?.sampleRate,
             preload = preload,
+            djQore = djQore,
             sourceBitrate = stream?.bitrate,
             decodedEncoding = stream?.decodedEncoding,
             outputEncoding = stream?.outputEncoding,

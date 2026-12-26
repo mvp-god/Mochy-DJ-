@@ -1,6 +1,14 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.ui.platform.LocalConfiguration
+import com.mochyy.mochymusic.playback.audio.CrossmixDjDrops
 import androidx.compose.runtime.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -38,41 +46,9 @@ internal fun QoreDjLivePill(
     val active = status.enabled && !status.waiting
     val blockedReason = status.reason
     var monitor by remember { mutableStateOf(false) }
-    if (monitor) {
-        var report by remember { mutableStateOf(service.liveMonitor()) }
-        var pending by remember { mutableStateOf(service.mixNowPending()) }
-        LaunchedEffect(service) {
-            while (true) {
-                report = service.liveMonitor()
-                pending = service.mixNowPending()
-                kotlinx.coroutines.delay(400)
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { monitor = false },
-            title = { Text(stringResource(R.string.qore_dj_live_label)) },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    Text(blockedReason ?: report)
-                    val family = service.liveFamily()
-                    if (family != null) Row {
-                        TextButton(onClick = { service.voteLive(family, true) }) { Text("+") }
-                        TextButton(onClick = { service.voteLive(family, false) }) { Text("−") }
-                        TextButton(onClick = { service.voteLive(null, null) }) {
-                            Text(stringResource(R.string.qore_dj_taste_reset))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = active, onClick = { service.mixNow() }) {
-                    Text(stringResource(if (pending) android.R.string.cancel else R.string.qore_dj_mix_now))
-                }
-            },
-        )
-    }
+    if (monitor) DjQoreMonitorDialog(service) { monitor = false }
     val description = when {
-        blockedReason != null -> blockedReason
+        blockedReason != null -> reasonText(blockedReason, LocalConfiguration.current.locales[0].language == "es")
         active -> stringResource(R.string.qore_dj_live_on)
         else -> stringResource(R.string.qore_dj_live_off)
     }
@@ -116,4 +92,153 @@ internal fun QoreDjLivePill(
             maxLines = 1,
         )
     }
+}
+
+
+@Composable
+internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
+    val status by service.djLive.collectAsState()
+    val intensity by service.djQoreIntensity.collectAsState()
+    val spanish = LocalConfiguration.current.locales[0].language == "es"
+    fun t(es: String, en: String) = if (spanish) es else en
+    var report by remember(service) { mutableStateOf(service.djQoreMonitor()) }
+    var pending by remember(service) { mutableStateOf(service.mixNowPending()) }
+    var previewMessage by remember { mutableStateOf<String?>(null) }
+    var presetIndex by remember { mutableIntStateOf(0) }
+    val presets = CrossmixDjDrops.bank
+    val preset = presets.getOrNull(presetIndex)
+    LaunchedEffect(service) {
+        while (true) {
+            report = service.djQoreMonitor()
+            pending = service.mixNowPending()
+            kotlinx.coroutines.delay(400)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.qore_dj_monitor_title)) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(report.phaseLabel(spanish), style = MaterialTheme.typography.titleMedium)
+                (status.reason ?: report.blockedReason)?.let { Text(reasonText(it, spanish)) }
+                Text(t("Velocidad efectiva · base", "Effective speed · base") +
+                    ": ${speedText(report.effectiveSpeed)} · ${speedText(report.baseSpeed)}")
+                Text(t("BPM original / audible · confianza", "Original / audible BPM · confidence"))
+                Text("A: ${bpmText(report.outgoingBpm)} / ${bpmText(audibleBpm(report.outgoingBpm, report.outgoingSpeed))} · ${confidenceText(report.outgoingConfidence)}")
+                Text("B: ${bpmText(report.incomingBpm)} / ${bpmText(audibleBpm(report.incomingBpm, report.incomingSpeed))} · ${confidenceText(report.incomingConfidence)}")
+                Text(t("Próxima pista", "Next track") + ": " + (report.nextTitle ?: "—"))
+                val position = report.nextPositionMs?.takeIf { it >= 0L }?.let {
+                    java.lang.String.format(java.util.Locale.ROOT, "%d:%02d", it / 60000, it / 1000 % 60)
+                } ?: "—"
+                Text(t("Posición de entrada", "Entry position") + ": " + position)
+                report.analysisReason?.let { Text(reasonText(it, spanish)) }
+                if (report.phase == com.mochyy.mochymusic.crossmix.DjSessionPhase.PREPARE &&
+                    report.outgoingBpm == null && report.analysisReason == null) {
+                    Text(t("Analizando ritmo", "Analyzing beat grid"))
+                }
+                DjQorePairDetails(t("Próxima mezcla", "Next mix"), report.displayedPlan(), spanish, planned = true)
+                DjQorePairDetails(t("Mezcla en curso", "Current mix"), report.displayedActive(), spanish)
+                DjQorePairDetails(t("Última mezcla ejecutada", "Last executed mix"), report.displayedLast(), spanish)
+                Text(t("Transiciones", "Transitions") + ": ${report.transitions.coerceAtLeast(0)}")
+                if (report.sessionBeatPeak != null || report.sessionDropPeak != null) {
+                    Text(t("Capas de sesión · RMS / pico", "Session layers · RMS / peak"))
+                    Text("Beat: ${levelText(report.sessionBeatRms)} / ${levelText(report.sessionBeatPeak)}")
+                    Text((report.sessionDrop?.let { dropLabel(it, spanish) } ?: "Drop") +
+                        ": ${levelText(report.sessionDropRms)} / ${levelText(report.sessionDropPeak)}")
+                }
+                val family = service.liveFamily()
+                if (family != null) {
+                    Text(t("Valorar la última mezcla", "Rate last mix"), style = MaterialTheme.typography.labelLarge)
+                    Row {
+                        TextButton(onClick = { service.voteLive(family, true) }) { Text(stringResource(R.string.qore_dj_taste_like)) }
+                        TextButton(onClick = { service.voteLive(family, false) }) { Text(stringResource(R.string.qore_dj_taste_dislike)) }
+                    }
+                    TextButton(onClick = { service.voteLive(null, null) }) { Text(stringResource(R.string.qore_dj_taste_reset)) }
+                }
+                Text(t("Intensidad de DJ QORE", "DJ QORE intensity"), style = MaterialTheme.typography.titleSmall)
+                Slider(value = intensity.coerceIn(0f, 1f), onValueChange = service::setDjQoreIntensity, valueRange = 0f..1f)
+                Text("${(intensity.coerceIn(0f, 1f) * 100).toInt()}%")
+                Text(t("Preescucha de drops originales sin voz", "Preview original non-vocal drops"), style = MaterialTheme.typography.titleSmall)
+                if (preset != null) {
+                    Text(dropLabel(preset.id, spanish) + " · " + dropFamily(preset.family, spanish))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = {
+                            presetIndex = (presetIndex + presets.size - 1) % presets.size
+                            previewMessage = null
+                        }) { Text(t("Anterior", "Previous")) }
+                        TextButton(onClick = {
+                            presetIndex = (presetIndex + 1) % presets.size
+                            previewMessage = null
+                        }) { Text(t("Siguiente", "Next")) }
+                    }
+                    if (!status.enabled || status.waiting) Text(t(
+                        "Preescucha disponible con DJ QORE activo y una pista en reproducción.",
+                        "Preview is available with DJ QORE active and a track playing.",
+                    ))
+                    TextButton(enabled = status.enabled && !status.waiting, onClick = {
+                        previewMessage = if (service.previewDjDrop(preset.id)) t("Preescucha solicitada", "Preview requested")
+                        else t("Preescucha no disponible en esta ruta o estado", "Preview unavailable on this route or state")
+                    }) { Text(t("Escuchar drop", "Preview drop")) }
+                    previewMessage?.let { Text(it) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = status.enabled && !status.waiting, onClick = { service.mixNow() }) {
+                Text(stringResource(if (pending) android.R.string.cancel else R.string.qore_dj_mix_now))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+@Composable
+private fun DjQorePairDetails(title: String, pair: DjQorePair?, spanish: Boolean, planned: Boolean = false) {
+    fun t(es: String, en: String) = if (spanish) es else en
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    if (pair == null) {
+        Text("—")
+        return
+    }
+    Text(listOfNotNull(pair.style?.label, pair.family?.label).ifEmpty { listOf("—") }.joinToString(" · "))
+    Text(t("Emparejamiento rítmico", "Beat match") + ": " +
+        if (pair.beatMatched) t("Sí", "Yes") else t("No", "No"))
+    Text(t("Pico de tempo previsto", "Target tempo peak") + ": " + speedText(pair.targetPeak))
+    if (!planned) {
+        Text(t("Pico de tempo aceptado", "Accepted tempo peak") + ": " + speedText(pair.acceptedPeak))
+        Text(t("Drop", "Drop") + ": " + (pair.dropName?.let { dropLabel(it, spanish) } ?: "—"))
+        Text(t("Instrumentos activos", "Active instruments") + ": " + (pair.instruments ?: "—"))
+        Text(t("RMS / pico posmezcla (drop)", "Post-mix RMS / peak (drop)") + ": ${levelText(pair.dropRms)} / ${levelText(pair.dropPeak)}")
+        Text(t("RMS / pico posmezcla (beat)", "Post-mix RMS / peak (beat)") + ": ${levelText(pair.beatRms)} / ${levelText(pair.beatPeak)}")
+        Text(t("RMS música / efectos · pico máster", "Music / effects RMS · master peak") +
+            ": ${levelText(pair.dryRms)} / ${levelText(pair.wetRms)} · ${levelText(pair.masterPeak)}")
+    }
+    pair.fallbackReason?.let { Text(reasonText(it, spanish)) }
+}
+
+private fun dropFamily(family: CrossmixDjDrops.Family, spanish: Boolean): String = when (family) {
+    CrossmixDjDrops.Family.PARTY -> if (spanish) "Fiesta" else "Party"
+    CrossmixDjDrops.Family.LATIN -> if (spanish) "Latino" else "Latin"
+    CrossmixDjDrops.Family.CLUB -> "Club"
+    CrossmixDjDrops.Family.CHILL -> "Chill"
+    CrossmixDjDrops.Family.IDENTITY -> if (spanish) "Identidad" else "Identity"
+}
+
+private fun dropLabel(id: String, spanish: Boolean): String {
+    val es = mapOf(
+        "party_horn_up" to "Bocina ascendente", "party_crowd_swell" to "Multitud creciente",
+        "party_stinger_double" to "Acento doble", "party_riser_pop" to "Subida pop", "party_celebration_hit" to "Golpe festivo",
+        "latin_timbale_fill" to "Redoble de timbal", "latin_brass_stab" to "Acento de metales", "latin_clave_lift" to "Subida de clave",
+        "latin_sabor_sweep" to "Barrido sabor", "latin_fiesta_burst" to "Explosión de fiesta",
+        "club_sub_drop" to "Caída de subgraves", "club_laser_sweep" to "Barrido láser", "club_airhorn_triple" to "Bocina triple",
+        "club_white_impact" to "Impacto de ruido blanco", "club_synth_riser" to "Subida sintética",
+        "chill_warm_chime" to "Campanilla cálida", "chill_soft_wash" to "Ola suave", "chill_shimmer_pad" to "Colchón brillante",
+        "chill_velvet_down" to "Descenso aterciopelado", "identity_qore_opening" to "Apertura QORE",
+        "identity_qore_pulse" to "Pulso QORE", "identity_live_spark" to "Chispa en directo",
+        "identity_session_chime" to "Campanilla de sesión", "identity_dj_signature" to "Firma DJ",
+    )
+    return if (spanish && id in es) es.getValue(id) else id.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

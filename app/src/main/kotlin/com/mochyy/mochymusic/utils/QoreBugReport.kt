@@ -72,6 +72,7 @@ internal data class QoreReportSnapshot(
     val dithered: Boolean? = null,
     val decodedEncoding: Int? = null,
     val outputEncoding: Int? = null,
+    val djQore: com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -242,6 +243,9 @@ internal object QoreBugReport {
         appendLine("Native work budget skips: ${value(native?.policySkips)}")
         appendLine("Native queue-limit skips: ${value(native?.queueDrops)}")
         appendLine("Native interrupted-source cooldown skips: ${value(native?.retrySkips)}")
+        appendLine()
+        appendLine("[DJ QORE | playback measurements, no media metadata]")
+        appendLine(snapshot.djQore?.privateReport() ?: "Unavailable")
         appendLine()
         appendLine("[Playback]")
         appendLine("Source sample rate (Hz): ${value(snapshot.sourceRate)}")

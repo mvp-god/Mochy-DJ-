@@ -6,8 +6,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.mochyy.mochymusic.ui.component.DjQoreMonitorDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -247,6 +253,11 @@ private fun CrossmixControls() {
 
     Spacer(Modifier.height(16.dp))
     if (profile == CrossmixProfile.Performance) {
+        if (service != null) {
+            var monitor by remember { mutableStateOf(false) }
+            if (monitor) DjQoreMonitorDialog(service) { monitor = false }
+            TextButton(onClick = { monitor = true }) { Text(stringResource(R.string.qore_dj_monitor_title)) }
+        }
         val (mode, update) = rememberPreference(com.mochyy.mochymusic.constants.CrossmixDjSelectionModeKey,
             defaultValue = "RESPECT_QUEUE")
         LabSelect(
