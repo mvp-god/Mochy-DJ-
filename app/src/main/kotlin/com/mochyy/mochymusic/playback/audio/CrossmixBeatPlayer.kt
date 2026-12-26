@@ -117,11 +117,12 @@ internal class CrossmixBeatPlayer private constructor(
      * Outgoing deck renders the build-up (`frameFromSwap < 0`); incoming deck renders
      * the impact/settle (`frameFromSwap >= 0`) so there is never a double hit at frame 0.
      */
-    fun sample(frameFromSwap: Int, localMusicRms: Float): Float {
-        if (beatFrames <= 0) return 0f
-        val level = CrossmixMasterBalance.beatPlayerGain(localMusicRms, energy)
-        if (level <= 0.0001f) return 0f
+    fun sample(frameFromSwap: Int, localMusicRms: Float): Float =
+        transitionRawSample(frameFromSwap) * CrossmixMasterBalance.beatPlayerGain(localMusicRms, energy)
 
+    /** Uncalibrated transition sample for the dynamic per-bus mixer. */
+    fun transitionRawSample(frameFromSwap: Int): Float {
+        if (beatFrames <= 0) return 0f
         var raw = 0f
         if (role == CrossmixRole.Outgoing) {
             // Build-up over the last 4 beats before swap
@@ -170,7 +171,7 @@ internal class CrossmixBeatPlayer private constructor(
                     }
                 }
             }
-            return raw * level
+            return raw
         } else {
             // Incoming deck: clean impact at swap (frame 0) + smooth 2-beat settle fade-out
             val settleEnd = 2 * beatFrames
@@ -185,7 +186,7 @@ internal class CrossmixBeatPlayer private constructor(
                 val halfPos = frameFromSwap % (beatFrames / 2).coerceAtLeast(1)
                 if (halfPos in openHat.indices && halfPos != beatPos) raw += openHat[halfPos] * 0.35f * fade
             }
-            return raw * level * fade
+            return raw * fade
         }
     }
 
@@ -268,9 +269,9 @@ internal class CrossmixBeatPlayer private constructor(
             energy: Float = 0.6f,
             vocalSafe: Boolean = false,
         ): CrossmixBeatPlayer? {
-            if (!style.isPerformance || sampleRate !in 8_000..384_000 || beatMs !in 200.0..1_500.0) return null
+            if (!style.isDjProEligible || sampleRate !in 8_000..384_000 || beatMs !in 200.0..1_500.0) return null
             val frames = (sampleRate * beatMs / 1_000.0).roundToInt().coerceAtLeast(64)
-            return CrossmixBeatPlayer(sampleRate, role, style, frames, energy.coerceIn(0f, 1f), vocalSafe)
+            return CrossmixBeatPlayer(sampleRate, role, style, frames, energy.coerceIn(0f, 1f), vocalSafe).also { it.activeHitRms }
         }
     }
 }

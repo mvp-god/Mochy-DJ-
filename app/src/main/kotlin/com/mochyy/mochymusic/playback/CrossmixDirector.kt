@@ -202,6 +202,7 @@ class CrossmixDirector(
         val item = deck.currentMediaItem ?: return
         val fx = host.processorFor(deck) ?: return
         fx.mixerSettings = mixerSettings
+        fx.dynamicSessionMixer = true
         if (deck !== layerDeck || item !== layerMedia) {
             layerDeck = deck
             layerMedia = item
@@ -338,7 +339,7 @@ class CrossmixDirector(
             lastPhraseEnd = -1L
             plannedPair = null
             lastPair = null
-            host.processorFor(deck)?.mixerSettings = mixerSettings
+            host.processorFor(deck)?.let { it.mixerSettings = mixerSettings; it.dynamicSessionMixer = true }
             if (running != null) abortRunning("DJ QORE enabled") else cancelPending()
             startRhythmWatch()
             schedule()
@@ -351,10 +352,12 @@ class CrossmixDirector(
             host.processorFor(deck)?.let {
                 it.cancelOpening()
                 it.cancelIdleBeat()
+                it.dynamicSessionMixer = false
             }
             layerDeck?.takeIf { it !== deck }?.let(host::processorFor)?.let {
                 it.cancelOpening()
                 it.cancelIdleBeat()
+                it.dynamicSessionMixer = false
             }
             layerDeck = null
             layerMedia = null
@@ -962,6 +965,7 @@ class CrossmixDirector(
             return
         }
         outProcessor.mixerSettings = mixerSettings
+        outProcessor.dynamicSessionMixer = live && !hasCustom
 
         // Re-fit pre-roll right before preparing incoming so it fits tightly without cutting into a running T1
         val prevForPreRoll = running?.takeIf { it.incoming === outgoing }
@@ -1000,6 +1004,7 @@ class CrossmixDirector(
             return
         }
         inProcessor.mixerSettings = mixerSettings
+        inProcessor.dynamicSessionMixer = live && !hasCustom
         // armed before it has decoded a thing, a paused player still fills its audio buffer and that is the first audio heard on play, so it must already be the transition's and never a blip of the next song at full volume
         inProcessor.arm(script(effectivePlan, CrossmixRole.Incoming, effectivePlan.inStartMs.toDouble(), 0L))
         inProcessor.setBeatLockDelay(initialDelayMs)

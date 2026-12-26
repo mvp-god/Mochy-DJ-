@@ -120,7 +120,6 @@ private val PreviewBeatPatterns = listOf("club", "latin", "build", "chill")
 @Composable
 internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
     val status by service.djLive.collectAsState()
-    val intensity by service.djQoreIntensity.collectAsState()
     val mixer by service.djMixerSettings.collectAsState()
     val spanish = LocalConfiguration.current.locales[0].language == "es"
     fun t(es: String, en: String) = if (spanish) es else en
@@ -399,9 +398,6 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                         }
                         TextButton(onClick = { service.voteLive(null, null) }) { Text(stringResource(R.string.qore_dj_taste_reset)) }
                     }
-                    Text(t("Intensidad global DJ QORE", "Global DJ QORE intensity"), style = MaterialTheme.typography.titleSmall)
-                    Slider(value = intensity.coerceIn(0f, 1f), onValueChange = service::setDjQoreIntensity, valueRange = 0f..1f)
-                    Text("${(intensity.coerceIn(0f, 1f) * 100).toInt()}%")
                 }
             }
         },

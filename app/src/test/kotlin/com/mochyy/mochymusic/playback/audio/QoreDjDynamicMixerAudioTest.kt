@@ -634,4 +634,41 @@ class QoreDjDynamicMixerAudioTest {
         assertEquals(QoreDjEventStatus.CANCELLED, proc.previewBusTelemetry().status)
         assertEquals("user_stopped", proc.previewBusTelemetry().reason)
     }
+    @Test
+    fun liveSessionNominalBeatUsesCalibratedPathWithoutMovingSlider() {
+        fun layer(dynamic: Boolean): Float {
+            val proc = configuredProcessor()
+            proc.dynamicSessionMixer = dynamic
+            proc.mixerSettings = QoreDjMixerSettings.Default
+            proc.onStreamOffset(0L)
+            assertTrue(proc.scheduleIdleBeat(901L, 0.0, 500.0, 8, "club", .8f, false, 1f))
+            for (b in 0 until 36) {
+                proc.onInputTimestamp(b.toLong() * 2048L * 1_000_000L / sampleRate)
+                feed(proc, sineBlock(2048, .25f, startFrame = b * 2048))
+            }
+            return proc.beatBusTelemetry().activeRms
+        }
+        val old = layer(false)
+        val calibrated = layer(true)
+        assertTrue("Nominal live beat must use calibrated gain ($old -> $calibrated)", calibrated > old)
+    }
+
+    @Test
+    fun selectedFxPreviewsProduceDifferentPcm() {
+        fun signature(style: CrossmixStyle): Int {
+            val proc = configuredProcessor()
+            assertTrue(proc.schedulePreviewFx(902L, style, QoreDjPreviewMode.OVER_MUSIC))
+            var digest = 1
+            for (b in 0 until 36) {
+                val dry = sineBlock(2048, .30f, 371.0, b * 2048)
+                digest = 31 * digest + feed(proc, dry).contentHashCode()
+            }
+            return digest
+        }
+        val signatures = listOf(CrossmixStyle.Backspin, CrossmixStyle.TapeStop, CrossmixStyle.RewindWash,
+            CrossmixStyle.EchoOut, CrossmixStyle.FilterSweep, CrossmixStyle.DrumRollRelease,
+            CrossmixStyle.ReverbWash).map(::signature)
+        assertEquals("FX selector must not play one mislabeled effect", signatures.size, signatures.toSet().size)
+    }
+
 }

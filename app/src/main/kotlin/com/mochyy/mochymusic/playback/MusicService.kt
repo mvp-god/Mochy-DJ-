@@ -134,6 +134,13 @@ import com.mochyy.mochymusic.constants.changeLivePreferences
 import com.mochyy.mochymusic.constants.CrossmixProfileKey
 import com.mochyy.mochymusic.constants.CrossmixDjSelectionModeKey
 import com.mochyy.mochymusic.constants.CrossmixDjTasteKey
+import com.mochyy.mochymusic.constants.DjQoreDropTrimDbKey
+import com.mochyy.mochymusic.constants.DjQoreBeatTrimDbKey
+import com.mochyy.mochymusic.constants.DjQoreFxDepthKey
+import com.mochyy.mochymusic.constants.DjQoreAutoBalanceKey
+import com.mochyy.mochymusic.constants.DjQoreDropMutedKey
+import com.mochyy.mochymusic.constants.DjQoreBeatMutedKey
+import com.mochyy.mochymusic.constants.DjQoreFxMutedKey
 import com.mochyy.mochymusic.crossmix.CrossmixDjSelection
 import com.mochyy.mochymusic.crossmix.CrossmixDjTaste
 import com.mochyy.mochymusic.constants.CrossmixStyleKey

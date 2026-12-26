@@ -59,7 +59,7 @@ internal object CrossmixMasterBalance {
     }
 
     /** -1 dBFS (~0.891) soft-knee master peak limiter preventing digital clipping even at +10 dB trim. */
-    fun masterLimit(x: Float, knee: Float = 0.78f, ceiling: Float = 0.94f): Float {
+    fun masterLimit(x: Float, knee: Float = 0.78f, ceiling: Float = 0.89125f): Float {
         val a = abs(x)
         if (a <= knee) return x
         val span = (ceiling - knee).coerceAtLeast(0.02f)
