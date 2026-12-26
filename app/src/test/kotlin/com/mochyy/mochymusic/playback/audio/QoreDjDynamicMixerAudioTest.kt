@@ -326,6 +326,21 @@ class QoreDjDynamicMixerAudioTest {
     }
 
     @Test
+    fun filterPreviewAttenuatesLowBandAndRestoresDryOnStop() {
+        val proc = configuredProcessor()
+        proc.mixerSettings = QoreDjMixerSettings(fxDepth = 1f)
+        assertTrue(proc.schedulePreviewFx(99L, style = CrossmixStyle.FilterSweep, mode = QoreDjPreviewMode.OVER_MUSIC))
+        for (b in 0 until 30) {
+            val dry = sineBlock(2048, amp = 0.30f, freqHz = 330.0, startFrame = b * 2048)
+            val out = feed(proc, dry)
+            if (b == 28) assertTrue("Filter sweep must actually cut this low band, not merely add a boost", rms(out) < rms(dry) * 0.5)
+        }
+        proc.stopPreview()
+        val dry = sineBlock(2048, amp = 0.30f, freqHz = 330.0, startFrame = 30 * 2048)
+        assertTrue("Stopping filter preview must restore dry PCM", diffRms(dry, feed(proc, dry)) < 0.005)
+    }
+
+    @Test
     fun manualPreviewNeverResetsSessionBeatOrSessionDropTelemetry() {
         val proc = configuredProcessor()
         proc.mixerSettings = QoreDjMixerSettings.Default

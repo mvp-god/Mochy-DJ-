@@ -637,7 +637,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 val dL = fxPrev.delayed(fxPrev.echoL, echoDelay)
                 val dR = fxPrev.delayed(fxPrev.echoR, echoDelay)
                 val env = sin(PI * p).toFloat() * fxDepth
-                val cutoff = .01f + .54f * (1f - p) * (1f - p)
+                // Raise the high-pass cutoff through the phrase; the wet bus carries the delta from dry.
+                val cutoff = .004f + .54f * p * p
                 fxPrev.lpL += (dryL - fxPrev.lpL) * cutoff
                 fxPrev.lpR += (dryR - fxPrev.lpR) * cutoff
                 val reversePeriod = (rate * .32f).toInt().coerceAtLeast(64)
@@ -660,8 +661,9 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         fxWetR = fxPrev.delayed(fxPrev.echoR, tapeDelay) * env
                     }
                     CrossmixStyle.FilterSweep -> {
-                        fxWetL = (dryL - fxPrev.lpL) * env
-                        fxWetR = (dryR - fxPrev.lpR) * env
+                        // dry + delta = crossfade(dry, high-pass(dry)); no duplicate boosted dry.
+                        fxWetL = -fxPrev.lpL * env
+                        fxWetR = -fxPrev.lpR * env
                     }
                     CrossmixStyle.DrumRollRelease -> {
                         val gate = if ((fxPrev.frame % rollPeriod) < rollPeriod * .48) 1f else .12f
