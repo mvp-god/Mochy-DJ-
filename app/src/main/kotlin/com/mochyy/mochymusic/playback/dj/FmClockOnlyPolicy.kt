@@ -6,7 +6,7 @@ import com.mochyy.mochymusic.crossmix.CrossmixProfile
  * Objective B1: Temporary session-only Clock Only policy while Qore Live DJ
  * (Performance profile) is active.
  *
- * - Lyra enabled + Performance -> ONLY Fish hour announcements (after audible FX).
+ * - Lyra enabled + Performance -> ONLY Fish hour announcements, including during transitions.
  * - Lyra disabled + Performance -> Complete Lyra silence.
  * - Never overwrites user preferences; exiting Performance immediately restores
  *   the listener's normal Lyra experience.
@@ -27,6 +27,13 @@ internal object FmClockOnlyPolicy {
             true
         }
     }
+
+    /** A natural musical handoff is not a route/focus/transport prohibition. */
+    fun effectiveBlock(liveClock: Boolean, blocked: String?): String? =
+        if (liveClock && blocked == "Esperando transición") null else blocked
+
+    fun preservesNaturalHandoff(activeClock: Boolean, liveClock: Boolean, incomingMediaId: String?, discardReplies: Boolean): Boolean =
+        activeClock && liveClock && !incomingMediaId.isNullOrBlank() && !discardReplies
 
     fun allowsAutomaticReply(profile: CrossmixProfile): Boolean =
         profile != CrossmixProfile.Performance

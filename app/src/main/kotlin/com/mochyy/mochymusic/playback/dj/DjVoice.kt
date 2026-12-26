@@ -243,29 +243,29 @@ internal object DjVoice {
     suspend fun stageUpcoming(
         context: Context, message: String, personality: FmPersonality,
         allowCloud: Boolean, remainingMs: Long, isClock: Boolean = false,
-    ) {
+    ): Boolean {
         val targetStage = if (isClock) clockStaged else staged
-        val token = targetStage.begin()
-        withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             // Actual voice preparation always wins if it already owns the provider.
-            if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock()) return@withContext
+            if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock()) return@withContext false
+            val token = targetStage.begin()
             try {
                 val pref = prefs(context)
-                if (provider(context) != "fish" || !pref.getBoolean("enabled", false)) return@withContext
+                if (provider(context) != "fish" || !pref.getBoolean("enabled", false)) return@withContext true
                 val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
                 val online = connected(context)
-                if (!LyraCachePolicy.reuse(mode, online)) return@withContext
-                val m = model(pref) ?: return@withContext
-                val id = pref.getString("fish_voice", "").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withContext
+                if (!LyraCachePolicy.reuse(mode, online)) return@withContext true
+                val m = model(pref) ?: return@withContext true
+                val id = pref.getString("fish_voice", "").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withContext true
                 val spoken = FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false)
                 val cacheKey = FishCachePolicy.key(m, id, spoken)
                 val store = cache(context)
                 store.readForStage(cacheKey)?.let {
                     targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
-                    return@withContext
+                    return@withContext true
                 }
                 // An oversized exact hit can be obtained from disk at playback.
-                if (store.contains(cacheKey) || !allowCloud || message.length !in 1..500 || !online) return@withContext
+                if (store.contains(cacheKey) || !allowCloud || message.length !in 1..500 || !online) return@withContext true
                 val unmetered = runCatching {
                     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
                     manager.isActiveNetworkMetered.not()
@@ -278,14 +278,15 @@ internal object DjVoice {
                         unmetered = unmetered,
                         minWindowMs = if (isClock) 10_000L else FmSessionSyncPolicy.FishServiceMarginMs,
                     )
-                ) return@withContext
+                ) return@withContext true
                 if (retryModel != m || retryVoice != id) { retryModel = m; retryVoice = id; retryAt = 0L }
-                if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)) return@withContext
+                if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)) return@withContext true
                 val secret = key(context, "fish")
-                if (secret.isBlank()) return@withContext
+                if (secret.isBlank()) return@withContext true
                 var file: File? = null
                 try {
-                    val stageTimeoutMs = FmSessionSyncPolicy.adaptiveLatencyBudgetMs(recentFishLatencies())
+                    // Speculation must yield before the musical/clock deadline; a longer network cap is not a later announcement.
+                    val stageTimeoutMs = minOf(FmSessionSyncPolicy.adaptiveLatencyBudgetMs(recentFishLatencies()), (remainingMs - 1_500L).coerceAtLeast(1_000L))
                     withTimeout(stageTimeoutMs) {
                         file = requestFish(context, m, id, spoken, secret, opening = true, speculative = true)
                         val clip = file ?: return@withTimeout
@@ -316,6 +317,7 @@ internal object DjVoice {
             } finally {
                 fishMutex.unlock()
             }
+            true
         }
     }
 

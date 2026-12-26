@@ -2494,7 +2494,8 @@ class MusicService :
         }
         // Arming blocks new speech, not unity restoration: the crossmix envelopes
         // are in PCM and the output volume is still the user's base gain.
-        if (!com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm)) {
+        val djClockMix = djLive.value.enabled && radioDj?.ownsDjClock() == true && mixing && !transport.isFading && !isCrossfading
+        if (!djClockMix && !com.mochyy.mochymusic.playback.dj.FmSpeechWindow.mayApplyVolume(transport.isFading, isCrossfading, mixing, fm)) {
             fmVolumeRecovery.blocked()
             return
         }
@@ -2502,7 +2503,7 @@ class MusicService :
         if (player.volume != expected) player.volume = expected
         // Crossmix envelopes are PCM-side, unlike a plain volume-ramped crossfade.
         // On FM cancellation restore both decks' base gain, not their transition envelopes.
-        if (fm == 1f && crossmixDirectorInit && crossmixDirector.isTransitioning) {
+        if ((fm == 1f || djClockMix) && crossmixDirectorInit && crossmixDirector.isTransitioning) {
             fadingPlayer?.let { if (it.volume != expected) it.volume = expected }
         }
         fmVolumeRecovery.verified(android.os.SystemClock.elapsedRealtime(), fm)

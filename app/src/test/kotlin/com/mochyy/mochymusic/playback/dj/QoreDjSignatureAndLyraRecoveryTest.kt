@@ -244,6 +244,32 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
+    fun p06_djClockIgnoresOnlyNaturalTransitionBlockAndSurvivesOnlyNaturalPromotion() {
+        assertEquals(null, FmClockOnlyPolicy.effectiveBlock(true, "Esperando transición"))
+        assertEquals("Esperando transición", FmClockOnlyPolicy.effectiveBlock(false, "Esperando transición"))
+        for (reason in listOf("Llamada activa", "Salida silenciada", "Foco de audio no disponible", "Salida remota (Cast)")) {
+            assertEquals(reason, FmClockOnlyPolicy.effectiveBlock(true, reason))
+        }
+        assertTrue(FmClockOnlyPolicy.preservesNaturalHandoff(true, true, "next", false))
+        assertFalse(FmClockOnlyPolicy.preservesNaturalHandoff(true, true, null, false))
+        assertFalse(FmClockOnlyPolicy.preservesNaturalHandoff(true, true, "next", true))
+        assertFalse(FmClockOnlyPolicy.preservesNaturalHandoff(true, false, "next", false))
+        assertFalse(FmClockOnlyPolicy.preservesNaturalHandoff(false, true, "next", false))
+    }
+
+    @Test
+    fun p03_exhaustedNoGridFamilyNeverFallsBackToGridDependentDrop() {
+        val family = CrossmixDjDrops.Family.LATIN
+        val compatible = CrossmixDjDrops.bank.filter { it.family == family && !it.requiresGrid }
+        val heard = compatible.map { it.id }
+        repeat(30) { seed ->
+            val selected = CrossmixDjDrops.selectWeightedPreset(family, heard, 0.85f, false, seed, false)
+            assertTrue(selected.id in heard)
+            assertFalse(selected.requiresGrid)
+        }
+    }
+
+    @Test
     fun p06_adaptiveClockPrestageLeadAndStrictMinuteExpiry() {
         val leadDefault = LyraTimeSync.adaptiveClockPrestageLeadMs(emptyList(), djMode = true)
         assertTrue("DJ QORE clock pre-stage lead ($leadDefault) must be >= 30s", leadDefault >= 30_000L)

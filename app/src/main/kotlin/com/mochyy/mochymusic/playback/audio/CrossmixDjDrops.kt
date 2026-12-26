@@ -117,16 +117,14 @@ internal object CrossmixDjDrops {
         beatMatched: Boolean = true,
     ): DropPreset {
         val recent = recentIds.toSet()
-        val basePool = bank.filter { p ->
-            (family == null || p.family == family) &&
-                (beatMatched || !p.requiresGrid) &&
+        val compatible = bank.filter { p ->
+            (beatMatched || !p.requiresGrid) &&
                 (!vocalBusy || p.family == Family.CHILL || p.family == Family.IDENTITY || p.bursts <= 2)
-        }.ifEmpty {
-            if (family != null) bank.filter { it.family == family && (beatMatched || !it.requiresGrid) } else bank
-        }.ifEmpty { bank }
-        val fresh = basePool.filter { it.id !in recent }.ifEmpty {
-            bank.filter { it.id !in recent }.ifEmpty { basePool }
         }
+        val basePool = compatible.filter { family == null || it.family == family }.ifEmpty { compatible }
+        // A new rotation cycle stays within the compatible pool: never escape into an
+        // incompatible grid-dependent or vocal-heavy preset simply to avoid repetition.
+        val fresh = basePool.filter { it.id !in recent }.ifEmpty { basePool }
         val preferred = if (energy < 0.45f) {
             fresh.filter { it.family == Family.CHILL || it.family == Family.IDENTITY }.ifEmpty { fresh }
         } else {
