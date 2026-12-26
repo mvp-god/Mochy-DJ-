@@ -135,6 +135,7 @@ class CrossmixDirector(
     private var clipToken = 0L
     private var phraseToken = 0L
     private var lastPhraseEnd = -1L
+    private var lastSessionAccentAt = 0L
     private var plannedPair: DjQorePair? = null
     private var lastPair: DjQorePair? = null
     private var layerDeck: ExoPlayer? = null
@@ -157,6 +158,7 @@ class CrossmixDirector(
         if (!live || running != null) return
         host.processorFor(host.currentPlayer)?.let {
             if (it.openingRenderedFor(sessionId)) openingDone = true
+            if (it.idleBeatActive) lastPhraseEnd = minOf(lastPhraseEnd, host.currentPlayer.currentPosition)
             it.cancelIdleBeat()
             it.cancelOpening()
         }
@@ -220,7 +222,7 @@ class CrossmixDirector(
         if (!openingDone && fx.openingRenderedFor(sessionId)) openingDone = true
         val cached = analyses.cached(item)
         val localVocal = cached?.vocal?.getOrNull((deck.currentPosition / 1000).toInt())
-        if (!openingDone && !fx.openingActive && fx.canRender && !mixerSettings.dropMuted && (localVocal == null || localVocal < .55f)) {
+        if (!openingDone && !fx.openingActive && fx.canRender && !mixerSettings.dropMuted && intensity > 0f) {
             // Unknown voice is not evidence of a silent vocalist: keep this original cue modest.
             val openingFamily = CrossmixDjDrops.Family.IDENTITY
             val preset = CrossmixDjDrops.selectWeightedPreset(
@@ -231,10 +233,31 @@ class CrossmixDirector(
                 beatMatched = cached?.isBeatReliable == true,
                 seed = (sessionId + dropIndex).toInt(),
             )
-            if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * if (localVocal == null) .85f else 1f)) {
+            val openingGain = if (localVocal == null || localVocal >= .55f) .85f else 1f
+            if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * openingGain)) {
+                lastSessionAccentAt = android.os.SystemClock.elapsedRealtime()
                 lastOpeningPresetId = preset.id
                 rememberDrop(preset.id)
                 recordHistory("opening:${preset.id}")
+            }
+        }
+        // Non-grid one-shots are independent of deck B and the rhythmic phrase gate.
+        // Keep the underlying song continuous, even if there is no trustworthy grid yet.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val localGridReady = cached?.isBeatReliable == true &&
+            (cached.beatsMs.lastOrNull()?.toLong() ?: 0L) >= deck.currentPosition
+        if (!fx.openingActive && fx.canRender &&
+            !mixerSettings.dropMuted && intensity > 0f &&
+            CrossmixDjDrops.sessionAccentDue(deck.currentPosition, deck.duration, now - lastSessionAccentAt, localGridReady)) {
+            val energy = cached?.energy?.getOrNull((deck.currentPosition / 1000).toInt()) ?: .5f
+            val voiceBusy = localVocal == null || localVocal >= .45f
+            val family = if (voiceBusy) CrossmixDjDrops.Family.IDENTITY else null
+            val preset = CrossmixDjDrops.selectWeightedPreset(family, recentDropIds.toList(), energy, voiceBusy,
+                (sessionId + clipToken).toInt(), beatMatched = false)
+            if (fx.scheduleOpening(Long.MIN_VALUE + ++clipToken, preset.id, intensity * if (voiceBusy) .85f else 1f)) {
+                lastSessionAccentAt = now
+                rememberDrop(preset.id)
+                recordHistory("accent:${preset.id}")
             }
         }
         if (fx.openingActive || fx.idleBeatActive || intensity <= 0f || mixerSettings.beatMuted) return
@@ -254,7 +277,7 @@ class CrossmixDirector(
         if (startSec < 0 || endSec >= analysis.energy.size || endSec >= analysis.vocal.size) return
         val energy = (startSec..endSec).map { analysis.energy[it] }.average().toFloat()
         val vocal = (startSec..endSec).map { analysis.vocal[it] }.average().toFloat()
-        if (energy < .18f || vocal > .80f) return
+        if (energy < .18f) return // do not add rhythm to observed very-low-energy windows; vocals choose chill rather than silence
         val patterns = if (vocal > .35f || energy < .45f) listOf("chill") else listOf("club", "latin", "build")
         val chosenPattern = patterns[(phraseToken % patterns.size).toInt()]
         if (fx.scheduleIdleBeat(++phraseToken, anchor.toDouble(), beat.toDouble(), pulses,
@@ -349,6 +372,8 @@ class CrossmixDirector(
             brain.resetSession()
             brain.activate()
             openingDone = false
+            lastSessionAccentAt = android.os.SystemClock.elapsedRealtime() - 25_000L
+            recentDropIds.clear()
             lastPhraseEnd = -1L
             plannedPair = null
             lastPair = null

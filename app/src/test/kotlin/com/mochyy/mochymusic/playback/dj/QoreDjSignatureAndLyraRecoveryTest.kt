@@ -258,6 +258,16 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
+    fun p03_sessionAccentsRemainEligibleWithoutLocalOrIncomingGrid() {
+        assertTrue(CrossmixDjDrops.sessionAccentDue(28_000L, 180_000L, 26_000L, false))
+        assertFalse(CrossmixDjDrops.sessionAccentDue(28_000L, 180_000L, 26_000L, true))
+        assertTrue(CrossmixDjDrops.sessionAccentDue(50_000L, 180_000L, 46_000L, true))
+        assertFalse(CrossmixDjDrops.sessionAccentDue(8_000L, 180_000L, 60_000L, false))
+        assertFalse(CrossmixDjDrops.sessionAccentDue(175_000L, 180_000L, 60_000L, false))
+        assertFalse(CrossmixDjDrops.sessionAccentDue(30_000L, 180_000L, 5_000L, false))
+    }
+
+    @Test
     fun p03_exhaustedNoGridFamilyNeverFallsBackToGridDependentDrop() {
         val family = CrossmixDjDrops.Family.LATIN
         val compatible = CrossmixDjDrops.bank.filter { it.family == family && !it.requiresGrid }

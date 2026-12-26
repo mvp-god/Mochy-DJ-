@@ -1530,7 +1530,10 @@ class MusicService :
                         if (djLive.value.enabled && blocked == null) crossmixDirector.tickLiveLayers()
                         else if (crossmixDirectorInit) crossmixDirector.suspendLiveLayers()
                         if (djLive.value.enabled) applySessionTempo()
-                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(radioDj?.isBusyForNativeAnalysis() == true || lyraListening)
+                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(
+                            radioDj?.isBusyForNativeAnalysis() == true || lyraListening,
+                            audible = radioDj?.isSpeechAudible() == true || lyraListening,
+                        )
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         val fm = radioDj?.musicMultiplier ?: 1f
                         // The normal deck may retain a low player gain after a renderer handoff.
@@ -1540,7 +1543,10 @@ class MusicService :
                                 transport.isFading, isCrossfading, deck.volume, targetVolume())) reconcileFmVolume()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName)
-                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(radioDj?.isBusyForNativeAnalysis() == true || lyraListening)
+                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(
+                            radioDj?.isBusyForNativeAnalysis() == true || lyraListening,
+                            audible = radioDj?.isSpeechAudible() == true || lyraListening,
+                        )
                     }
                     scheduleStudioEditionScan()
                 }

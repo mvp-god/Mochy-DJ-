@@ -58,8 +58,9 @@ internal object PlaybackWorkBudget {
     }
 
     @Volatile private var speechBusy = false
+    @Volatile private var priorityVoiceAudible = false
     @Volatile private var lyraSettingsOpen = false
-    fun setSpeechBusy(value: Boolean) { speechBusy = value }
+    fun setSpeechBusy(value: Boolean, audible: Boolean = value) { speechBusy = value; priorityVoiceAudible = audible }
     fun setLyraSettingsOpen(value: Boolean) { lyraSettingsOpen = value }
 
     private var memoryCheckedAt = -1000L
@@ -105,7 +106,7 @@ internal object PlaybackWorkBudget {
         }
         return NativeAnalysisPolicy.allowed(
             nonEditorAllowed, budget.studioSearches > 0, explicit,
-            speechBusy, lyraSettingsOpen, memSafe,
+            if (priority) priorityVoiceAudible else speechBusy, lyraSettingsOpen, memSafe,
         )
     }
 

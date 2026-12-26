@@ -92,6 +92,12 @@ internal object CrossmixDjDrops {
     }
 
     /** Rotates preset cleanly without repeating the last used ID or family when possible. */
+    /** A non-grid one-shot is a musical accent, not a beat-match. Keep it away from
+     * track boundaries, with an explicit session cooldown independent of deck B. */
+    fun sessionAccentDue(positionMs: Long, durationMs: Long, elapsedSinceAccentMs: Long, localGridReady: Boolean): Boolean =
+        positionMs >= 16_000L && durationMs > 0L && durationMs - positionMs >= 10_000L &&
+            elapsedSinceAccentMs >= (if (localGridReady) 45_000L else 25_000L)
+
     fun selectPreset(
         family: Family,
         lastPresetId: String?,

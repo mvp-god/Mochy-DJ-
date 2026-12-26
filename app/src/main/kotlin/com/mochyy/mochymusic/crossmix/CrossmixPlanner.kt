@@ -154,7 +154,7 @@ object CrossmixPlanner {
                     put(CrossmixStyle.SignatureEchoDrop, 1f)
                     put(CrossmixStyle.ReverseCymbal, if (delta > 0.18f) 2f else 0.7f)
                     // P03-A04: Enable non-grid continuous DJ families immediately after the first mix (no 3-mix lock).
-                    if (history.isNotEmpty()) {
+                    if (history.any { it.isPerformance }) {
                         put(CrossmixStyle.ReverbWash, 1.15f)
                         put(CrossmixStyle.FilterSweep, 1.1f)
                         put(CrossmixStyle.Downlifter, if (delta < -0.1f) 1.6f else 0.95f)
