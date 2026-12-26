@@ -61,7 +61,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val performanceMode: Boolean = style.isPerformance,
         val dropPresetId: String? = null,
         val dropGain: Float = 1f,
-    )
+        val voicePresence: String = "auto",
+        val djIntensity: Float = 1f,
+    ) {
+        val voicePresent get() = voicePresence == "present" ||
+            (voicePresence == "auto" && vocalSafe && beatMatched)
+    }
 
     private class ArmedScript(
         val script: Script,
@@ -76,6 +81,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         @Volatile var accentCancelled = false
         @Volatile var beatRendered = false
         @Volatile var wetRendered = false
+        val meters = LayerMeters()
     }
 
     /** PCM evidence for this exact arm only. The director also checks playback and position. */
@@ -83,44 +89,163 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     val renderedEffect: Boolean get() = armedScript?.rendered == true
 
     @Volatile private var armedScript: ArmedScript? = null
-    val renderedBeatPlayer get() = armedScript?.beatRendered == true
+    val renderedBeatPlayer get() = armedScript?.beatRendered == true || idleBeatRendered
     val renderedWet get() = armedScript?.wetRendered == true
 
-    // The first song may not have a format yet. Precompute at a fixed rate and
-    // clock this short identity clip against the actual input frames on first use.
-    @Volatile private var opening: RenderDrop? = null
-    private var lastOpeningToken: Long? = null
-    private var openingFrame = 0L
-    val openingActive get() = opening?.complete == false
-    private val observedDrop get() = if (armedScript?.script?.performanceMode == true) armedScript?.drop else opening
-    val renderedDropId get() = observedDrop?.takeIf { it.peak > 0.001f }?.preset?.id
-    val dropRms get() = observedDrop?.rms ?: 0f
-    val dropPeak get() = observedDrop?.peak ?: 0f
+    /** Normalized PCM amplitude (1 = full scale) after the actual shared/soft limiter.
+     * Samples are per channel, and span the current event. Hardware volume is applied later. */
+    data class MeterSnapshot(val rms: Float, val peak: Float, val samples: Long)
+    data class LayerTelemetry(val dry: MeterSnapshot, val wet: MeterSnapshot, val beat: MeterSnapshot,
+                              val drop: MeterSnapshot, val master: MeterSnapshot)
+    private class LayerMeters {
+        val dry = CrossmixMasterBalance.Meter()
+        val wet = CrossmixMasterBalance.Meter()
+        val beat = CrossmixMasterBalance.Meter()
+        val drop = CrossmixMasterBalance.Meter()
+        val master = CrossmixMasterBalance.Meter()
+        private fun CrossmixMasterBalance.Meter.snapshot() = MeterSnapshot(rms, peak, samples)
+        fun snapshot() = LayerTelemetry(dry.snapshot(), wet.snapshot(), beat.snapshot(), drop.snapshot(), master.snapshot())
+    }
+    @Volatile private var idleMeters = LayerMeters()
+    @Volatile private var outputGain = 1f
+    /** Same final sink gain as music, including mute, FM and normalization.
+     * Meter values estimate the contribution sent to the platform mixer, not speaker SPL. */
+    fun setOutputGain(gain: Float) { outputGain = if (gain.isFinite()) gain.coerceAtLeast(0f) else 0f }
 
-    fun scheduleOpening(token: Long) {
-        if (lastOpeningToken == token) return
-        val preset = CrossmixDjDrops.bank.first { it.id == "identity_qore_opening" }
+    fun layerTelemetry(): LayerTelemetry = (armedScript?.meters ?: idleMeters).snapshot()
+
+    private class IdleBeat(val token: Long, val anchorFrame: Double, val beatFrames: Double,
+                           val pulseCount: Int, val pattern: String, val intensity: Float,
+                           val player: CrossmixBeatPlayer) {
+        var power = 0.025f
+        var lastFrame = Double.NEGATIVE_INFINITY
+        @Volatile var done = false
+        @Volatile var rendered = false
+    }
+    @Volatile private var idleBeat: IdleBeat? = null
+    val idleBeatActive get() = idleBeat?.done == false
+    val idleBeatRendered get() = idleBeat?.rendered == true
+
+    /** Anchor is a measured pulse in source-media time. The processor is upstream of Sonic
+     * so both music and the generated phrase undergo the exact same speed changes. */
+    fun scheduleIdleBeat(token: Long, anchorMediaMs: Double, beatMs: Double, pulseCount: Int = 32,
+                         pattern: String = "club", energy: Float = .65f, vocalSafe: Boolean = false,
+                         intensity: Float = 1f): Boolean {
+        if (armedScript != null || !canRender || !anchorMediaMs.isFinite() || anchorMediaMs < 0 ||
+            beatMs !in 200.0..1500.0 || pulseCount !in 8..64 || !intensity.isFinite() || intensity <= 0f) return false
+        if (idleBeat?.token == token) return false
+        val rate = sampleRate
+        val player = CrossmixBeatPlayer.prepare(CrossmixRole.Incoming, CrossmixStyle.ClubSweep,
+            rate, beatMs, energy, vocalSafe) ?: return false
+        synchronized(dspLock) {
+            if (armedScript != null || rate != sampleRate || idleBeatActive) return false
+            idleBeat = IdleBeat(token, anchorMediaMs * rate / 1000.0, beatMs * rate / 1000.0,
+                pulseCount, pattern.lowercase(), intensity.coerceIn(0f, 1.5f), player)
+            idleMeters = LayerMeters()
+        }
+        return true
+    }
+    fun cancelIdleBeat() { idleBeat = null }
+
+    // The first song may not have a format yet. Prepare the original clip outside the callback.
+    @Volatile private var opening: RenderDrop? = null
+    @Volatile private var lastOpeningToken: Long? = null
+    private var lastPreviewToken: Long? = null
+    private var openingIsPreview = false
+    private var openingFrame = 0L
+    private var openingIntensity = 1f
+    val openingActive get() = opening?.complete == false
+    fun openingRenderedFor(token: Long) = lastOpeningToken == token
+    private val observedDrop get() = if (armedScript?.script?.performanceMode == true) armedScript?.drop else opening
+    val renderedDropId get() = observedDrop?.takeIf { it.outputPeak > 0.001f }?.preset?.id
+    val dropRms get() = observedDrop?.outputRms ?: 0f
+    val dropPeak get() = observedDrop?.outputPeak ?: 0f
+
+    fun scheduleOpening(token: Long, presetId: String = "identity_qore_opening", intensity: Float = 1f): Boolean =
+        scheduleClip(token, presetId, intensity, false)
+
+    fun schedulePreview(token: Long, presetId: String, intensity: Float = 1f): Boolean =
+        scheduleClip(token, presetId, intensity, true)
+
+    private fun scheduleClip(token: Long, presetId: String, intensity: Float, preview: Boolean): Boolean {
+        if (!intensity.isFinite() || intensity <= 0f || outputGain <= 0f || (preview && (!canRender || armedScript != null))) return false
+        val preset = CrossmixDjDrops.bank.firstOrNull { it.id == presetId } ?: return false
         val prepared = RenderDrop(preset, token, 0, 48_000)
         synchronized(dspLock) {
-            lastOpeningToken = token
+            if (openingActive || (if (preview) lastPreviewToken else lastOpeningToken) == token) return false
+            if (preview) lastPreviewToken = token
+            openingIsPreview = preview
             openingFrame = 0L
+            openingIntensity = intensity.coerceIn(0f, 1.5f)
             opening = prepared
+            idleMeters = LayerMeters()
         }
+        return true
     }
 
     fun cancelOpening() { opening = null }
 
-    private fun mixOpening(output: ByteBuffer, frames: Int) {
-        val clip = opening ?: return
-        if (clip.complete || sampleRate <= 0) return
+    private fun mixIdleLayers(output: ByteBuffer, frames: Int, allowBeat: Boolean = true) {
+        val clip = opening?.takeUnless { it.complete }
+        val phrase = if (allowBeat && clockValid) idleBeat?.takeUnless { it.done } else null
+        if ((clip == null && phrase == null) || sampleRate <= 0) return
+        val meters = idleMeters
         var offset = 0
+        val powerStep = 1f / (0.08f * sampleRate)
         for (i in 0 until frames) {
-            if (clip.complete || opening !== clip) break
-            val hit = clip.openingSample(openingFrame++, sampleRate)
-            repeat(channels) {
-                val dry = output.getShort(offset) / 32768f
-                val mixed = dry + hit * (1f - abs(dry))
+            if ((clip == null || clip.complete || opening !== clip) && (phrase == null || phrase.done || idleBeat !== phrase)) break
+            val dryL = output.getShort(offset) / 32768f
+            val dryR = if (channels == 2) output.getShort(offset + 2) / 32768f else dryL
+            var beatHit = 0f
+            if (phrase != null && idleBeat === phrase && !phrase.done) {
+                val relative = mediaFrame + i - phrase.anchorFrame
+                if (relative >= phrase.beatFrames * phrase.pulseCount) phrase.done = true
+                if (relative >= 0.0 && !phrase.done && relative > phrase.lastFrame) {
+                    phrase.power += ((dryL * dryL + dryR * dryR) * .5f - phrase.power) * powerStep
+                    // Rebase each pulse to exact measured period, avoiding cumulative integer rounding.
+                    val pulse = floor(relative / phrase.beatFrames).toLong()
+                    val local = ((relative - pulse * phrase.beatFrames)).roundToInt()
+                    val nominal = (phrase.beatFrames).roundToInt().toLong()
+                    beatHit = phrase.player.phraseSample(pulse * nominal + local.coerceAtMost((nominal - 1).toInt()),
+                        phrase.pulseCount, phrase.pattern, sqrt(phrase.power), phrase.intensity)
+                    phrase.lastFrame = relative
+                }
+            }
+            val hit = if (clip != null && opening === clip && !clip.complete)
+                clip.openingSample(openingFrame++, sampleRate, openingIntensity) else 0f
+            val meterGain = outputGain
+            if ((beatHit == 0f && hit == 0f) || meterGain == 0f) {
+                // Still measure the whole event window, including rests and muted frames.
+                if (phrase != null || clip != null) {
+                    repeat(channels) { ch ->
+                        val dry = if (ch == 0) dryL else dryR
+                        meters.dry.observe(dry * meterGain); meters.beat.observe(0f)
+                        meters.drop.observe(0f); meters.master.observe(dry * meterGain)
+                    }
+                }
+                offset += channels * 2
+                continue
+            }
+            repeat(channels) { ch ->
+                val dry = if (ch == 0) dryL else dryR
+                // Do not attenuate dry globally. Share only its actual instantaneous headroom.
+                val headroom = (1f - abs(dry)).coerceAtLeast(0f)
+                val layerScale = headroom / max(1f, abs(beatHit) + abs(hit))
+                val beatOut = beatHit * layerScale
+                val dropOut = hit * layerScale
+                val mixed = (dry + beatOut + dropOut).coerceIn(-1f, 32767f / 32768f)
+                val ratio = CrossmixMasterBalance.limiterRatio(dry + beatOut + dropOut, mixed)
                 output.putShort(offset, (mixed * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+                val meterScale = ratio * meterGain
+                meters.dry.observe(dry * meterScale)
+                meters.beat.observe(beatOut * meterScale)
+                meters.drop.observe(dropOut * meterScale)
+                meters.master.observe(mixed * meterGain)
+                if (abs(beatOut * meterScale) > .001f) phrase?.rendered = true
+                if (hit != 0f) {
+                    clip?.observeOutput(dropOut * meterScale)
+                    if (!openingIsPreview && clip != null && clip.outputPeak > .001f) lastOpeningToken = clip.token
+                }
                 offset += 2
             }
         }
@@ -180,24 +305,25 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         targetDelayMs = 0.0
         val gen = ++nextArmGeneration
         val live = script.transport == null && script.mixIt == null && script.performanceMode
-        val light = script.vocalSafe || !script.beatMatched || script.energy < 0.38f
+        val light = script.voicePresent || !script.beatMatched || script.energy < 0.38f
         val accent = if (live && !light) {
             CrossmixPerformanceAccents.prepare(script.role, script.style, sampleRate, script.mediaPerBeatMs)
         } else null
-        val beatPlayer = if (live) {
+        val beatPlayer = if (live && script.beatMatched && script.djIntensity > 0f) {
             CrossmixBeatPlayer.prepare(script.role, script.style, sampleRate, script.mediaPerBeatMs, script.energy, light)
         } else null
-        val drop = if (live && !script.vocalSafe && script.role == CrossmixRole.Outgoing &&
+        val drop = if (live && !script.voicePresent && script.role == CrossmixRole.Outgoing &&
             script.dropPresetId != null && script.dropGain > 0f && sampleRate in 8000..96000
         ) {
             CrossmixDjDrops.bank.firstOrNull { it.id == script.dropPresetId }?.let { preset ->
                 // Land at swap when possible, otherwise allow the whole clip plus an EOS release.
                 val startMs = min(script.swapBeat * script.mediaPerBeatMs,
                     (script.lengthBeats - 0.25f) * script.mediaPerBeatMs - preset.durationMs)
-                if (startMs < 0) null else RenderDrop(preset, gen.toLong(),
+                if (startMs < 0 || (preset.requiresGrid && !script.beatMatched)) null else RenderDrop(preset, gen.toLong(),
                     (startMs * sampleRate / 1000).roundToInt(), sampleRate)
             }
         } else null
+        cancelIdleBeat()
         if (live) cancelOpening()
         armedScript = ArmedScript(script, gen, preserveDelayAndHistory, accent, beatPlayer, drop)
         idle = false
@@ -218,6 +344,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     fun fadeOutNow() { fadingOut = true }
 
     fun clear() {
+        cancelIdleBeat()
+        cancelOpening()
         armedScript?.script?.let { JointLevel.release(it.role) }
         armedScript = null
         finishing = false
@@ -276,7 +404,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
     override fun isActive(): Boolean = pendingSupported
 
-    fun canBypass(): Boolean = (armedScript == null && !openingActive) || sampleRate <= 0
+    fun canBypass(): Boolean = (armedScript == null && !openingActive && !idleBeatActive) || sampleRate <= 0
 
     // keeps the track clock in step without copying audio buffers while no transition is armed
     fun advanceIdleClock(bytes: Int) {
@@ -307,7 +435,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val armed = armedScript
         if (armed == null || sampleRate <= 0) {
             output.put(inputBuffer)
-            if (openingActive) synchronized(dspLock) { mixOpening(output, frames) }
+            if (openingActive || idleBeatActive) synchronized(dspLock) { mixIdleLayers(output, frames) }
             output.flip()
             mediaFrame += frames
             if (armed == null) idle = true
@@ -338,7 +466,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             }
             inputBuffer.order(ByteOrder.nativeOrder())
             dsp.render(inputBuffer, output, frames, channels, armed)
-            if (active.transport != null && active.role == CrossmixRole.Incoming) mixOpening(output, frames)
+            if (active.transport != null && active.role == CrossmixRole.Incoming) mixIdleLayers(output, frames, allowBeat = false)
             output.flip()
             if (active.role == CrossmixRole.Outgoing && !currentBeat.isNaN() && currentBeat > active.endBeat &&
                 armedScript?.generation == armed.generation
@@ -348,12 +476,13 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         }
     }
 
-    override fun queueEndOfStream() { inputEnded = true }
+    override fun queueEndOfStream() { inputEnded = true; cancelIdleBeat(); if (openingActive) cancelOpening() }
     override fun getOutput(): ByteBuffer = outputBuffer.also { outputBuffer = EmptyBuffer }
     override fun isEnded(): Boolean = inputEnded && outputBuffer === EmptyBuffer
 
     @Deprecated("Deprecated in Java")
     override fun flush() {
+        cancelIdleBeat()
         if (openingActive && openingFrame > 0L) cancelOpening()
         supported = pendingSupported
         sampleRate = pendingRate
@@ -647,7 +776,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             // instantaneous ceiling smoothly between them, in addition to the joint limiter.
             val share = if (performance) {
                 val progress = (beat / s.lengthBeats).coerceIn(0f, 1f)
-                if (outgoing) 1f - progress else progress
+                // Reserve a modest return budget until the actual wet tail release;
+                // complementary caps retain the correlated-peak bound for both decks.
+                val outgoingShare = max(1f - progress, .14f * ((s.lengthBeats - beat) * 4f).coerceIn(0f, 1f))
+                if (outgoing) outgoingShare else 1f - outgoingShare
             } else 1f
             val sr = rate.toFloat()
             val inv = 1f / block
@@ -870,13 +1002,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 }
 
                 var percHit = 0f
+                var beatHit = 0f
                 if (accent != null) {
                     percHit += accent.sample(swapFrame + i)
                 }
                 if (beatPlayer != null) {
-                    val hit = beatPlayer.sample(swapFrame + i, musicRms)
-                    if (!armed.beatRendered && abs(hit) > 0.001f && share > 0f) armed.beatRendered = true
-                    percHit += hit
+                    val hit = beatPlayer.sample(swapFrame + i, musicRms) * s.djIntensity.coerceIn(0f, 1.5f)
+                    // A vocal-safe atmospheric swoosh is wet FX, not evidence of a beat.
+                    if (s.voicePresent || s.energy < 0.38f || s.style == CrossmixStyle.AtmosphericDrop) {
+                        wetLTotal += hit; wetRTotal += hit
+                    } else { beatHit = hit; percHit += hit }
                 }
 
                 val dropHit = drop?.sample(dropFrame + i, dropLevel * wetTail) ?: 0f
@@ -895,26 +1030,56 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     }
                 }
 
+                // Source-layer components before common width/pan/limiter scaling.
+                val dryFactor = if (performance) (gain * gate).coerceIn(0f, 1.25f) * tail else gain * gate
+                val dryOutL = l * dryFactor; val dryOutR = r * dryFactor
+                val wetOutL = wetLTotal * wetTail + (percHit - dropHit - beatHit)
+                val wetOutR = wetRTotal * wetTail + (percHit - dropHit - beatHit)
+                var meterDryL = dryOutL; var meterDryR = dryOutR
+                var meterWetL = wetOutL; var meterWetR = wetOutR
+                var meterBeatL = beatHit; var meterBeatR = beatHit
+                var meterDropL = dropHit; var meterDropR = dropHit
+
                 // width, then an equal-power pan
                 if (width != 1f) {
                     val mid = (mixL + mixR) * 0.5f
                     val side = (mixL - mixR) * 0.5f * width
                     mixL = mid + side; mixR = mid - side
+                    if (performance) {
+                        val dryMid = (dryOutL + dryOutR) * .5f
+                        val drySide = (dryOutL - dryOutR) * .5f * width
+                        meterDryL = dryMid + drySide; meterDryR = dryMid - drySide
+                        val wetMid = (wetOutL + wetOutR) * .5f
+                        val wetSide = (wetOutL - wetOutR) * .5f * width
+                        meterWetL = wetMid + wetSide; meterWetR = wetMid - wetSide
+                    }
                 }
                 if (abs(panAngle) > 0.001f) {
                     val angle = (panAngle + 1f) * (PI.toFloat() / 4f)
                     val gl = cos(angle) * Sqrt2; val gr = sin(angle) * Sqrt2
                     mixL *= gl; mixR *= gr
+                    if (performance) {
+                        meterDryL *= gl; meterDryR *= gr; meterWetL *= gl; meterWetR *= gr
+                        meterBeatL *= gl; meterBeatR *= gr; meterDropL *= gl; meterDropR *= gr
+                    }
                 }
 
+                var layerGain = 1f
                 // leaving the transition: glide back to the plain (still beat-locked) track
                 if (finishing && s.role == CrossmixRole.Incoming) {
                     finishMix = min(1f, finishMix + 1f / (0.05f * sr))
                     mixL += (plainL - mixL) * finishMix; mixR += (plainR - mixR) * finishMix
+                    if (performance) {
+                        meterDryL += (plainL - meterDryL) * finishMix; meterDryR += (plainR - meterDryR) * finishMix
+                        meterWetL *= 1f - finishMix; meterWetR *= 1f - finishMix
+                        meterBeatL *= 1f - finishMix; meterBeatR *= 1f - finishMix
+                        meterDropL *= 1f - finishMix; meterDropR *= 1f - finishMix
+                    }
                 }
                 if (fadingOut) {
                     outFade = max(0f, outFade - 1f / (0.06f * sr))
                     mixL *= outFade; mixR *= outFade
+                    layerGain *= outFade
                 }
 
                 // the two songs play on two tracks that android adds together after this, so each side keeps the pair under the ceiling, tails included
@@ -928,20 +1093,39 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 }
                 duck += (want - duck) * (if (want < duck) attack else release)
                 mixL *= duck; mixR *= duck
+                layerGain *= duck
 
                 if (performance && share < 1f && !finishing && !fadingOut) {
                     val cap = 0.98f * share
                     if (cap <= 0f) {
                         mixL = 0f
                         mixR = 0f
+                        layerGain = 0f
                     } else if (level * duck > Knee * cap) {
                         val scale = limit(level * duck / cap) * cap / (level * duck)
                         mixL *= scale
                         mixR *= scale
+                        layerGain *= scale
                     }
                 }
+                val preLimitL = mixL; val preLimitR = mixR
                 mixL = limit(mixL); mixR = limit(mixR)
-                val wet = max(abs(wetLTotal), abs(wetRTotal)) * wetTail > 0.001f
+                var wet = false
+                if (performance) {
+                    val meters = armed.meters
+                    val scaleL = layerGain * outputGain * CrossmixMasterBalance.limiterRatio(preLimitL, mixL)
+                    val scaleR = layerGain * outputGain * CrossmixMasterBalance.limiterRatio(preLimitR, mixR)
+                    meters.dry.observe(meterDryL * scaleL); meters.wet.observe(meterWetL * scaleL)
+                    meters.beat.observe(meterBeatL * scaleL); meters.drop.observe(meterDropL * scaleL); meters.master.observe(mixL * outputGain)
+                    if (dropHit != 0f) drop?.observeOutput(meterDropL * scaleL)
+                    if (channelCount == 2) {
+                        meters.dry.observe(meterDryR * scaleR); meters.wet.observe(meterWetR * scaleR)
+                        meters.beat.observe(meterBeatR * scaleR); meters.drop.observe(meterDropR * scaleR); meters.master.observe(mixR * outputGain)
+                        if (dropHit != 0f) drop?.observeOutput(meterDropR * scaleR)
+                    }
+                    wet = max(abs(meterWetL * scaleL), abs(meterWetR * scaleR)) > 0.001f
+                    if (max(abs(meterBeatL * scaleL), abs(meterBeatR * scaleR)) > .001f) armed.beatRendered = true
+                } else wet = max(abs(wetLTotal), abs(wetRTotal)) * wetTail > .001f
                 if (wet && !armed.wetRendered && share > 0f) armed.wetRendered = true
                 val filtering = bassCutMix > 0.001f || hpOn || lpOn || deckMode != FxParams.Deck.Live
                 val hasRealFx = wet || abs(percHit) > 0.001f ||

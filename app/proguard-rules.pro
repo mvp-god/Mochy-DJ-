@@ -165,3 +165,8 @@
 -keepclasseswithmembers class com.music.shazamkit.models.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Exact package and method name are linked by the minimal Queen Mary JNI bridge.
+-keep class com.mochyy.mochymusic.crossmix.QoreRhythmEngine {
+    native <methods>;
+}

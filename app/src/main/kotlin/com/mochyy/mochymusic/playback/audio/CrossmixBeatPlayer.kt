@@ -187,6 +187,50 @@ internal class CrossmixBeatPlayer private constructor(
         }
     }
 
+    /** Phrase playback is tied to a measured media pulse, never a wall-clock or a guessed bar.
+     * Only the owned deck calls this. In unknown-meter material, patterns repeat on pulses,
+     * not presumed downbeats. Samples are pre-synthesized and no per-frame allocation occurs. */
+    fun phraseSample(frameFromAnchor: Long, pulseCount: Int, pattern: String, localMusicRms: Float, intensity: Float): Float {
+        val length = beatFrames.toLong() * pulseCount
+        if (frameFromAnchor < 0 || frameFromAnchor >= length || intensity <= 0f) return 0f
+        val pulse = (frameFromAnchor / beatFrames).toInt()
+        val pos = (frameFromAnchor % beatFrames).toInt()
+        val half = beatFrames / 2
+        val quarter = beatFrames / 4
+        var raw = 0f
+        fun hit(buf: FloatArray, offset: Int, gain: Float): Float =
+            if (offset in buf.indices) buf[offset] * gain else 0f
+        when (pattern) {
+            "latin", "urban", "urbano" -> {
+                raw += hit(kick, pos, 0.82f)
+                raw += hit(kick, pos - quarter * 3, 0.32f)
+                raw += hit(clap, pos - half, 0.65f)
+                raw += hit(closedHat, pos - quarter, 0.60f)
+                raw += hit(closedHat, pos - quarter * 3, 0.46f)
+            }
+            "chill" -> {
+                raw += hit(kick, pos, 0.35f)
+                raw += hit(closedHat, pos - half, 0.4f)
+                raw += hit(clap, pos - quarter * 3, 0.20f)
+            }
+            "build" -> {
+                raw += hit(kick, pos, 0.66f)
+                val interval = if (pulse >= pulseCount - 4) quarter else half
+                raw += hit(snare, pos % interval.coerceAtLeast(1), 0.55f)
+            }
+            else -> {
+                raw += hit(kick, pos, 0.95f)
+                raw += hit(closedHat, pos - half, 0.72f)
+                raw += hit(openHat, pos - quarter * 3, 0.38f)
+            }
+        }
+        // A short attack and one-pulse release avoid clicking into/out of the song.
+        val fade = min(1f, min(frameFromAnchor / (sampleRate * 0.035f), (length - frameFromAnchor) / beatFrames.toFloat()))
+        val safe = if (vocalSafe) 0.45f else 1f
+        return raw * CrossmixMasterBalance.beatPlayerGain(localMusicRms, energy) * 3.2f *
+            intensity.coerceIn(0f, 1.5f) * safe * fade
+    }
+
     companion object {
         fun prepare(
             role: CrossmixRole,

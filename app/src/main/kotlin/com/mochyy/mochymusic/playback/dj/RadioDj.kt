@@ -79,7 +79,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             if (active) LyraSpeechRequests.consume(targetMediaId)
             // Invalidate pending synthesis and release only an FM-owned pause.
             disableByUser()
-            updateStatus(if (active) "DJ Live · solo hora si está habilitada" else "Esperando siguiente evento")
+            updateStatus(if (active) "DJ QORE · solo hora si está habilitada" else "Esperando siguiente evento")
         }
     }
 
@@ -426,6 +426,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         status = value
         prefs.edit().putString("automaticStatus", value).apply()
     }
+    fun isSpeechAudible(): Boolean = speechInProgress
+
     fun isBusyForNativeAnalysis(): Boolean = active?.isActive == true || pausedDeck != null || speechInProgress ||
         preparingOpening.value || preparingTransition || musicMultiplier != 1f
 
@@ -811,7 +813,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             // Fixed, metadata-free status values for the UI and Bug Reporter.
             // Do not conceal an exhausted intervention behind "next event".
             updateStatus(when {
-                voiceSession.live -> "DJ Live · solo hora si está habilitada"
+                voiceSession.live -> "DJ QORE · solo hora si está habilitada"
                 readyKinds.isNotEmpty() -> "FM · intervención pendiente"
                 exhaustedSong && exhaustedGreeting -> "Error de locución: reintentos agotados (canción y saludo)"
                 exhaustedSong -> "Error de locución: reintentos agotados (canción)"
@@ -824,7 +826,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         fun permitted() = voiceSession.permits(plan, voiceEnabled(), prefs.getBoolean("time", false),
             voiceSession.live && liveFxBusy())
         if (!permitted()) {
-            updateStatus("DJ Live · hora aplazada hasta terminar la mezcla")
+            updateStatus("DJ QORE · hora aplazada hasta terminar la mezcla")
             return
         }
         val songDue = FmIntervention.SONG in plan

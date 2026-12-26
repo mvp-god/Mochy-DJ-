@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 
 /** Versioned source-scoped cache. Old v7 records lack absolute evidence/source identity; never infer either. */
 internal object NativeAnalysisCacheCodec {
-    const val Version = 8
+    const val Version = 10
+    private const val LegacyVersion = 8
     private const val MaxCachedArray = 200_000
     private const val MaxFileBytes = 10L * 1024 * 1024
     private val fingerprint = Regex("[0-9a-f]{64}")
@@ -18,7 +19,8 @@ internal object NativeAnalysisCacheCodec {
     fun read(file: File, expectedSource: String? = null): Stored? = runCatching {
         require(file.isFile && file.length() in 1..MaxFileBytes)
         DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
-            require(input.readInt() == Version)
+            val version = input.readInt()
+            require(version == Version || version == LegacyVersion)
             val source = input.readUTF()
             require(fingerprint.matches(source) && (expectedSource == null || source == expectedSource))
             val analysis = TrackAnalysis(
@@ -40,6 +42,8 @@ internal object NativeAnalysisCacheCodec {
                 vocal = input.readFloatArray(),
                 waveform = input.readFloatArray(),
                 peakRms = input.readFloatArray(),
+                queenMaryRhythm = if (version == Version) input.readBoolean() else false,
+                queenMaryReviewed = if (version == Version) input.readBoolean() else false,
             )
             require(input.read() == -1)
             require(analysis.analyzedMs > 0 && analysis.bpm?.let { it.isFinite() && it > 0 } != false)
@@ -56,7 +60,8 @@ internal object NativeAnalysisCacheCodec {
     fun readReliableBpm(file: File): Int? = runCatching {
         require(file.isFile && file.length() in 1..MaxFileBytes)
         DataInputStream(BufferedInputStream(file.inputStream(), 128)).use { input ->
-            require(input.readInt() == Version && fingerprint.matches(input.readUTF()))
+            val version = input.readInt()
+            require((version == Version || version == LegacyVersion) && fingerprint.matches(input.readUTF()))
             require(input.readLong() > 0L)
             input.readBoolean()
             val bpm = input.readFloat()
@@ -94,6 +99,8 @@ internal object NativeAnalysisCacheCodec {
             out.writeFloatArray(analysis.vocal)
             out.writeFloatArray(analysis.waveform)
             out.writeFloatArray(analysis.peakRms)
+            out.writeBoolean(analysis.queenMaryRhythm)
+            out.writeBoolean(analysis.queenMaryReviewed)
         }
     }
     private fun DataInputStream.count(): Int = readInt().also { require(it in 0..MaxCachedArray) }

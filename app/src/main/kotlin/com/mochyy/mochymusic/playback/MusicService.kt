@@ -924,6 +924,29 @@ class MusicService :
 
     internal data class LiveStatus(val requested: Boolean, val enabled: Boolean, val reason: String?, val waiting: Boolean)
     internal val djLive = MutableStateFlow(LiveStatus(false, false, null, true))
+    internal val djQoreIntensity = MutableStateFlow(0.8f)
+    private var normalPlaybackParameters = PlaybackParameters.DEFAULT
+
+    internal fun setDjQoreIntensity(value: Float) {
+        if (!value.isFinite()) return
+        djQoreIntensity.value = value.coerceIn(0f, 1f)
+        if (crossmixDirectorInit) crossmixDirector.intensity = djQoreIntensity.value
+    }
+
+    private fun effectiveSessionParameters(): PlaybackParameters =
+        if (djLive.value.enabled) PlaybackParameters(QoreSessionTempo.Base, 1f) else normalPlaybackParameters
+
+    private fun applySessionTempo(force: Boolean = false) {
+        if (!playerInitialized.value || (!force && crossmixDirectorInit && crossmixDirector.ownsTempo)) return
+        val effective = effectiveSessionParameters()
+        if (player.playbackParameters != effective) player.playbackParameters = effective
+    }
+
+    internal fun djQoreMonitor() = if (playerInitialized.value) crossmixDirector.monitor(djLive.value.reason)
+        else com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot()
+    internal fun previewDjDrop(id: String): Boolean = djLive.value.enabled &&
+        crossmixDirector.preview(id)
+
 
     internal fun toggleDjLive(selectedProfile: CrossmixProfile? = null) {
         scope.launch {
@@ -941,17 +964,22 @@ class MusicService :
             !audioProfile.value.allowNativeCrossmix -> audioProfile.value.name
             audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "BitPerfect"
             crossmixMode != CrossmixMode.CROSSMIX || !crossfadeEnabled -> "CrossMix OFF"
-            else -> CrossmixHost().crossmixBlocker(false)
+            castConnectionHandler?.isCasting?.value == true -> "Cast"
+            player.currentMediaItem?.mediaId?.let(ExperimentalAudioSources::isMediaId) == true -> "Fuente experimental: reproducción directa"
+            else -> null
         }
         val enabled = requested && reason == null
         val next = LiveStatus(requested, enabled, reason, player.currentMediaItem == null)
         if (next == djLive.value) return
+        val changed = djLive.value.enabled != enabled
         djLive.value = next
         radioDj?.setDjLive(enabled)
         if (requested || crossmixDirectorInit) {
+            crossmixDirector.intensity = djQoreIntensity.value
             crossmixDirector.liveMode(enabled)
             if (!enabled) selectedFor = null
         }
+        if (changed) applySessionTempo(force = true)
     }
 
     private var selectionMode = CrossmixDjSelection.Mode.RESPECT_QUEUE
@@ -1096,6 +1124,38 @@ class MusicService :
     // each player's equaliser, so it's unregistered when that player goes (crossfades make many)
     private val playerEqProcessors = HashMap<Player, CustomEqualizerAudioProcessor>()
     private val playerCrossmixProcessors = HashMap<Player, CrossmixTransitionAudioProcessor>()
+    private val qoreRhythmTaps = java.util.WeakHashMap<Player, com.mochyy.mochymusic.playback.audio.QorePlaybackRhythmTap>()
+    private var qoreRhythmEpoch = 0L
+    private var qoreRhythmDeck: Player? = null
+    private var qoreRhythmItem: MediaItem? = null
+    private var qoreRhythmJob: Job? = null
+
+    private fun observeQoreRhythm(deck: Player) {
+        val item = deck.currentMediaItem
+        if (!djLive.value.enabled || item == null) {
+            qoreRhythmDeck?.let { qoreRhythmTaps[it]?.arm(null, ++qoreRhythmEpoch) }
+            qoreRhythmDeck = null
+            qoreRhythmItem = null
+            qoreRhythmJob?.cancel()
+            return
+        }
+        val tap = qoreRhythmTaps[deck] ?: return
+        if (qoreRhythmDeck !== deck || qoreRhythmItem !== item) {
+            qoreRhythmDeck?.takeIf { it !== deck }?.let { qoreRhythmTaps[it]?.arm(null, ++qoreRhythmEpoch) }
+            qoreRhythmDeck = deck
+            qoreRhythmItem = item
+            qoreRhythmJob?.cancel()
+            tap.arm(item, ++qoreRhythmEpoch)
+        }
+        val window = tap.takeCompleted() ?: return
+        if (window.epoch != qoreRhythmEpoch || window.item !== item) return
+        qoreRhythmJob = scope.launch {
+            val samples = withContext(Dispatchers.Default) { window.samples.copyOf(window.sampleRate * 20) }
+            val found = crossmixAnalysisRepository.ingestPlaybackWindow(window.item, samples, window.sampleRate, 0L)
+            if (found?.isBeatReliable == true && window.epoch == qoreRhythmEpoch && qoreRhythmDeck === player &&
+                !crossmixDirector.isArmingOrRunning) crossmixDirector.onSettingsChanged()
+        }
+    }
     // each player's ear for the visualizer; weak, so a player let go takes its own with it
     private val playerSpectra = java.util.WeakHashMap<Player, com.mochyy.mochymusic.playback.audio.AudioSpectrum>()
 
@@ -1397,6 +1457,10 @@ class MusicService :
                         val deck = player
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         radioDj?.tick(deck, entry, blocked)
+                        observeQoreRhythm(deck)
+                        if (djLive.value.enabled && blocked == null) crossmixDirector.tickLiveLayers()
+                        else if (crossmixDirectorInit) crossmixDirector.suspendLiveLayers()
+                        if (djLive.value.enabled) applySessionTempo()
                         com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(radioDj?.isBusyForNativeAnalysis() == true || lyraListening)
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         val fm = radioDj?.musicMultiplier ?: 1f
@@ -1574,7 +1638,9 @@ class MusicService :
                 // a dragged slider sends dozens of steps a second; the player takes the latest one at most every SpeedApplyGapMs
                 .conflate()
                 .collect { params ->
-                    if (player.playbackParameters != params) player.playbackParameters = params
+                    normalPlaybackParameters = params
+                    if (djLive.value.enabled) applySessionTempo()
+                    else if (player.playbackParameters != params) player.playbackParameters = params
                     delay(SpeedApplyGapMs)
                 }
         }
@@ -2055,6 +2121,7 @@ class MusicService :
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
         val crossmixProcessor = CrossmixTransitionAudioProcessor()
+        val rhythmTap = com.mochyy.mochymusic.playback.audio.QorePlaybackRhythmTap()
         val spectrum = com.mochyy.mochymusic.playback.audio.AudioSpectrum()
         val inspector = StreamInspector()
 
@@ -2135,7 +2202,7 @@ class MusicService :
         val player = ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setRenderersFactory(createRenderersFactory(chainProcessor, crossmixProcessor, replayGain, trackLevel, spectrum, inspector, mixerProcessor))
+            .setRenderersFactory(createRenderersFactory(chainProcessor, crossmixProcessor, replayGain, trackLevel, spectrum, inspector, mixerProcessor, rhythmTap))
             .setHandleAudioBecomingNoisy(true)
             // local wake lock keeps background audio smooth without locking the wifi radio out of power-save mode
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -2171,6 +2238,7 @@ class MusicService :
         playerTrackLevels[player] = trackLevel
         playerSilenceProcessors[player] = silenceProcessor
         playerCrossmixProcessors[player] = crossmixProcessor
+        qoreRhythmTaps[player] = rhythmTap
         playerSpectra[player] = spectrum
         playerEqProcessors[player] = eqProcessor
         playerInspectors[player] = inspector
@@ -4192,7 +4260,16 @@ class MusicService :
         clearStreamFailure()
         // a gapless change is already playing, only a song that has to load gets timed
         songLoadingSince = if (player.playbackState == Player.STATE_READY) 0L else android.os.SystemClock.elapsedRealtime()
-        if (!promotingCrossmix) crossmixDirector.onItemChanged()
+        if (!promotingCrossmix) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                qoreRhythmTaps[player]?.arm(null, ++qoreRhythmEpoch)
+                qoreRhythmItem = null
+                qoreRhythmJob?.cancel()
+            }
+            crossmixDirector.onItemChanged()
+            if (djLive.value.enabled) applySessionTempo()
+        }
+        observeQoreRhythm(player)
 
         if (!promotingCrossmix && !isCrossfading) {
             // a mute or a low volume left by an aborted mix or fade must not carry into the next song until a seek
@@ -5588,6 +5665,7 @@ class MusicService :
         spectrum: com.mochyy.mochymusic.playback.audio.AudioSpectrum,
         inspector: StreamInspector,
         mixerProcessor: com.mochyy.mochymusic.eq.mixer.MixerAudioProcessor,
+        rhythmTap: com.mochyy.mochymusic.playback.audio.QorePlaybackRhythmTap,
     ) =
         object : DefaultRenderersFactory(this) {
             // the renderer tells the router and precision sink which file each song is, so float is only asked for above 16 bit
@@ -5617,7 +5695,7 @@ class MusicService :
                     inspector,
                 ).also { precision = it }
                 val passRouter = PassRouterSink(precisionSink, PassSink(audioPass), audioPass, inspector).also { router = it }
-                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum, fmGain = { radioDj?.musicMultiplier ?: 1f }, fmMasterGain = { fmMasterGain() })
+                return CrossmixClockSink(passRouter, crossmixProcessor, audioFx, replayGain, trackLevel, spectrum, fmGain = { radioDj?.musicMultiplier ?: 1f }, fmMasterGain = { fmMasterGain() }, rhythmTap = rhythmTap)
             }
 
             // media3's own audio renderer, built the same way, that hands the router each song's file format before its decoder starts
@@ -7387,6 +7465,7 @@ class MusicService :
     /** what the Crossmix director needs from the service: players, the session, the queue */
     private inner class CrossmixHost : CrossmixDirector.Host {
         override fun speechBusy() = radioDj?.isBusyForNativeAnalysis() == true || lyraListening
+        override fun speechAudible() = radioDj?.isSpeechAudible() == true
         override val currentPlayer: ExoPlayer get() = player
 
         override fun preparationLeadMs(hasCustomTransition: Boolean): Double =
@@ -7616,7 +7695,7 @@ class MusicService :
             found.lyrics.takeUnless { it == LyricsEntity.LYRICS_NOT_FOUND }
         }
 
-        override fun baseParameters(): PlaybackParameters = player.playbackParameters
+        override fun baseParameters(): PlaybackParameters = if (djLive.value.enabled) effectiveSessionParameters() else player.playbackParameters
 
         override fun onMixingChanged(mixing: Boolean) {
             crossmixMixing.value = mixing

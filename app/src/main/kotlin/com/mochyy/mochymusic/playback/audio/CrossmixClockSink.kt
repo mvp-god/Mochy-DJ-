@@ -23,6 +23,7 @@ class CrossmixClockSink(
     private val spectrum: AudioSpectrum? = null,
     private val fmGain: () -> Float = { 1f },
     private val fmMasterGain: () -> Float = { 1f },
+    private val rhythmTap: QorePlaybackRhythmTap? = null,
 ) : ForwardingAudioSink(delegate) {
 
     private var lastTimestampUs = Long.MIN_VALUE
@@ -42,6 +43,7 @@ class CrossmixClockSink(
             lastTimestampUs = presentationTimeUs
             processor.onInputTimestamp(presentationTimeUs)
             spectrum?.onBuffer(buffer, presentationTimeUs)
+            rhythmTap?.onBuffer(buffer, presentationTimeUs)
         }
         // the curve or the song's normalization changed and the player won't send its unchanged volume again
         if (volumeDirty || fmGain() != appliedFmGain || (appliedFmGain < 1f && fmMasterGain() != appliedFmMaster) || (audioFx != null && (
@@ -65,7 +67,9 @@ class CrossmixClockSink(
         appliedFmGain = fmGain()
         appliedFmMaster = if (appliedFmGain < 1f) fmMasterGain() else 1f
         val normal = (curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization
-        super.setVolume(FmMusicGain.outputGain(normal, appliedFmGain, appliedFmMaster))
+        val outputGain = FmMusicGain.outputGain(normal, appliedFmGain, appliedFmMaster)
+        processor.setOutputGain(outputGain)
+        super.setVolume(outputGain)
         volumeDirty = false
     }
 
@@ -84,6 +88,7 @@ class CrossmixClockSink(
 
     override fun configure(inputFormat: androidx.media3.common.Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         spectrum?.configure(inputFormat)
+        rhythmTap?.configure(inputFormat)
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
         volumeDirty = true
     }
@@ -91,6 +96,7 @@ class CrossmixClockSink(
     override fun flush() {
         lastTimestampUs = Long.MIN_VALUE
         spectrum?.flush()
+        rhythmTap?.flush()
         super.flush()
         volumeDirty = true
     }
@@ -103,6 +109,7 @@ class CrossmixClockSink(
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
         processor.onStreamOffset(outputStreamOffsetUs)
         spectrum?.onStreamOffset(outputStreamOffsetUs)
+        rhythmTap?.onStreamOffset(outputStreamOffsetUs)
         super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 }

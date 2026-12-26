@@ -64,3 +64,20 @@ target_include_directories(mochyfx PRIVATE fx ../../../../modules/api/native)
 target_compile_options(mochyfx PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
 target_link_libraries(mochyfx jamesdsp_eel2 log dl)
 target_link_options(mochyfx PRIVATE "-Wl,-z,max-page-size=16384")
+
+# Queen Mary DSP rhythm candidate (pinned GPL-2-or-later source; KISS FFT BSD notice).
+# Separate bounded JNI batch, not an audio-renderer or realtime callback.
+set(QM_DSP third_party/qm-dsp)
+add_library(qorerhythm SHARED
+    rhythm/qore_rhythm_jni.cpp
+    ${QM_DSP}/dsp/tempotracking/TempoTrackV2.cpp
+    ${QM_DSP}/dsp/onsets/DetectionFunction.cpp
+    ${QM_DSP}/dsp/phasevocoder/PhaseVocoder.cpp
+    ${QM_DSP}/dsp/transforms/FFT.cpp
+    ${QM_DSP}/maths/MathUtilities.cpp
+    ${QM_DSP}/ext/kissfft/kiss_fft.c
+    ${QM_DSP}/ext/kissfft/tools/kiss_fftr.c)
+target_include_directories(qorerhythm PRIVATE ${QM_DSP} ${QM_DSP}/ext/kissfft)
+target_compile_definitions(qorerhythm PRIVATE kiss_fft_scalar=double)
+target_compile_options(qorerhythm PRIVATE -O2 -fvisibility=hidden)
+target_link_options(qorerhythm PRIVATE "-Wl,-z,max-page-size=16384")

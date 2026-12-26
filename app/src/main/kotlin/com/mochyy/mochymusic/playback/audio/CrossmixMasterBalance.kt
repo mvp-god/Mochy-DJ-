@@ -18,6 +18,28 @@ import kotlin.math.sqrt
 internal object CrossmixMasterBalance {
     const val JointCeiling = 0.96f
 
+    /** Normalized PCM values, cumulative over one armed event. No allocation during rendering. */
+    class Meter {
+        @Volatile var peak = 0f
+            private set
+        @Volatile var samples = 0L
+            private set
+        @Volatile private var squares = 0.0
+        val rms: Float get() = sqrt(squares / samples.coerceAtLeast(1)).toFloat()
+        fun observe(value: Float) {
+            if (!value.isFinite()) return
+            peak = max(peak, abs(value))
+            squares += value.toDouble() * value
+            samples++
+        }
+    }
+
+    /** A common instantaneous master attenuation is attributable to each layer from the same
+     * frame; for the final nonlinear soft limiter use the actual output/input ratio. */
+    fun limiterRatio(input: Float, output: Float): Float =
+        if (abs(input) > 1e-7f) (output / input).coerceIn(0f, 1f) else 1f
+
+
     /**
      * Computes BeatPlayer gain relative to local music RMS (~ -8 to -12 dB reference).
      * Never exceeds safe ceiling even during quiet passages.

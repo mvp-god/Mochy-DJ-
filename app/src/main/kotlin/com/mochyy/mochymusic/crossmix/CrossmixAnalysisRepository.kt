@@ -27,6 +27,7 @@ class CrossmixAnalysisRepository(
     private val failures = android.util.LruCache<String, String>(64)
     private val requests = NativeAnalysisRequests<Pending>(4)
     private val retryGate = NativeAnalysisRetryGate()
+    private val rhythmRetryGate = NativeRhythmRetryGate()
     private val cacheDir = File(context.cacheDir, "crossmix-analysis-v2").also { it.mkdirs() }
 
     // A single worker for decoded PCM, with a shared slot also used by the explicitly opened audio report.
@@ -77,18 +78,22 @@ class CrossmixAnalysisRepository(
         NativeAnalysisPolicy.quietWindow(cached(item), startMs, endMs)
 
     suspend fun analyze(item: MediaItem, wholeTrack: Boolean, forEditor: Boolean = false,
+                        rhythmRequired: Boolean = false,
                         onPartial: ((TrackAnalysis) -> Unit)? = null): TrackAnalysis? {
         // Experimental catalog streams are direct playback only: no secondary analysis fetch.
-        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)) return null
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)) {
+            // Direct-only sources may expose already observed playback PCM, never a new fetch.
+            return cached(item)?.also { onPartial?.invoke(it) }
+        }
         val id = identity(item) ?: return null
         val requestKey = "${id.mediaId}|${id.source}"
         // A whole request can join an already running head without opening another decoder.
         // If it arrived after that job started and still needs more coverage, permit one sequential promotion.
         repeat(2) {
-            cached(item)?.takeIf { NativeAnalysisPolicy.usable(it, wholeTrack) }?.let {
+            cached(item)?.takeIf { NativeAnalysisPolicy.rhythmUsable(it, wholeTrack, rhythmRequired) && (!rhythmRequired || it.queenMaryReviewed) }?.let {
                 QoreNativeAnalysisDiagnostics.cacheHit(false); return it
             }
-            val lease = requests.acquire(requestKey, wholeTrack, forEditor) { demand ->
+            val lease = requests.acquire(requestKey, wholeTrack, forEditor, rhythmRequired) { demand ->
                 val partial = MutableStateFlow<TrackAnalysis?>(null)
                 val job = scope.async(start = CoroutineStart.LAZY) {
                     try {
@@ -97,11 +102,19 @@ class CrossmixAnalysisRepository(
                             useAnalysisSlot {
                                 val whole = demand.wholeTrack
                                 val editor = demand.forEditor
+                                val rhythm = demand.rhythmRequired
+                                demand.executedRhythm = rhythm
                                 demand.executedWhole = whole
                                 demand.executedEditor = editor
                                 val cached = getDiskOrMemory(id)
-                                if (NativeAnalysisPolicy.usable(cached, whole)) {
+                                if (NativeAnalysisPolicy.rhythmUsable(cached, whole, rhythm) && (!rhythm || cached?.queenMaryReviewed == true)) {
                                     failures.remove(id.mediaId)
+                                    return@useAnalysisSlot cached
+                                }
+                                val recovering = rhythm && cached != null && (!cached.isBeatReliable || !cached.queenMaryReviewed)
+                                val clock = android.os.SystemClock.elapsedRealtime()
+                                if (recovering && !rhythmRetryGate.allows(requestKey, clock)) {
+                                    failures.put(id.mediaId, "rhythm recovery bounded: low confidence")
                                     return@useAnalysisSlot cached
                                 }
                                 if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor)) {
@@ -115,6 +128,7 @@ class CrossmixAnalysisRepository(
                                     QoreNativeAnalysisDiagnostics.retrySkip()
                                     return@useAnalysisSlot null
                                 }
+                                if (recovering) rhythmRetryGate.begin(requestKey, clock)
                                 val progress = Progress()
                                 val timeout = when { editor -> EditorTimeoutMs; whole -> 60_000L; else -> 40_000L }
                                 val result = withTimeoutOrNull(timeout) {
@@ -123,7 +137,7 @@ class CrossmixAnalysisRepository(
                                     var success = false
                                     try {
                                         priority(editor)
-                                        decodeAndAnalyze(id.uri, id.cacheKey, whole, progress, partial, demand)
+                                        decodeAndAnalyze(id, whole, progress, partial, demand)
                                             .also { success = true }
                                     } finally {
                                         priority(false)
@@ -135,7 +149,13 @@ class CrossmixAnalysisRepository(
                                 }
                                 if (result != null) {
                                     currentCoroutineContext().ensureActive()
-                                    failures.remove(id.mediaId)
+                                    if (result.isBeatReliable && (!rhythm || result.queenMaryReviewed)) {
+                                        rhythmRetryGate.recovered(requestKey)
+                                        failures.remove(id.mediaId)
+                                    } else if (rhythm) {
+                                        if (!recovering) rhythmRetryGate.begin(requestKey, clock)
+                                        failures.put(id.mediaId, "rhythm not reliable in observed audio")
+                                    } else failures.remove(id.mediaId)
                                     keep(id, result)
                                 } else failures.put(id.mediaId, "analysis timeout after ${timeout / 1_000L}s")
                                 result
@@ -147,7 +167,7 @@ class CrossmixAnalysisRepository(
                         QoreNativeAnalysisDiagnostics.policySkip()
                         null
                     } catch (error: Exception) {
-                        failures.put(id.mediaId, error.message ?: error.javaClass.simpleName)
+                        failures.put(id.mediaId, "analysis failed: ${error.javaClass.simpleName}")
                         null
                     } finally {
                         requests.finished(requestKey, demand)
@@ -175,12 +195,52 @@ class CrossmixAnalysisRepository(
             } finally {
                 requests.release(lease)?.job?.cancel()
             }
-            if (NativeAnalysisPolicy.usable(result, wholeTrack)) return result
+            if (NativeAnalysisPolicy.rhythmUsable(result, wholeTrack, rhythmRequired)) return cached(item) ?: result
             val promotion = (wholeTrack && lease.demand.executedWhole == false) ||
-                (forEditor && lease.demand.executedEditor == false)
-            if (!promotion) return result
+                (forEditor && lease.demand.executedEditor == false) ||
+                (rhythmRequired && lease.demand.executedRhythm == false)
+            if (!promotion) return cached(item) ?: result
         }
         return null
+    }
+
+    /** PCM copied from the actual playback route. Only a continuous origin-zero head is accepted;
+     * never opens a source or promotes incomplete mono evidence to full-track silence evidence. */
+    suspend fun ingestPlaybackWindow(item: MediaItem, mono: FloatArray, sampleRate: Int, startMs: Long): TrackAnalysis? {
+        val id = identity(item) ?: return null
+        if (!NativeAnalysisPolicy.playbackWindowValid(mono.size, sampleRate, startMs)) return null
+        return withContext(dispatcher) {
+            useAnalysisSlot {
+                val existing = getDiskOrMemory(id)
+                if (existing?.isBeatReliable == true && existing.queenMaryReviewed && existing.beatsMs.last() >= 14_000L) return@useAnalysisSlot existing
+                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false)) return@useAnalysisSlot null
+                val analyzer = StreamingTrackAnalyzer(queenMary = true)
+                val targetRate = StreamingTrackAnalyzer.SampleRate
+                val outputCount = (mono.size.toLong() * targetRate / sampleRate).toInt()
+                val buffer = FloatArray(8192)
+                var offset = 0
+                while (offset < outputCount) {
+                    currentCoroutineContext().ensureActive()
+                    if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false)) return@useAnalysisSlot null
+                    val count = minOf(buffer.size, outputCount - offset)
+                    for (i in 0 until count) {
+                        val position = (offset + i) * sampleRate.toDouble() / targetRate
+                        val index = position.toInt().coerceAtMost(mono.lastIndex)
+                        val fraction = (position - index).toFloat()
+                        val a = mono[index]
+                        val b = mono[minOf(index + 1, mono.lastIndex)]
+                        if (!a.isFinite() || !b.isFinite()) return@useAnalysisSlot null
+                        buffer[i] = (a + (b - a) * fraction).coerceIn(-1f, 1f)
+                    }
+                    analyzer.feed(buffer, count)
+                    offset += count
+                }
+                val evidence = analyzer.finish(false, FloatArray(0)) ?: return@useAnalysisSlot null
+                currentCoroutineContext().ensureActive()
+                keep(id, evidence)
+                cached(item) ?: evidence
+            }
+        }
     }
 
     private fun priority(editor: Boolean) {
@@ -192,13 +252,14 @@ class CrossmixAnalysisRepository(
         identity(item)?.let { keep(it, analysis.copy(peakRms = FloatArray(0))) }
     }
 
-    private fun keep(id: Identity, analysis: TrackAnalysis) {
+    @Synchronized private fun keep(id: Identity, analysis: TrackAnalysis) {
         val current = memory.get(id.mediaId)?.takeIf { it.source == id.source }?.analysis
             ?: NativeAnalysisCacheCodec.read(cacheFile(id.mediaId), id.source)?.analysis
-        if (NativeAnalysisPolicy.preferExisting(current, analysis)) return
-        memory.put(id.mediaId, NativeAnalysisCacheCodec.Stored(id.source, analysis))
-        bpmCache.put(id.mediaId, reliableBpmOf(analysis) ?: NoBpm)
-        write(id, analysis)
+        val merged = NativeAnalysisPolicy.mergeEvidence(current, analysis)
+        if (merged === current) return
+        memory.put(id.mediaId, NativeAnalysisCacheCodec.Stored(id.source, merged))
+        bpmCache.put(id.mediaId, reliableBpmOf(merged) ?: NoBpm)
+        write(id, merged)
     }
 
     /** UI-only latest local record. Playback must use the source-aware overloads. */
@@ -247,17 +308,19 @@ class CrossmixAnalysisRepository(
     internal fun optionalPrefetchAllowed(): Boolean = PlaybackWorkBudget.current(context).audioPrefetch
 
     private suspend fun decodeAndAnalyze(
-        uri: Uri, key: String, wholeTrack: Boolean, progress: Progress,
+        id: Identity, wholeTrack: Boolean, progress: Progress,
         partial: MutableStateFlow<TrackAnalysis?>, demand: NativeAnalysisRequests.Demand,
     ): TrackAnalysis {
-        val analyzer = StreamingTrackAnalyzer()
+        val analyzer = StreamingTrackAnalyzer(queenMary = demand.rhythmRequired)
         val limitUs = (if (wholeTrack) NativeAnalysisPolicy.MaxTrackMs else NativeAnalysisPolicy.HeadMs) * 1_000L
         val resampler = MonoResampler()
         var lastPolicyCheck = -1000L
         var totalMs = 0L
+        var rhythmWindowDone = false
+        var rhythmPreview: TrackAnalysis? = null
         val owner = currentCoroutineContext()
         val outcome = StreamPcmDecoder.decode(
-            dataSourceFactory(), uri, key, limitUs,
+            dataSourceFactory(), id.uri, id.cacheKey, limitUs,
             onDuration = { durationUs -> totalMs = minOf(durationUs, limitUs) / 1_000L },
         ) { pcm, channels, sampleRate, presentationUs ->
             val now = android.os.SystemClock.elapsedRealtime()
@@ -269,7 +332,15 @@ class CrossmixAnalysisRepository(
             }
             resampler.push(pcm, channels, sampleRate, analyzer)
             progress.decodedUs = presentationUs
-            if (partial.subscriptionCount.value > 0 && now - progress.lastPreviewAt >= PreviewEveryMs) {
+            if (demand.rhythmRequired && !rhythmWindowDone && analyzer.analyzedMs >= 20_000L) {
+                rhythmWindowDone = true
+                rhythmPreview = analyzer.finish(false, resampler.measuredPeakLevels())
+                rhythmPreview?.takeIf { it.isBeatReliable }?.let {
+                    keep(id, it)
+                    partial.value = it
+                }
+            }
+            if (!demand.rhythmRequired && partial.subscriptionCount.value > 0 && now - progress.lastPreviewAt >= PreviewEveryMs) {
                 progress.lastPreviewAt = now
                 analyzer.preview(totalMs)?.let { partial.value = it }
             }
@@ -281,7 +352,7 @@ class CrossmixAnalysisRepository(
         owner.ensureActive()
         // Do not mark the capped 15-minute head of a longer recording as the real tail.
         if (!NativeAnalysisPolicy.usable(analysis, wholeTrack)) error("audio ended before the requested coverage")
-        return analysis
+        return NativeAnalysisPolicy.mergeEvidence(rhythmPreview, analysis)
     }
 
     private fun write(id: Identity, analysis: TrackAnalysis) = runCatching {

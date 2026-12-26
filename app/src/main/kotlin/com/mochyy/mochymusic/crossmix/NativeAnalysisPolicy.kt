@@ -33,6 +33,38 @@ internal object NativeAnalysisPolicy {
         existing != null && (existing.complete && !candidate.complete ||
             existing.complete == candidate.complete && existing.analyzedMs > candidate.analyzedMs)
 
+    /** Full structure can be retained even when the rhythm was recovered from a shorter,
+     * independently observed contiguous head. The beat array itself bounds rhythm coverage. */
+    fun mergeEvidence(existing: TrackAnalysis?, candidate: TrackAnalysis): TrackAnalysis {
+        if (existing == null) return candidate
+        val structural = if (preferExisting(existing, candidate)) existing else candidate
+        val rhythm = when {
+            existing.isBeatReliable && !candidate.isBeatReliable -> existing
+            candidate.isBeatReliable && !existing.isBeatReliable -> candidate
+            existing.isBeatReliable && candidate.isBeatReliable -> {
+                val disagree = kotlin.math.abs(existing.bpm!! - candidate.bpm!!) > existing.bpm * .04f
+                if (disagree && existing.queenMaryRhythm != candidate.queenMaryRhythm)
+                    if (existing.queenMaryRhythm) existing else candidate
+                else if (existing.beatsMs.last() > candidate.beatsMs.last()) existing else candidate
+            }
+            else -> structural
+        }
+        val reviewed = existing.queenMaryReviewed || candidate.queenMaryReviewed
+        if (rhythm === structural && structural.queenMaryReviewed == reviewed) return structural
+        return structural.copy(bpm = rhythm.bpm, bpmConfidence = rhythm.bpmConfidence,
+            beatsMs = rhythm.beatsMs, barBeats = rhythm.barBeats, sectionBars = rhythm.sectionBars,
+            queenMaryRhythm = rhythm.queenMaryRhythm, queenMaryReviewed = reviewed)
+    }
+
+    fun rhythmUsable(analysis: TrackAnalysis?, wholeTrack: Boolean, required: Boolean): Boolean =
+        usable(analysis, wholeTrack) && (!required || analysis?.isBeatReliable == true)
+
+    const val PlaybackHeadMs = 30_000L
+    const val MinPlaybackHeadMs = 15_000L
+    fun playbackWindowValid(count: Int, rate: Int, startMs: Long): Boolean =
+        rate in 8_000..192_000 && startMs == 0L &&
+            count.toLong() * 1000 / rate in MinPlaybackHeadMs..PlaybackHeadMs
+
     fun wholeStream(reachedEnd: Boolean, durationUs: Long, lastUs: Long): Boolean =
         reachedEnd && lastUs >= 0 && (durationUs <= 0 || lastUs >= durationUs - 3_000_000L)
 
@@ -74,14 +106,18 @@ internal object NativeAnalysisPolicy {
 
 /** One bounded lease per source, joining head/whole requests. The final interested consumer owns cancellation. */
 internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
-    internal class Demand(whole: Boolean, editor: Boolean) {
+    internal class Demand(whole: Boolean, editor: Boolean, rhythm: Boolean = false) {
         @Volatile var wholeTrack = whole
             private set
         @Volatile var forEditor = editor
             private set
+        @Volatile var rhythmRequired = rhythm
+            private set
+        @Volatile var executedRhythm: Boolean? = null
         @Volatile var executedWhole: Boolean? = null
         @Volatile var executedEditor: Boolean? = null
-        fun update(whole: Boolean, editor: Boolean) {
+        fun update(whole: Boolean, editor: Boolean, rhythm: Boolean) {
+            rhythmRequired = rhythm
             wholeTrack = whole
             forEditor = editor
         }
@@ -89,30 +125,31 @@ internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
 
     class Lease<T> internal constructor(
         val key: String, val demand: Demand, val work: T, val joined: Boolean,
-        internal val wantsWhole: Boolean, internal val wantsEditor: Boolean,
+        internal val wantsWhole: Boolean, internal val wantsEditor: Boolean, internal val wantsRhythm: Boolean,
     ) {
         internal var released = false
     }
     private class Entry<T>(
         val demand: Demand, val work: T,
-        var waiters: Int = 1, var wholeWaiters: Int, var editorWaiters: Int,
+        var waiters: Int = 1, var wholeWaiters: Int, var editorWaiters: Int, var rhythmWaiters: Int,
     )
     private val entries = mutableMapOf<String, Entry<T>>()
 
-    @Synchronized fun acquire(key: String, whole: Boolean, editor: Boolean, create: (Demand) -> T): Lease<T>? {
+    @Synchronized fun acquire(key: String, whole: Boolean, editor: Boolean, rhythm: Boolean = false, create: (Demand) -> T): Lease<T>? {
         val prior = entries[key]
         if (prior != null) {
             prior.waiters++
             if (whole) prior.wholeWaiters++
             if (editor) prior.editorWaiters++
-            prior.demand.update(prior.wholeWaiters > 0, prior.editorWaiters > 0)
-            return Lease(key, prior.demand, prior.work, true, whole, editor)
+            if (rhythm) prior.rhythmWaiters++
+            prior.demand.update(prior.wholeWaiters > 0, prior.editorWaiters > 0, prior.rhythmWaiters > 0)
+            return Lease(key, prior.demand, prior.work, true, whole, editor, rhythm)
         }
         if (entries.size >= capacity) return null
-        val demand = Demand(whole, editor)
+        val demand = Demand(whole, editor, rhythm)
         val work = create(demand)
-        entries[key] = Entry(demand, work, wholeWaiters = if (whole) 1 else 0, editorWaiters = if (editor) 1 else 0)
-        return Lease(key, demand, work, false, whole, editor)
+        entries[key] = Entry(demand, work, wholeWaiters = if (whole) 1 else 0, editorWaiters = if (editor) 1 else 0, rhythmWaiters = if (rhythm) 1 else 0)
+        return Lease(key, demand, work, false, whole, editor, rhythm)
     }
 
     /** Returns the work to cancel only when no other caller is waiting for this exact demand. */
@@ -123,9 +160,10 @@ internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
         if (current.demand !== lease.demand) return null
         if (lease.wantsWhole) current.wholeWaiters--
         if (lease.wantsEditor) current.editorWaiters--
+        if (lease.wantsRhythm) current.rhythmWaiters--
         if (--current.waiters != 0) {
             // The editor's privilege must not survive its own cancellation.
-            current.demand.update(current.wholeWaiters > 0, current.editorWaiters > 0)
+            current.demand.update(current.wholeWaiters > 0, current.editorWaiters > 0, current.rhythmWaiters > 0)
             return null
         }
         entries.remove(lease.key)
@@ -162,4 +200,20 @@ internal class NativeAnalysisRetryGate(
     }
 
     @Synchronized fun completed(key: String) { interrupted.remove(key) }
+}
+
+/** Bounded low-quality recovery, keyed by source identity. Never loop on an unmetered source. */
+internal class NativeRhythmRetryGate(private val capacity: Int = 128, private val intervalMs: Long = 10 * 60_000L) {
+    private data class Attempt(val time: Long, val count: Int)
+    private val attempts = LinkedHashMap<String, Attempt>()
+    @Synchronized fun allows(key: String, now: Long): Boolean {
+        val previous = attempts[key] ?: return true
+        return previous.count < 2 && (now < previous.time || now - previous.time >= intervalMs)
+    }
+    @Synchronized fun begin(key: String, now: Long) {
+        val count = (attempts.remove(key)?.count ?: 0) + 1
+        attempts[key] = Attempt(now, count)
+        if (attempts.size > capacity) attempts.remove(attempts.entries.first().key)
+    }
+    @Synchronized fun recovered(key: String) { attempts.remove(key) }
 }

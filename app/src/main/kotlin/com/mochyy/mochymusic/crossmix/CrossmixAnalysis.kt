@@ -37,6 +37,10 @@ data class TrackAnalysis(
     /** Observed absolute level per fully covered second (0..1), separate from normalized display energy.
      * Streaming mono DSP uses peak frame RMS; the playback repository stores stricter per-channel sample peaks. */
     val peakRms: FloatArray = FloatArray(0),
+    /** The observed beat array was selected from the QM/Kotlin evidence fusion. */
+    val queenMaryRhythm: Boolean = false,
+    /** Native candidate was actually computed and checked, including when Kotlin won. */
+    val queenMaryReviewed: Boolean = false,
 ) {
     val beatMs: Float? get() = bpm?.let { 60_000f / it }
 
@@ -150,6 +154,7 @@ data class TrackAnalysis(
         val period = (count * sxy - sx * sy) / denominator
         val intercept = (sy - period * sx) / count
         if (period <= 200.0 || period >= 1_500.0) return null
+        if (ms < beatsMs.first() - period || ms > beatsMs.last() + period) return null
         return LocalGrid(firstBeatMs = intercept, periodMs = period, firstIndex = from)
     }
 
@@ -186,7 +191,11 @@ data class Vibe(
     val minor: Boolean,
 )
 
-class StreamingTrackAnalyzer {
+class StreamingTrackAnalyzer(private val queenMary: Boolean = false) {
+    private val rhythmPcm = if (queenMary) FloatArray(QoreRhythmEngine.WindowSamples) else null
+    private var rhythmPcmCount = 0
+    private var nativeCount = -1
+    private var nativeCandidate: LongArray? = null
     // the last FrameSize samples, written round and round; read oldest-first for each frame
     private val ring = FloatArray(FrameSize)
     private var writeIndex = 0
@@ -214,6 +223,13 @@ class StreamingTrackAnalyzer {
 
     /** samples are mono at SampleRate */
     fun feed(samples: FloatArray, count: Int) {
+        rhythmPcm?.let { pcm ->
+            val copy = minOf(count, pcm.size - rhythmPcmCount)
+            if (copy > 0) {
+                System.arraycopy(samples, 0, pcm, rhythmPcmCount, copy)
+                rhythmPcmCount += copy
+            }
+        }
         for (i in 0 until count) {
             ring[writeIndex] = samples[i]
             writeIndex = (writeIndex + 1) and (FrameSize - 1)
@@ -257,8 +273,26 @@ class StreamingTrackAnalyzer {
         if (frames < FramesPerSecondF * 8) return null
 
         val onset = onsetEnvelope(flux.toArray())
-        val tempo = estimateTempo(onset)
-        val beats = tempo?.let { trackBeats(onset, it.first) } ?: LongArray(0)
+        var selectedQm = false
+        var tempo = estimateTempo(onset)
+        var beats = tempo?.let { trackBeats(onset, it.first) } ?: LongArray(0)
+        rhythmPcm?.let { pcm ->
+            if (nativeCount != rhythmPcmCount) {
+                nativeCandidate = QoreRhythmEngine.detect(pcm.copyOf(rhythmPcmCount))
+                nativeCount = rhythmPcmCount
+            }
+            val headMs = rhythmPcmCount * 1000L / SampleRate
+            val candidate = nativeCandidate?.let {
+                QoreRhythmEngine.fuse(it, beats, onset, { frameToMs(it.toFloat()) }, headMs, rms.toArray())
+            }
+            // A short observed head must not replace an otherwise valid whole rhythm map.
+            if (candidate != null && (analyzedMs <= headMs + 100 || tempo?.second?.let { it < .35f } != false ||
+                    beats.size < 16 || tempo?.first?.let { abs(candidate.bpm - it) > it * .04f } == true)) {
+                selectedQm = true
+                tempo = candidate.bpm to candidate.confidence
+                beats = candidate.beats
+            }
+        }
         val lowArray = low.toArray()
         val rmsArray = rms.toArray()
         val centroidArray = centroid.toArray()
@@ -303,6 +337,8 @@ class StreamingTrackAnalyzer {
             vocal = vocal,
             waveform = waveform,
             peakRms = observedPeakLevels ?: absolutePeakRms(rmsArray),
+            queenMaryRhythm = selectedQm,
+            queenMaryReviewed = nativeCandidate != null,
         )
     }
 

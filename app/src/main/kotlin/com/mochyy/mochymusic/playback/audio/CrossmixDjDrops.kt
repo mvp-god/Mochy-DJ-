@@ -26,7 +26,11 @@ internal object CrossmixDjDrops {
         val durationMs: Int,
         val bursts: Int,
         val noiseMix: Float,
-    )
+    ) {
+        /** These fill patterns require a proven local pulse. Sweeps, chimes and impacts do not. */
+        val requiresGrid get() = id in rhythmicIds
+    }
+    private val rhythmicIds = setOf("latin_timbale_fill", "latin_clave_lift")
 
     /** 24 original non-vocal procedural drop presets across all 5 families. */
     val bank: List<DropPreset> = listOf(
@@ -69,7 +73,7 @@ internal object CrossmixDjDrops {
         isSessionOpening: Boolean,
     ): Boolean {
         if (clockSpeechActive) return false
-        if (isSessionOpening) return true
+        if (isSessionOpening) return !vocalActive
         return !vocalActive && transitionsSinceLastDrop >= 3
     }
 
@@ -127,7 +131,7 @@ internal class RenderDrop(
     @Volatile private var squares = 0.0
     val rms get() = kotlin.math.sqrt(squares / cursor.coerceAtLeast(1)).toFloat()
 
-    fun openingSample(outputFrame: Long, outputRate: Int): Float {
+    fun openingSample(outputFrame: Long, outputRate: Int, intensity: Float = 1f): Float {
         val position = outputFrame * rate.toDouble() / outputRate
         val index = position.toInt()
         if (index >= pcm.lastIndex) {
@@ -135,12 +139,17 @@ internal class RenderDrop(
             return 0f
         }
         val interpolated = pcm[index] + (pcm[index + 1] - pcm[index]) * (position - index).toFloat()
-        val value = interpolated * 0.8f * min(1f, (pcm.size - index) * 200f / rate)
+        val value = interpolated * 0.8f * intensity * min(1f, (pcm.size - index) * 200f / rate)
         peak = maxOf(peak, kotlin.math.abs(value))
         squares += value.toDouble() * value * rate / outputRate
         cursor = index
         return value
     }
+
+    private val outputMeter = CrossmixMasterBalance.Meter()
+    val outputPeak get() = outputMeter.peak
+    val outputRms get() = outputMeter.rms
+    fun observeOutput(value: Float) { outputMeter.observe(value) }
 
     fun sample(frame: Int, level: Float): Float {
         if (frame < cursor || complete) return 0f
