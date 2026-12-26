@@ -137,7 +137,8 @@ class CrossmixAnalysisRepository(
                                     failures.put(id.mediaId, "rhythm recovery bounded: low confidence")
                                     return@useAnalysisSlot cached
                                 }
-                                val priorityWork = rhythmRequired || earlyHead
+                                // A reliable-head request necessarily requires rhythm; consult the shared demand, not the first caller.
+                                val priorityWork = rhythm
                                 if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor, priority = priorityWork)) {
                                     QoreNativeAnalysisDiagnostics.policySkip()
                                     failures.put(id.mediaId, "budget_paused")
@@ -376,7 +377,7 @@ class CrossmixAnalysisRepository(
                 if (!PlaybackWorkBudget.nativeAnalysisAllowed(
                         context,
                         demand.forEditor,
-                        priority = demand.rhythmRequired || demand.earlyReturnOnReliableHead,
+                        priority = demand.rhythmRequired,
                     )
                 ) throw BudgetStopped()
                 priority(demand.forEditor)
