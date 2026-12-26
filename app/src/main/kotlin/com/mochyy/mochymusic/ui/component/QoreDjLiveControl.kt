@@ -288,7 +288,10 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { previewMode = QoreDjPreviewMode.SOLO }) {
-                        Text(if (previewMode == QoreDjPreviewMode.SOLO) "[SOLO]" else "SOLO")
+                        Text(
+                            if (previewMode == QoreDjPreviewMode.SOLO) t("[Atenuado -14 dB]", "[Ducked -14 dB]")
+                            else t("Atenuado (-14 dB)", "Ducked (-14 dB)"),
+                        )
                     }
                     TextButton(onClick = { previewMode = QoreDjPreviewMode.OVER_MUSIC }) {
                         Text(

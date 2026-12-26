@@ -149,12 +149,12 @@ object CrossmixPlanner {
             if (live) {
                 val energy = out?.vibe?.energy ?: 0.5f
                 val delta = (inc?.vibe?.energy ?: 0.5f) - energy
-                val heardSignatures = history.count { it.isPerformance }
                 val options = buildMap {
                     put(CrossmixStyle.AtmosphericDrop, if (energy < CalmEnergy) 2f else 1f)
                     put(CrossmixStyle.SignatureEchoDrop, 1f)
                     put(CrossmixStyle.ReverseCymbal, if (delta > 0.18f) 2f else 0.7f)
-                    if (heardSignatures >= 3) {
+                    // P03-A04: Enable non-grid continuous DJ families immediately after the first mix (no 3-mix lock).
+                    if (history.isNotEmpty()) {
                         put(CrossmixStyle.ReverbWash, 1.15f)
                         put(CrossmixStyle.FilterSweep, 1.1f)
                         put(CrossmixStyle.Downlifter, if (delta < -0.1f) 1.6f else 0.95f)

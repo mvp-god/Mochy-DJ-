@@ -13,22 +13,57 @@ package com.mochyy.mochymusic.playback.dj
  */
 internal object FmSessionSyncPolicy {
     const val RealSessionIdleMs = 15 * 60_000L
+    const val ExplicitUserResumeMinMs = 1_500L
     const val FishServiceMarginMs = 12_000L
+    const val FishMinStageTimeoutMs = 25_000L
+    const val FishMaxStageTimeoutMs = 35_000L
+    const val FishProgressiveReadyTimeoutMs = 28_000L
+    const val FishNormalReadTimeoutSec = 28L
+    const val FishNormalCallTimeoutSec = 40L
+    const val FishOptionalReadTimeoutSec = 30L
+    const val FishOptionalCallTimeoutSec = 36L
 
     /**
-     * Brief pauses are silent. A contextual return announcement is eligible only
-     * after a genuine long idle, a calendar day change, or idle task removal.
+     * Non-explicit pauses (< 15 min on the same day) remain silent.
+     * Explicit user pauses (>= 1.5 s), genuine long idle (>= 15 min), calendar day changes,
+     * or idle task removal trigger a contextual return announcement (P05-A04).
      */
     fun shouldTriggerResumeReply(
         pauseDurationMs: Long,
         sameEntry: Boolean,
         crossDay: Boolean,
         taskRemovedWhileIdle: Boolean,
+        explicitUserPause: Boolean = false,
     ): Boolean {
         if (!sameEntry) return false
         if (taskRemovedWhileIdle || crossDay) return true
+        if (explicitUserPause) return pauseDurationMs >= ExplicitUserResumeMinMs
         return pauseDurationMs >= RealSessionIdleMs
     }
+
+    /**
+     * Bounded percentile latency budget for Fish Audio pre-staging (P05-A02).
+     * Adapts from observed TTFirstByte samples (e.g. 5s / 14s / 25s) within [25s, 35s].
+     */
+    fun adaptiveLatencyBudgetMs(recentFirstByteMs: List<Long>): Long {
+        val valid = recentFirstByteMs.filter { it in 100L..60_000L }.sorted()
+        if (valid.isEmpty()) return FishMinStageTimeoutMs
+        val p85 = valid[((valid.size - 1) * 85) / 100]
+        return (p85 + 10_000L).coerceIn(FishMinStageTimeoutMs, FishMaxStageTimeoutMs)
+    }
+
+    /**
+     * Unified cloud pre-stage gate (P05-A01/A02): aligns RadioDj's 12s normal-mode runway
+     * and priority LIGHT-thermal allowance with DjVoice.stageUpcoming.
+     */
+    fun mayStageCloudSong(
+        mode: String,
+        remainingMs: Long,
+        priorityBudgetAllowed: Boolean,
+        unmetered: Boolean,
+        minWindowMs: Long = FishServiceMarginMs,
+        maxWindowMs: Long = 65_000L,
+    ): Boolean = mode == "auto" && priorityBudgetAllowed && unmetered && remainingMs in minWindowMs..maxWindowMs
 
     /**
      * Preserves an already-staged or in-flight next-song Fish synthesis across

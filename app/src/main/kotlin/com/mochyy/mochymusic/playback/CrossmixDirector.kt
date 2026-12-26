@@ -127,6 +127,11 @@ class CrossmixDirector(
     @Volatile private var waitingForArm = false
     private var openingDone = false
     private var lastOpeningPresetId: String? = null
+    private val recentDropIds = ArrayDeque<String>()
+    private fun rememberDrop(id: String) {
+        recentDropIds.addLast(id)
+        while (recentDropIds.size > 8) recentDropIds.removeFirst()
+    }
     private var clipToken = 0L
     private var phraseToken = 0L
     private var lastPhraseEnd = -1L
@@ -218,9 +223,17 @@ class CrossmixDirector(
         if (!openingDone && !fx.openingActive && fx.canRender && !mixerSettings.dropMuted && (localVocal == null || localVocal < .55f)) {
             // Unknown voice is not evidence of a silent vocalist: keep this original cue modest.
             val openingFamily = CrossmixDjDrops.Family.IDENTITY
-            val preset = CrossmixDjDrops.selectPreset(openingFamily, lastOpeningPresetId, (sessionId + dropIndex).toInt())
+            val preset = CrossmixDjDrops.selectWeightedPreset(
+                family = openingFamily,
+                recentIds = recentDropIds.toList() + listOfNotNull(lastOpeningPresetId),
+                energy = intensity.coerceIn(0f, 1f),
+                vocalBusy = (localVocal ?: 0f) >= 0.45f,
+                beatMatched = cached?.isBeatReliable == true,
+                seed = (sessionId + dropIndex).toInt(),
+            )
             if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * if (localVocal == null) .85f else 1f)) {
                 lastOpeningPresetId = preset.id
+                rememberDrop(preset.id)
                 recordHistory("opening:${preset.id}")
             }
         }
@@ -1524,7 +1537,9 @@ class CrossmixDirector(
             speechBusy = live && host.speechAudible(),
             intensity = intensity,
             contextualDrop = true,
-        )
+            recentDropIds = recentDropIds.toList(),
+            sessionSeed = sessionId.toInt(),
+        ).also { it.dropPresetId?.let(::rememberDrop) }
 
     private fun stillCurrent(player: ExoPlayer, item: MediaItem): Boolean =
         host.currentPlayer === player && player.currentMediaItem?.mediaId == item.mediaId
@@ -1575,6 +1590,8 @@ class CrossmixDirector(
             speechBusy: Boolean,
             intensity: Float = 1f,
             contextualDrop: Boolean = false,
+            recentDropIds: Collection<String> = emptyList(),
+            sessionSeed: Int = 0,
         ): CrossmixTransitionAudioProcessor.Script {
             val allowDrop = if (contextualDrop) {
                 CrossmixDjDrops.shouldTriggerContextual(
@@ -1596,8 +1613,14 @@ class CrossmixDirector(
                 dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null && allowDrop)
                     CrossmixDjDrops.Family.entries.let { families ->
                         val family = families[dropIndex % families.size]
-                        val choices = CrossmixDjDrops.bank.filter { it.family == family && (plan.beatMatched || !it.requiresGrid) }
-                        choices[(dropIndex / families.size) % choices.size].id
+                        CrossmixDjDrops.selectWeightedPreset(
+                            family = family,
+                            recentIds = recentDropIds,
+                            energy = plan.energy,
+                            vocalBusy = plan.vocalSafe && plan.beatMatched,
+                            beatMatched = plan.beatMatched,
+                            seed = (dropIndex * 31 + sessionSeed),
+                        ).id
                     } else null,
                 voicePresence = if (plan.vocalSafe && plan.beatMatched) "present" else "unknown",
                 djIntensity = intensity,

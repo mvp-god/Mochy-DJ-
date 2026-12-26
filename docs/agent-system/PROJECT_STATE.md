@@ -373,3 +373,11 @@ New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f342667582794
 - **Deferred / Partial**: Vocal DJ drops remain `PARTIAL_INSTRUMENTAL_SYNTH_ONLY`; real-time neural stem separation remains deferred.
 - **Local JVM Verification**: **112/112 tests passed** (`QoreDjDynamicMixerAudioTest` 24 + `QoreDjProPcmAudioTest` 24 + `CrossmixSessionLayerPcmTest` 14 + `CrossmixBeatPlayerAndBalanceTest` 6 + `QoreDjProSessionPolicyTest` 20 + `CrossmixRecoveryTest` 8 + `CrossmixPerformancePolicyTest` 8 + `CrossmixDjBrainTest` 8); 0/26 protected files modified; 0 ONNX files.
 - **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,528` tests) and physical Android listening/thermal validation.
+
+
+## HiQore Music 3.5.6 — DJ QORE Signature Sound & Lyra Recovery (2026-12-26)
+- **Base**: Signed 3.5.5 `hiqore-music-3.5.5-dj-qore-audio-recovery` (`9f5a6356622466e6fcd79b33529b14799f9a7625`, run `51970248115`, 1,535 tests).
+- **Branch**: `hiqore-music-3.5.6-dj-qore-signature-lyra-recovery` | `versionName = 3.5.6` | `versionCode = 30426`.
+- **Implemented**: P01–P07 complete (see [3.5.6 handoff](3.5.6-handoff.md) and [SFX licenses](dj-qore-sfx-licenses.md)). Independent audit by Neo caught and resolved 4 runtime bugs (`FishVoiceTransport` timeouts, `RadioDj.playPrepared` clock window guards, `clockStageJob` cleanup, `CrossmixDirector` weighted drop wiring) plus 2 compile errors before push.
+- **Protected Invariants**: 0/26 protected files modified (21 Antigravity Liquid Glass + 5 Lyra files), version-only `app/build.gradle.kts`, 0 ONNX files, QM-DSP `SHA256SUMS` intact.
+- **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,548` tests, `QoreDjSignatureAndLyraRecoveryTest >= 13`) and physical Android listening, Fish network latency, and thermal soak validation.

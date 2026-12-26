@@ -78,12 +78,34 @@ internal object PlaybackWorkBudget {
         return memorySafe
     }
 
+    /**
+     * P04-A03: Separate central playback work (confirmed A/B rhythm head for DJ QORE/CrossMix
+     * and short Fish voice pre-staging) from speculative prefetch/ranking.
+     * Under LIGHT pressure (e.g. rawThermal == 0 with advisory 39.5°C battery), allow bounded
+     * single-slot priority work when not in battery saver and memory is healthy.
+     * MODERATE/SEVERE (>= 2), battery saver, or low memory always block it.
+     */
+    fun priorityPlaybackWorkAllowed(pressure: Pressure, memorySafe: Boolean = true): Boolean =
+        memorySafe && !pressure.saver && pressure.effectiveThermal <= 1 && (pressure.rawThermal ?: 0) <= 1
+
+    fun priorityVoiceStageAllowed(context: Context): Boolean {
+        val snap = snapshot(context)
+        return priorityPlaybackWorkAllowed(snap.pressure, memoryAllowsNativeWork(context))
+    }
+
     /** A user-opened editor is not speculative, but still yields to severe pressure/low memory. */
-    fun nativeAnalysisAllowed(context: Context, explicit: Boolean): Boolean {
-        val budget = current(context)
+    fun nativeAnalysisAllowed(context: Context, explicit: Boolean, priority: Boolean = false): Boolean {
+        val snap = snapshot(context)
+        val memSafe = memoryAllowsNativeWork(context)
+        val budget = snap.budget
+        val nonEditorAllowed = if (priority) {
+            priorityPlaybackWorkAllowed(snap.pressure, memSafe)
+        } else {
+            budget.audioPrefetch
+        }
         return NativeAnalysisPolicy.allowed(
-            budget.audioPrefetch, budget.studioSearches > 0, explicit,
-            speechBusy, lyraSettingsOpen, memoryAllowsNativeWork(context),
+            nonEditorAllowed, budget.studioSearches > 0, explicit,
+            speechBusy, lyraSettingsOpen, memSafe,
         )
     }
 

@@ -38,7 +38,8 @@ class FmLiveRecoveryTest {
         assertTrue(scheduler.select(0L, ready, true, urgentClock = true).isEmpty())
         val plan = scheduler.select(3000L, ready, false, urgentClock = true)
         assertEquals(listOf(FmIntervention.HOUR), plan)
-        assertFalse(session.permits(plan, true, true, true))
+        // P06-A02: In DJ QORE Clock Only, scheduled HOUR is permitted even while live FX are active.
+        assertTrue(session.permits(plan, true, true, true))
         assertTrue(session.permits(plan, true, true, false))
         assertFalse(session.permits(plan, false, true, false))
         assertFalse(session.permits(plan, true, false, false))

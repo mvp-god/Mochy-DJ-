@@ -58,8 +58,15 @@ internal class FmVoiceSession(private val replies: LyraReplyQueue) {
     fun offer(text: String, now: Long): Boolean =
         FmClockOnlyPolicy.allowsAutomaticReply(profile) && replies.offer(text, now)
 
-    fun permits(plan: List<FmIntervention>, enabled: Boolean, clockEnabled: Boolean, fxBusy: Boolean): Boolean =
-        plan.isNotEmpty() && (!live || !fxBusy) &&
-            plan.all { FmClockOnlyPolicy.allowsIntervention(it, profile, enabled) &&
-                (it != FmIntervention.HOUR || clockEnabled) }
+    fun permits(plan: List<FmIntervention>, enabled: Boolean, clockEnabled: Boolean, fxBusy: Boolean): Boolean {
+        if (plan.isEmpty()) return false
+        val allAllowed = plan.all {
+            FmClockOnlyPolicy.allowsIntervention(it, profile, enabled) &&
+                (it != FmIntervention.HOUR || clockEnabled)
+        }
+        if (!allAllowed) return false
+        // P06-A02: In DJ QORE (Clock Only), scheduled HOUR must NEVER be postponed by liveFxBusy.
+        if (live && plan.all { it == FmIntervention.HOUR }) return true
+        return !live || !fxBusy
+    }
 }

@@ -96,11 +96,152 @@ internal object CrossmixDjDrops {
         family: Family,
         lastPresetId: String?,
         seed: Int,
+    ): DropPreset = selectWeightedPreset(
+        family = family,
+        recentIds = if (lastPresetId != null) listOf(lastPresetId) else emptyList(),
+        energy = 0.7f,
+        vocalBusy = false,
+        seed = seed,
+    )
+
+    /**
+     * P03-A01: Bag-without-replacement selection by family, energy, and vocal safety.
+     * Never repeats any compatible candidate until the eligible pool is exhausted.
+     */
+    fun selectWeightedPreset(
+        family: Family?,
+        recentIds: Collection<String>,
+        energy: Float,
+        vocalBusy: Boolean,
+        seed: Int,
+        beatMatched: Boolean = true,
     ): DropPreset {
-        val candidates = bank.filter { it.family == family && it.id != lastPresetId }
-            .ifEmpty { bank.filter { it.id != lastPresetId } }
-            .ifEmpty { bank }
-        return candidates[(seed and Int.MAX_VALUE) % candidates.size]
+        val recent = recentIds.toSet()
+        val basePool = bank.filter { p ->
+            (family == null || p.family == family) &&
+                (beatMatched || !p.requiresGrid) &&
+                (!vocalBusy || p.family == Family.CHILL || p.family == Family.IDENTITY || p.bursts <= 2)
+        }.ifEmpty {
+            if (family != null) bank.filter { it.family == family && (beatMatched || !it.requiresGrid) } else bank
+        }.ifEmpty { bank }
+        val fresh = basePool.filter { it.id !in recent }.ifEmpty {
+            bank.filter { it.id !in recent }.ifEmpty { basePool }
+        }
+        val preferred = if (energy < 0.45f) {
+            fresh.filter { it.family == Family.CHILL || it.family == Family.IDENTITY }.ifEmpty { fresh }
+        } else {
+            fresh
+        }
+        return preferred[(seed and Int.MAX_VALUE) % preferred.size]
+    }
+
+    // ── P02-A03/A04: Pure-Kotlin lazy, bounded (<= 6 MiB) WAV PCM16 Signature Sound Bank ──
+    private const val MaxDecodedCacheBytes = 6 * 1024 * 1024
+    @Volatile private var assetLoader: ((String) -> ByteArray?)? = null
+    private val decodedCache = object : LinkedHashMap<String, FloatArray>(32, 0.75f, true) {
+        private var cachedBytes = 0
+        override fun put(key: String, value: FloatArray): FloatArray? {
+            val prev = super.put(key, value)
+            if (prev != null) cachedBytes -= prev.size * 4
+            cachedBytes += value.size * 4
+            val it = entries.iterator()
+            while (cachedBytes > MaxDecodedCacheBytes && it.hasNext()) {
+                val eldest = it.next()
+                cachedBytes -= eldest.value.size * 4
+                it.remove()
+            }
+            return prev
+        }
+        override fun clear() {
+            super.clear()
+            cachedBytes = 0
+        }
+    }
+
+    /** Installs a custom asset byte reader (Android AssetManager or unit-test file reader). */
+    @Synchronized fun installAssetLoader(loader: ((String) -> ByteArray?)?) {
+        if (assetLoader !== loader) {
+            assetLoader = loader
+            decodedCache.clear()
+        }
+    }
+
+    /** Loads the original WAV one-shot from assets/dj_qore/sfx/<id>.wav, falling back to procedural synth. */
+    fun loadPcm(preset: DropPreset, sampleRate: Int): FloatArray {
+        val rate = sampleRate.coerceIn(8_000, 96_000)
+        val cacheKey = "${preset.id}@$rate"
+        synchronized(decodedCache) {
+            decodedCache[cacheKey]?.let { return it }
+        }
+        val wavBytes = assetLoader?.invoke("dj_qore/sfx/${preset.id}.wav")
+        val decoded = wavBytes?.let { decodeWavMono16(it, rate) } ?: synthesize(preset, rate)
+        synchronized(decodedCache) {
+            decodedCache[cacheKey] = decoded
+        }
+        return decoded
+    }
+
+    /** Minimal RIFF/WAVE PCM16 mono parser with linear resampling (zero external dependencies). */
+    internal fun decodeWavMono16(bytes: ByteArray, targetRate: Int): FloatArray? {
+        if (bytes.size < 44) return null
+        if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
+            bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte() ||
+            bytes[8] != 'W'.code.toByte() || bytes[9] != 'A'.code.toByte() ||
+            bytes[10] != 'V'.code.toByte() || bytes[11] != 'E'.code.toByte()
+        ) return null
+        fun u16(off: Int): Int = (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+        fun u32(off: Int): Int = u16(off) or (u16(off + 2) shl 16)
+        var pos = 12
+        var channels = 1
+        var srcRate = 48_000
+        var bits = 16
+        var dataOffset = -1
+        var dataSize = 0
+        while (pos + 8 <= bytes.size) {
+            val id = String(bytes, pos, 4, Charsets.US_ASCII)
+            val size = u32(pos + 4)
+            if (size < 0 || pos + 8 + size > bytes.size) break
+            if (id == "fmt " && size >= 16) {
+                val audioFmt = u16(pos + 8)
+                if (audioFmt != 1) return null
+                channels = u16(pos + 10).coerceIn(1, 2)
+                srcRate = u32(pos + 12).coerceIn(8_000, 96_000)
+                bits = u16(pos + 22)
+                if (bits != 16) return null
+            } else if (id == "data") {
+                dataOffset = pos + 8
+                dataSize = size
+                break
+            }
+            pos += 8 + size + (size and 1)
+        }
+        if (dataOffset < 0 || dataSize < 4) return null
+        val frameBytes = channels * 2
+        val srcFrames = dataSize / frameBytes
+        if (srcFrames <= 0) return null
+        val mono = FloatArray(srcFrames)
+        var p = dataOffset
+        for (i in 0 until srcFrames) {
+            var acc = 0f
+            for (ch in 0 until channels) {
+                val s = (bytes[p].toInt() and 0xFF) or (bytes[p + 1].toInt() shl 8)
+                acc += s / 32768f
+                p += 2
+            }
+            mono[i] = acc / channels
+        }
+        if (srcRate == targetRate) return mono
+        val dstFrames = ((srcFrames.toLong() * targetRate) / srcRate).toInt().coerceAtLeast(1)
+        val resampled = FloatArray(dstFrames)
+        val ratio = srcRate.toDouble() / targetRate.toDouble()
+        for (i in 0 until dstFrames) {
+            val srcPos = i * ratio
+            val idx = srcPos.toInt().coerceIn(0, srcFrames - 1)
+            val next = (idx + 1).coerceAtMost(srcFrames - 1)
+            val frac = (srcPos - idx).toFloat()
+            resampled[i] = mono[idx] + (mono[next] - mono[idx]) * frac
+        }
+        return resampled
     }
 
     /** Synthesizes a bounded mono PCM buffer with phase-accumulated family-distinct DSP outside the audio callback. */
@@ -188,7 +329,7 @@ internal class RenderDrop(
     val startFrame: Int,
     val rate: Int,
 ) {
-    private val pcm = CrossmixDjDrops.synthesize(preset, rate)
+    private val pcm = CrossmixDjDrops.loadPcm(preset, rate)
     val activeRms: Float = CrossmixMasterBalance.activeWindowRms(pcm, threshold = 0.01f).coerceAtLeast(0.08f)
     @Volatile var cursor = 0
         private set

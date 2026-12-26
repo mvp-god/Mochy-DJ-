@@ -1031,7 +1031,9 @@ class MusicService :
         djLive.value = next
         radioDj?.setDjLive(enabled)
         if (requested || crossmixDirectorInit) {
-            if (changed && enabled) restoreDjMixerSettings()
+            if (changed && enabled) {
+                restoreDjMixerSettings()
+            }
             crossmixDirector.intensity = djQoreIntensity.value
             crossmixDirector.updateMixerSettings(djMixerSettings.value)
             crossmixDirector.liveMode(enabled)
@@ -1416,6 +1418,10 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        val djAssets = applicationContext.assets
+        com.mochyy.mochymusic.playback.audio.CrossmixDjDrops.installAssetLoader { relPath ->
+            runCatching { djAssets.open(relPath).use { it.readBytes() } }.getOrNull()
+        }
 
         playerInitialized.value = false
 

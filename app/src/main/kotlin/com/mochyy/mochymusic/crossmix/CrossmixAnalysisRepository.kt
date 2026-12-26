@@ -137,7 +137,8 @@ class CrossmixAnalysisRepository(
                                     failures.put(id.mediaId, "rhythm recovery bounded: low confidence")
                                     return@useAnalysisSlot cached
                                 }
-                                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor)) {
+                                val priorityWork = rhythmRequired || earlyHead
+                                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, editor, priority = priorityWork)) {
                                     QoreNativeAnalysisDiagnostics.policySkip()
                                     failures.put(id.mediaId, "budget_paused")
                                     return@useAnalysisSlot null
@@ -255,7 +256,7 @@ class CrossmixAnalysisRepository(
             useAnalysisSlot {
                 val existing = getDiskOrMemory(id)
                 if (existing?.isBeatReliable == true && existing.queenMaryReviewed && existing.beatsMs.last() >= 14_000L) return@useAnalysisSlot existing
-                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false)) return@useAnalysisSlot null
+                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false, priority = true)) return@useAnalysisSlot null
                 val analyzer = StreamingTrackAnalyzer(queenMary = true)
                 val targetRate = StreamingTrackAnalyzer.SampleRate
                 val outputCount = (mono.size.toLong() * targetRate / sampleRate).toInt()
@@ -263,7 +264,7 @@ class CrossmixAnalysisRepository(
                 var offset = 0
                 while (offset < outputCount) {
                     currentCoroutineContext().ensureActive()
-                    if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false)) return@useAnalysisSlot null
+                    if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, false, priority = true)) return@useAnalysisSlot null
                     val count = minOf(buffer.size, outputCount - offset)
                     for (i in 0 until count) {
                         val position = (offset + i) * sampleRate.toDouble() / targetRate
@@ -372,7 +373,12 @@ class CrossmixAnalysisRepository(
             if (now - lastPolicyCheck >= 1000L) {
                 lastPolicyCheck = now
                 owner.ensureActive()
-                if (!PlaybackWorkBudget.nativeAnalysisAllowed(context, demand.forEditor)) throw BudgetStopped()
+                if (!PlaybackWorkBudget.nativeAnalysisAllowed(
+                        context,
+                        demand.forEditor,
+                        priority = demand.rhythmRequired || demand.earlyReturnOnReliableHead,
+                    )
+                ) throw BudgetStopped()
                 priority(demand.forEditor)
             }
             resampler.push(pcm, channels, sampleRate, analyzer)

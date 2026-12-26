@@ -154,6 +154,14 @@ internal object DjVoice {
     @Volatile private var speculativeCall: Call? = null
     @Volatile private var foregroundStream: ProgressiveFishStream? = null
     private val staged = FmCachedStage()
+    private val clockStaged = FmCachedStage()
+    private val recentFirstBytes = ArrayDeque<Long>(8)
+    @Synchronized internal fun recordFishFirstByte(ms: Long) {
+        if (ms !in 100L..60_000L) return
+        if (recentFirstBytes.size >= 8) recentFirstBytes.removeFirst()
+        recentFirstBytes.addLast(ms)
+    }
+    @Synchronized internal fun recentFishLatencies(): List<Long> = recentFirstBytes.toList()
     @Volatile private var retryAt = 0L
     private var retryVoice = ""
     private var retryModel = ""
@@ -226,13 +234,18 @@ internal object DjVoice {
     /** Cache first; a single authorized upcoming clip may be fetched on an unmetered
      * link with enough runway. Speculative bytes stay memory-only until ordinary use.
      * No fallback voice, automatic retry or metadata index for unplayed material. */
-    fun clearStage() = staged.clear()
+    fun clearStage(includeClock: Boolean = false) {
+        staged.clear()
+        if (includeClock) clockStaged.clear()
+    }
+    fun clearClockStage() = clockStaged.clear()
 
     suspend fun stageUpcoming(
         context: Context, message: String, personality: FmPersonality,
-        allowCloud: Boolean, remainingMs: Long,
+        allowCloud: Boolean, remainingMs: Long, isClock: Boolean = false,
     ) {
-        val token = staged.begin()
+        val targetStage = if (isClock) clockStaged else staged
+        val token = targetStage.begin()
         withContext(Dispatchers.IO) {
             // Actual voice preparation always wins if it already owns the provider.
             if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock()) return@withContext
@@ -248,7 +261,7 @@ internal object DjVoice {
                 val cacheKey = FishCachePolicy.key(m, id, spoken)
                 val store = cache(context)
                 store.readForStage(cacheKey)?.let {
-                    staged.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
+                    targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
                     return@withContext
                 }
                 // An oversized exact hit can be obtained from disk at playback.
@@ -257,15 +270,23 @@ internal object DjVoice {
                     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
                     manager.isActiveNetworkMetered.not()
                 }.getOrDefault(false)
-                if (!FmCachedStage.mayRequest(mode, remainingMs,
-                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.current(context).audioPrefetch, unmetered)) return@withContext
+                val priorityBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.priorityVoiceStageAllowed(context)
+                if (!FmSessionSyncPolicy.mayStageCloudSong(
+                        mode = mode,
+                        remainingMs = remainingMs,
+                        priorityBudgetAllowed = priorityBudget,
+                        unmetered = unmetered,
+                        minWindowMs = if (isClock) 10_000L else FmSessionSyncPolicy.FishServiceMarginMs,
+                    )
+                ) return@withContext
                 if (retryModel != m || retryVoice != id) { retryModel = m; retryVoice = id; retryAt = 0L }
                 if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)) return@withContext
                 val secret = key(context, "fish")
                 if (secret.isBlank()) return@withContext
                 var file: File? = null
                 try {
-                    withTimeout(10_000L) {
+                    val stageTimeoutMs = FmSessionSyncPolicy.adaptiveLatencyBudgetMs(recentFishLatencies())
+                    withTimeout(stageTimeoutMs) {
                         file = requestFish(context, m, id, spoken, secret, opening = true, speculative = true)
                         val clip = file ?: return@withTimeout
                         currentCoroutineContext().ensureActive()
@@ -275,7 +296,7 @@ internal object DjVoice {
                             model(pref) != m || pref.getString("fish_voice", "").orEmpty().trim() != id ||
                             FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false) != spoken) return@withTimeout
                         if (clip.length() in 4L..FmCachedStage.MaxBytes.toLong()) {
-                            staged.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
+                            targetStage.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
                         }
                     }
                 } catch (_: TimeoutCancellationException) {
@@ -366,7 +387,8 @@ internal object DjVoice {
                         } finally { if (!complete) found.forEach { removeTemporary(context,it) } }
                     }
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
-                    val anticipated = if (reuseCache) staged.takeClip(fullKey,SystemClock.elapsedRealtime()) else null
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    val anticipated = if (reuseCache) (clockStaged.takeClip(fullKey, nowElapsed) ?: staged.takeClip(fullKey, nowElapsed)) else null
                     val stagedFile=anticipated?.bytes?.let { bytes ->
                         val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
                         try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
@@ -593,8 +615,11 @@ internal object DjVoice {
                                     job.ensureActive()
                                     val count = input.read(buffer)
                                     if (count < 0) break
-                                    if (count > 0 && total == 0L && !speculative)
-                                        prefs(context).edit().putLong("fmVoiceFirstByteMs", SystemClock.elapsedRealtime() - started).apply()
+                                    if (count > 0 && total == 0L) {
+                                        val firstByteMs = SystemClock.elapsedRealtime() - started
+                                        recordFishFirstByte(firstByteMs)
+                                        if (!speculative) prefs(context).edit().putLong("fmVoiceFirstByteMs", firstByteMs).apply()
+                                    }
                                     total += count
                                     if (speculative && total > FmCachedStage.MaxBytes) throw StageClipTooLarge()
                                     check(total <= FishCachePolicy.MaxClip)
@@ -628,7 +653,10 @@ internal object DjVoice {
     private fun recordStreamMetrics(context: Context, stream: ProgressiveFishStream) {
         val editor = prefs(context).edit()
         if (stream.httpStatus > 0) editor.putInt("fmVoiceHttpStatus", stream.httpStatus)
-        if (stream.firstByteMs >= 0L) editor.putLong("fmVoiceFirstByteMs", stream.firstByteMs)
+        if (stream.firstByteMs >= 0L) {
+            recordFishFirstByte(stream.firstByteMs)
+            editor.putLong("fmVoiceFirstByteMs", stream.firstByteMs)
+        }
         if (stream.completionMs >= 0L) editor.putLong("fmVoiceCompleteMs", stream.completionMs)
         editor.apply()
     }
@@ -682,7 +710,7 @@ internal object DjVoice {
                 }
                 player.prepare()
                 // Never attenuate music while synthesis or decoder preparation is pending.
-                val ready = withTimeoutOrNull(if (progressiveStream != null) 12_000L else 6_000L) {
+                val ready = withTimeoutOrNull(if (progressiveStream != null) FmSessionSyncPolicy.FishProgressiveReadyTimeoutMs else 6_000L) {
                     while (player.playbackState != androidx.media3.common.Player.STATE_READY) {
                         player.playerError?.let { throw it }
                         check(player.playbackState != androidx.media3.common.Player.STATE_ENDED) { "Audio de voz vacío" }
@@ -715,7 +743,7 @@ internal object DjVoice {
                 player.volume = com.mochyy.mochymusic.playback.audio.FmMusicGain.master(masterGain())
                 player.play()
                 val startedAt = SystemClock.elapsedRealtime()
-                val monitor = FmSpeechProgress(startedAt, if (progressiveStream != null) 12_000L else 3_000L)
+                val monitor = FmSpeechProgress(startedAt, if (progressiveStream != null) FmSessionSyncPolicy.FishProgressiveReadyTimeoutMs else 3_000L)
                 var audibleAt = -1L
                 var announced = false
                 withTimeout(90_000L) {

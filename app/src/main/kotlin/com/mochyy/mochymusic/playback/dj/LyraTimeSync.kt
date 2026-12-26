@@ -10,7 +10,26 @@ import java.util.Calendar
  */
 internal object LyraTimeSync {
     const val PrestageLeadMs = 15_000L
+    const val DjAdaptivePrestageLeadMs = 30_000L
+    const val MaxPrestageLeadMs = 45_000L
     const val MaxInlineRefreshes = 1
+
+    /** Adaptive lead before the next scheduled minute boundary so Fish (14-25s) finishes before onset. */
+    fun adaptiveClockPrestageLeadMs(recentFirstByteMs: List<Long>, djMode: Boolean): Long {
+        val base = if (djMode) DjAdaptivePrestageLeadMs else 25_000L
+        val valid = recentFirstByteMs.filter { it in 100L..60_000L }.sorted()
+        if (valid.isEmpty()) return base
+        val p85 = valid[((valid.size - 1) * 85) / 100]
+        return (p85 + 12_000L).coerceIn(base, MaxPrestageLeadMs)
+    }
+
+    /**
+     * P06-A03: Strict minute-slot validation for DJ QORE Clock Only.
+     * The announcement must fire within [targetSlotWallMs, targetSlotWallMs + 60_000L).
+     * If preparation crosses into the next minute, discard rather than announcing stale time.
+     */
+    fun isSlotValidForDjClock(targetSlotWallMs: Long, nowWallMs: Long): Boolean =
+        nowWallMs >= targetSlotWallMs && nowWallMs < targetSlotWallMs + 60_000L
 
     /**
      * Returns the upcoming clock slot wall-clock timestamp (ms) when we are within
