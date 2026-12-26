@@ -59,6 +59,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var reservedSong: SongDraft? = null
     private var speculativeEntry: String? = null
     private var stagedHourSlot: Long = 0L
+    @Volatile private var lastPreloadCause: String = "idle"
+    internal fun lastPreloadDiagnostic(): String = lastPreloadCause
     private data class SongDraft(
         val fromKey: String, val mediaId: String, val title: String, val artist: String,
         val genre: String?, val hour: Int, val profile: FmPersonality, val remember: Boolean,
@@ -771,8 +773,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             reservedSong = SongDraft(key, next.mediaId, nextTitle, nextArtist, nextGenre, localHour,
                                 style, remember, phrasesEnabled, phrase, contextual, temporal, use, now + FmCachedStage.LifetimeMs)
                             // Same configured Fish auto policy and privacy, one opportunity per outgoing
-                            // entry. A miss or cancellation never schedules another speculative fetch.
-                            val allowCloud = remember && speculativeEntry != key && remaining >= 35_000L && budget.audioPrefetch
+                            // entry. In normal mode (!voiceSession.live), allow earlier pre-staging down to 12s
+                            // before CrossMix/end using shared read-only A/B analysis evidence.
+                            val minCloudWindowMs = if (!voiceSession.live) 12_000L else 35_000L
+                            val allowCloud = remember && speculativeEntry != key && remaining >= minCloudWindowMs && budget.audioPrefetch
+                            val nextIntroQuiet = quietWindow(next, 0L, 6_000L)
+                            lastPreloadCause = when {
+                                !allowCloud && !budget.audioPrefetch -> "deferred_budget"
+                                !allowCloud -> "cache_only_window"
+                                nextIntroQuiet == true -> "staged_intro_instrumental"
+                                nextIntroQuiet == false -> "staged_intro_vocal_aware"
+                                else -> "staged_upcoming_fish"
+                            }
                             if (allowCloud) speculativeEntry = key
                             stageJob = scope.launch {
                                 try {

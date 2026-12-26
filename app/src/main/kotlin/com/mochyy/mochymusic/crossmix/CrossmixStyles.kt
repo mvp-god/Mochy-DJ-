@@ -66,7 +66,7 @@ class FxParams {
         deck = Deck.Live; deckAmount = 0f; deckMark = 0f
     }
 
-    enum class Deck { Live, Loop, SpinBack, TapeStop }
+    enum class Deck { Live, Loop, SpinBack, TapeStop, Scratch }
 
     companion object {
         const val OpenHz = 20_000f
@@ -127,6 +127,12 @@ enum class CrossmixStyle(
     BeatLoopImpact("Beat loop impact", true, false, intArrayOf(8, 16), use = StyleUse.Everyday);
 
     val isPerformance: Boolean get() = ordinal >= SignatureEchoDrop.ordinal
+
+    /** Expressive DJ QORE catalog spanning the full 33-style library (excludes plain fades). */
+    val isDjProEligible: Boolean get() = isPerformance || when (this) {
+        SilkBlend, FarAway, Dampen, LofiMelt, DopplerPass -> false
+        else -> true
+    }
 
     /** the beat the low end changes hands and the next song's landing is heard: the end for a drop, otherwise up to two bars before it */
     fun swapAt(length: Int): Int = if (entersAtEnd) length else length - min(8, length / 2)
@@ -221,8 +227,17 @@ enum class CrossmixStyle(
             Backspin -> if (outgoing) {
                 val spinBeats = if (variation % 2 == 0) 2f else 1.5f
                 val t = ramp(beat, length - spinBeats, length)
-                if (t > 0f) { out.deck = FxParams.Deck.SpinBack; out.deckAmount = t }
-                out.highCutHz = sweepDown(t, OpenHz, 2_400f)
+                if (t > 0f) {
+                    if (variation >= 2) {
+                        out.deck = FxParams.Deck.Scratch
+                        out.deckAmount = t
+                        out.deckMark = (variation - 2).toFloat()
+                    } else {
+                        out.deck = FxParams.Deck.SpinBack
+                        out.deckAmount = t
+                    }
+                }
+                out.highCutHz = sweepDown(t, OpenHz, if (variation >= 2) 3_600f else 2_400f)
                 out.gain = cutAt(beat, length)
             } else {
                 out.gain = entry(beat, length, 0.12f)

@@ -21,4 +21,20 @@ internal object QoreSessionTempo {
         val end = anchorMs + beatMs * pulses
         return end + 1_000 <= durationMs && (boundaryMs == null || end + 1_000 <= boundaryMs)
     }
+
+    /** Flexible phrase eligibility for DJ QORE accompaniment (supports 8/16/32/64-pulse segments). */
+    fun eligibleSessionPhrase(
+        positionMs: Long,
+        durationMs: Long,
+        anchorMs: Long,
+        beatMs: Float,
+        pulses: Int,
+        boundaryMs: Long?,
+        minPulses: Int = 8,
+    ): Boolean {
+        val lo = minPulses.coerceIn(4, 64)
+        if (!beatMs.isFinite() || beatMs !in 200f..1500f || pulses !in lo..64 || anchorMs < positionMs) return false
+        val end = anchorMs + beatMs * pulses
+        return end + 1_000 <= durationMs && (boundaryMs == null || end + 1_000 <= boundaryMs)
+    }
 }

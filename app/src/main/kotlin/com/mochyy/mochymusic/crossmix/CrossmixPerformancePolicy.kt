@@ -11,7 +11,9 @@ enum class CrossmixProfile {
         CrossmixStyle.entries.firstOrNull { it.name == saved && offers(it, stunts) }
 
     fun allowsAutomatic(style: CrossmixStyle, stunts: Boolean): Boolean {
-        if (!offers(style, stunts) || style.use == StyleUse.Flavour) return false
+        if (!offers(style, stunts)) return false
+        if (this == Performance && stunts && style.isDjProEligible) return true
+        if (style.use == StyleUse.Flavour) return false
         if (!stunts && style.use != StyleUse.Everyday) return false
         return this != Subtle || style in gentle
     }

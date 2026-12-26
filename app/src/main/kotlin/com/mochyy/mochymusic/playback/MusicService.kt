@@ -1640,7 +1640,9 @@ class MusicService :
                 .collect { params ->
                     normalPlaybackParameters = params
                     if (djLive.value.enabled) applySessionTempo()
-                    else if (player.playbackParameters != params) player.playbackParameters = params
+                    else if ((!crossmixDirectorInit || !crossmixDirector.ownsTempo) && player.playbackParameters != params) {
+                        player.playbackParameters = params
+                    }
                     delay(SpeedApplyGapMs)
                 }
         }

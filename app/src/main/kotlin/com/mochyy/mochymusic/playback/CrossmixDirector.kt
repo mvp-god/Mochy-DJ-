@@ -124,6 +124,7 @@ class CrossmixDirector(
     private var lastEvidence = ""
     var intensity = 0.8f
     private var openingDone = false
+    private var lastOpeningPresetId: String? = null
     private var clipToken = 0L
     private var phraseToken = 0L
     private var lastPhraseEnd = -1L
@@ -168,29 +169,39 @@ class CrossmixDirector(
         val localVocal = cached?.vocal?.getOrNull((deck.currentPosition / 1000).toInt())
         if (!openingDone && !fx.openingActive && fx.canRender && (localVocal == null || localVocal < .55f)) {
             // Unknown voice is not evidence of a silent vocalist: keep this original cue modest.
-            fx.scheduleOpening(sessionId, intensity = intensity * if (localVocal == null) .7f else 1f)
+            val openingFamily = CrossmixDjDrops.Family.IDENTITY
+            val preset = CrossmixDjDrops.selectPreset(openingFamily, lastOpeningPresetId, (sessionId + dropIndex).toInt())
+            if (fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * if (localVocal == null) .75f else 1f)) {
+                lastOpeningPresetId = preset.id
+                recordHistory("opening:${preset.id}")
+            }
         }
         if (fx.openingActive || fx.idleBeatActive || intensity <= 0f) return
         val analysis = cached?.takeIf { it.isBeatReliable } ?: return
         val beat = analysis.beatMs ?: return
         val position = deck.currentPosition
-        // Meter is not independently annotated; schedule in measured pulses, not invented downbeats.
+        // Meter is not independently annotated; schedule in measured pulses (32, 16, or 8 depending on available window).
         val anchor = analysis.beatsMs.firstOrNull { it >= position + 1_200 && it >= lastPhraseEnd + 4 * beat } ?: return
-        val pulses = 32
-        if (!QoreSessionTempo.eligiblePhrase(position, deck.duration, anchor, beat, pulses, fmBoundaryFor(deck))) return
-        // The full local phrase must be analyzed; never extrapolate unknown energy or voice.
+        val boundary = fmBoundaryFor(deck)
+        val pulses = listOf(32, 16, 8).firstOrNull { count ->
+            QoreSessionTempo.eligibleSessionPhrase(position, deck.duration, anchor, beat, count, boundary) &&
+                analysis.analyzedMs >= (anchor + count * beat).toLong()
+        } ?: return
         val end = (anchor + pulses * beat).toLong()
-        if (analysis.analyzedMs < end) return
         val startSec = (anchor / 1000).toInt()
         val endSec = (end / 1000).toInt()
         if (startSec < 0 || endSec >= analysis.energy.size || endSec >= analysis.vocal.size) return
         val energy = (startSec..endSec).map { analysis.energy[it] }.average().toFloat()
         val vocal = (startSec..endSec).map { analysis.vocal[it] }.average().toFloat()
-        if (energy < .4f || vocal > .55f) return
-        val patterns = if (vocal > .30f || energy < .55f) listOf("chill") else listOf("club", "latin", "build")
+        if (energy < .18f || vocal > .80f) return
+        val patterns = if (vocal > .35f || energy < .45f) listOf("chill") else listOf("club", "latin", "build")
+        val chosenPattern = patterns[(phraseToken % patterns.size).toInt()]
         if (fx.scheduleIdleBeat(++phraseToken, anchor.toDouble(), beat.toDouble(), pulses,
-                pattern = patterns[(phraseToken % patterns.size).toInt()],
-                energy = energy, vocalSafe = vocal > .30f, intensity = intensity)) lastPhraseEnd = end
+                pattern = chosenPattern,
+                energy = energy, vocalSafe = vocal > .35f, intensity = intensity)) {
+            lastPhraseEnd = end
+            recordHistory("beat:$chosenPattern:$pulses")
+        }
     }
 
     private fun pairSnapshot(session: Running): DjQorePair? {
@@ -211,6 +222,13 @@ class CrossmixDirector(
             masterPeak = meters.master.peak.takeIf { meters.master.samples > 0 })
     }
 
+    private val eventHistory = ArrayDeque<String>()
+    private fun recordHistory(entry: String) {
+        if (eventHistory.lastOrNull() == entry) return
+        eventHistory.addLast(entry)
+        while (eventHistory.size > 12) eventHistory.removeFirst()
+    }
+
     fun monitor(blocked: String?): DjQoreMonitorSnapshot {
         val deck = host.currentPlayer
         val next = host.nextIndex().takeIf { it in 0 until deck.mediaItemCount }?.let(deck::getMediaItemAt)
@@ -222,6 +240,8 @@ class CrossmixDirector(
         val state = brain.monitorState()
         val idleFx = host.processorFor(deck)?.takeIf { live && run == null }
         val idleMeter = idleFx?.layerTelemetry()
+        val outReason = a.currentMediaItem?.let(analyses::diagnoseRhythm)
+        val inReason = (b?.currentMediaItem ?: next)?.let(analyses::diagnoseRhythm)
         return DjQoreMonitorSnapshot(state.phase, deck.playbackParameters.speed.takeIf { live },
             QoreSessionTempo.Base.takeIf { live }, ca?.bpm, cb?.bpm, ca?.bpmConfidence, cb?.bpmConfidence,
             next?.mediaMetadata?.title?.toString(), plannedSegmentStartMs, plannedPair,
@@ -231,11 +251,21 @@ class CrossmixDirector(
             b?.takeIf { it.isPlaying && it.volume > 0f }?.playbackParameters?.speed, sessionId, epoch,
             sessionBeatRms = idleMeter?.beat?.rms?.takeIf { idleFx?.idleBeatRendered == true },
             sessionBeatPeak = idleMeter?.beat?.peak?.takeIf { idleFx?.idleBeatRendered == true },
-            sessionDrop = idleFx?.renderedDropId,
-            sessionDropRms = idleFx?.takeIf { it.renderedDropId != null }?.dropRms,
-            sessionDropPeak = idleFx?.takeIf { it.renderedDropId != null }?.dropPeak)
+            sessionDrop = idleFx?.sessionDropId,
+            sessionDropRms = idleFx?.takeIf { it.sessionDropId != null }?.sessionDropRms,
+            sessionDropPeak = idleFx?.takeIf { it.sessionDropId != null }?.sessionDropPeak,
+            sessionBeatPattern = idleFx?.idleBeatPattern,
+            lastPreviewDrop = idleFx?.lastPreviewDropId,
+            lastPreviewRms = idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewRms,
+            lastPreviewPeak = idleFx?.takeIf { it.lastPreviewDropId != null }?.lastPreviewPeak,
+            outgoingAnalysisReason = outReason,
+            incomingAnalysisReason = inReason,
+            history = eventHistory.toList())
     }
 
+
+    private var rhythmWatchJob: Job? = null
+    private var replanAttemptedKey: String? = null
 
     fun liveMode(enabled: Boolean) {
         if (live == enabled) return
@@ -247,6 +277,8 @@ class CrossmixDirector(
             sinceDrop = 0
             dropIndex = 0
             lastEvidence = ""
+            replanAttemptedKey = null
+            eventHistory.clear()
             brain.resetSession()
             brain.activate()
             openingDone = false
@@ -254,13 +286,53 @@ class CrossmixDirector(
             plannedPair = null
             lastPair = null
             if (running != null) abortRunning("DJ QORE enabled") else cancelPending()
+            startRhythmWatch()
             schedule()
         } else {
-            host.processorFor(deck)?.cancelOpening()
-            host.processorFor(deck)?.cancelIdleBeat()
+            rhythmWatchJob?.cancel()
+            rhythmWatchJob = null
+            replanAttemptedKey = null
+            eventHistory.clear()
+            host.processorFor(deck)?.let {
+                it.cancelOpening()
+                it.cancelIdleBeat()
+            }
+            layerDeck?.takeIf { it !== deck }?.let(host::processorFor)?.let {
+                it.cancelOpening()
+                it.cancelIdleBeat()
+            }
+            layerDeck = null
+            layerMedia = null
+            userBaseParameters = null
+            plannedPair = null
+            plannedSegmentStartMs = null
+            lastPhraseEnd = -1L
+            openingDone = false
             if (running?.performance == true) abortRunning("DJ QORE off")
             else if (running == null) cancelPending()
             brain.deactivate()
+        }
+    }
+
+    private fun startRhythmWatch() {
+        rhythmWatchJob?.cancel()
+        rhythmWatchJob = scope.launch {
+            analyses.rhythmUpdates.collect { updatedMediaId ->
+                if (!live || running != null || armed != null || speedRamp != null || planningJob?.isActive == true) return@collect
+                val pair = plannedPair ?: return@collect
+                if (pair.beatMatched) return@collect
+                val key = planningKey ?: return@collect
+                if (replanAttemptedKey == key) return@collect
+                val player = host.currentPlayer
+                val currentId = player.currentMediaItem?.mediaId
+                val nextIdx = host.nextIndex()
+                val nextId = if (nextIdx in 0 until player.mediaItemCount) player.getMediaItemAt(nextIdx).mediaId else null
+                if (updatedMediaId == currentId || updatedMediaId == nextId) {
+                    replanAttemptedKey = key
+                    planningKey = null
+                    schedule()
+                }
+            }
         }
     }
 
@@ -571,8 +643,21 @@ class CrossmixDirector(
                 }
             } else {
                 coroutineScope {
-                    val inJob = async { analyses.analyze(next, wholeTrack = false, rhythmRequired = live) }
-                    val outJob = async { analyses.analyze(item, wholeTrack = true, rhythmRequired = live) }
+                    val inJob = async {
+                        analyses.analyze(
+                            next,
+                            wholeTrack = false,
+                            rhythmRequired = live,
+                            earlyReturnOnReliableHead = live,
+                        )
+                    }
+                    val outJob = async {
+                        analyses.analyze(
+                            item,
+                            wholeTrack = true,
+                            rhythmRequired = live,
+                        )
+                    }
                     outJob.await() to inJob.await()
                 }
             }
@@ -607,8 +692,9 @@ class CrossmixDirector(
                     return
                 }
 
-                val outText = outLyrics?.await()
-                val inText = inLyrics?.await()
+                val lyricsBudgetMs = if (live) 1_800L else 10_000L
+                val outText = withTimeoutOrNull(lyricsBudgetMs) { outLyrics?.await() }
+                val inText = withTimeoutOrNull(lyricsBudgetMs) { inLyrics?.await() }
                 val settings = plannerSettings()
                 android.util.Log.i(
                     Tag,
@@ -636,7 +722,8 @@ class CrossmixDirector(
             }
         }
         // keep the listener's true speed and pitch across chained transitions instead of reading the first one's beat matched incoming speed as their base
-        val base = running?.base ?: userBaseParameters ?: host.baseParameters().also { userBaseParameters = it }
+        val base = if (live) host.baseParameters()
+            else running?.base ?: userBaseParameters ?: host.baseParameters().also { userBaseParameters = it }
         if (custom != null && !testJump) {
             val prevEnd = running?.takeIf { it.incoming === outgoing }?.let { it.plan.inMediaAt(it.plan.effectiveLengthBeats) }
             plan = fitCustomPreRoll(plan, outgoing.currentPosition, prevEnd)

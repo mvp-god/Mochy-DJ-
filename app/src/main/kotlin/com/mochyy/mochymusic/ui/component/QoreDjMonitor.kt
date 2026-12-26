@@ -53,6 +53,13 @@ data class DjQoreMonitorSnapshot(
     val sessionDrop: String? = null,
     val sessionDropRms: Float? = null,
     val sessionDropPeak: Float? = null,
+    val sessionBeatPattern: String? = null,
+    val lastPreviewDrop: String? = null,
+    val lastPreviewRms: Float? = null,
+    val lastPreviewPeak: Float? = null,
+    val outgoingAnalysisReason: String? = null,
+    val incomingAnalysisReason: String? = null,
+    val history: List<String> = emptyList(),
 ) {
     private val mixing get() = phase in setOf(DjSessionPhase.BUILD, DjSessionPhase.RELEASE, DjSessionPhase.DROP, DjSessionPhase.TAIL, DjSessionPhase.SETTLE)
     private fun current(pair: DjQorePair?) = pair?.takeIf {
@@ -70,10 +77,13 @@ data class DjQoreMonitorSnapshot(
         append("; tracks=").append(bpmText(outgoingBpm)).append("/").append(bpmText(incomingBpm))
         append("; audible=").append(bpmText(audibleBpm(outgoingBpm, outgoingSpeed))).append("/").append(bpmText(audibleBpm(incomingBpm, incomingSpeed)))
         append("; confidence=").append(confidenceText(outgoingConfidence)).append("/").append(confidenceText(incomingConfidence))
+        append("; deckStatus=").append(privateReason(outgoingAnalysisReason)).append("/").append(privateReason(incomingAnalysisReason))
         append("; transitions=").append(transitions.coerceAtLeast(0))
         append("; session beat RMS/peak=").append(levelText(sessionBeatRms)).append("/").append(levelText(sessionBeatPeak))
         append("; session drop RMS/peak=").append(levelText(sessionDropRms)).append("/").append(levelText(sessionDropPeak))
+        append("; last preview RMS/peak=").append(levelText(lastPreviewRms)).append("/").append(levelText(lastPreviewPeak))
         append("; blocked=").append(privateReason(blockedReason)).append("; analysis fallback=").append(privateReason(analysisReason))
+        append("; history=").append(history.size.coerceIn(0, 16))
         listOf("planned" to displayedPlan(), "active" to displayedActive(), "last" to displayedLast()).forEach { (label, pair) ->
             pair?.let {
                 append("\n").append(label).append(": ").append(it.style?.label ?: "—")
@@ -86,6 +96,7 @@ data class DjQoreMonitorSnapshot(
                     } ?: "—")
                     append("; drop RMS/peak=").append(levelText(it.dropRms)).append("/").append(levelText(it.dropPeak))
                     append("; beat RMS/peak=").append(levelText(it.beatRms)).append("/").append(levelText(it.beatPeak))
+                    append("; dry/wet/master=").append(levelText(it.dryRms)).append("/").append(levelText(it.wetRms)).append("/").append(levelText(it.masterPeak))
                 }
                 append("; fallback=").append(privateReason(it.fallbackReason))
             }
@@ -105,6 +116,11 @@ data class DjQoreMonitorSnapshot(
 internal fun speedText(value: Float?) = positiveText(value, "%.2f×")
 internal fun bpmText(value: Float?) = positiveText(value, "%.1f")
 internal fun levelText(value: Float?): String = value?.takeIf { it.isFinite() && it >= 0f }?.let { String.format(Locale.ROOT, "%.4f", it) } ?: "—"
+internal fun relativeDbText(layerRms: Float?, dryRms: Float?): String {
+    if (layerRms == null || dryRms == null || !layerRms.isFinite() || !dryRms.isFinite() || layerRms <= 1e-6f || dryRms <= 1e-6f) return "—"
+    val db = 20.0 * kotlin.math.log10((layerRms / dryRms).toDouble())
+    return if (db.isFinite()) String.format(Locale.ROOT, "%+.1f dB", db) else "—"
+}
 internal fun confidenceText(value: Float?): String = value?.takeIf { it.isFinite() && it in 0f..1f }?.let { "${(it * 100).roundToInt()}%" } ?: "—"
 internal fun audibleBpm(bpm: Float?, speed: Float?): Float? =
     if (bpm != null && speed != null && bpm.isFinite() && speed.isFinite() && bpm > 0 && speed > 0) (bpm * speed).takeIf { it.isFinite() } else null
@@ -113,6 +129,8 @@ private fun positiveText(value: Float?, format: String): String =
 
 private fun privateReason(reason: String?): String = when (reason) {
     null -> "—"
+    "ready", "no_pcm", "source_unavailable", "insufficient_coverage", "timeout", "queued", "stale_cache",
+    "low_confidence", "direct_only_provider", "no_local_phase",
     "outgoing_grid_unavailable", "incoming_grid_unavailable", "vocal_unknown", "vocals_unknown", "vocal_safety_unknown",
     "tempo_out_of_range", "incompatible_bpm", "no_safe_local_lock", "tempo_restricted", "tempo_refused", "vocal_or_unmeasured",
     "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF" -> reasonText(reason, false)
@@ -121,6 +139,16 @@ private fun privateReason(reason: String?): String = when (reason) {
 
 /** Technical reason codes are translated for human readers, never shown as raw enums. */
 internal fun reasonText(reason: String, spanish: Boolean): String = when (reason) {
+    "ready" -> if (spanish) "Ritmo listo" else "Beat grid ready"
+    "no_pcm" -> if (spanish) "Aún sin audio analizado" else "No PCM analyzed yet"
+    "source_unavailable" -> if (spanish) "Fuente de audio no disponible para análisis" else "Audio source unavailable for analysis"
+    "insufficient_coverage" -> if (spanish) "Cobertura de análisis insuficiente" else "Insufficient analysis coverage"
+    "timeout" -> if (spanish) "Tiempo de análisis agotado" else "Analysis timed out"
+    "queued" -> if (spanish) "En cola de análisis rítmico" else "Queued for beat analysis"
+    "stale_cache" -> if (spanish) "Caché antigua pendiente de revisión rítmica" else "Stale cache awaiting rhythm review"
+    "low_confidence" -> if (spanish) "Baja confianza rítmica en el audio observado" else "Low beat confidence in observed audio"
+    "direct_only_provider" -> if (spanish) "Fuente experimental directa sin análisis secundario" else "Experimental direct source without secondary analysis"
+    "no_local_phase" -> if (spanish) "Sin fase rítmica local estable" else "No stable local beat phase"
     "outgoing_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la pista actual" else "No reliable beat grid for the current track"
     "incoming_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la próxima pista" else "No reliable beat grid for the next track"
     "vocal_unknown", "vocals_unknown", "vocal_safety_unknown" -> if (spanish) "No se conoce la seguridad vocal" else "Vocal safety unknown"

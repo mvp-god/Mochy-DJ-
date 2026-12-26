@@ -59,8 +59,35 @@ internal object NativeAnalysisPolicy {
     fun rhythmUsable(analysis: TrackAnalysis?, wholeTrack: Boolean, required: Boolean): Boolean =
         usable(analysis, wholeTrack) && (!required || analysis?.isBeatReliable == true)
 
+    const val EarlyRhythmHeadMs = 20_000L
     const val PlaybackHeadMs = 30_000L
     const val MinPlaybackHeadMs = 15_000L
+    fun rhythmHeadReady(analysis: TrackAnalysis?): Boolean =
+        analysis != null && analysis.isBeatReliable && analysis.queenMaryReviewed && analysis.analyzedMs >= MinPlaybackHeadMs
+
+    /** Structured diagnostic reason for why a deck's BPM/phase grid is ready or missing. */
+    fun diagnoseDeckRhythm(
+        analysis: TrackAnalysis?,
+        failure: String?,
+        isExperimentalDirect: Boolean,
+        queued: Boolean = false,
+    ): String {
+        if (isExperimentalDirect) return "direct_only_provider"
+        if (analysis?.isBeatReliable == true) return "ready"
+        val err = failure?.lowercase().orEmpty()
+        return when {
+            err.contains("timeout") -> "timeout"
+            err.contains("low confidence") || err.contains("not reliable") -> "low_confidence"
+            err.contains("insufficient") || err.contains("coverage") -> "insufficient_coverage"
+            err.contains("failed") || err.contains("unavailable") -> "source_unavailable"
+            queued -> "queued"
+            analysis != null && analysis.analyzedMs < MinPlaybackHeadMs -> "insufficient_coverage"
+            analysis != null && !analysis.queenMaryReviewed -> "stale_cache"
+            analysis != null -> "low_confidence"
+            else -> "no_pcm"
+        }
+    }
+
     fun playbackWindowValid(count: Int, rate: Int, startMs: Long): Boolean =
         rate in 8_000..192_000 && startMs == 0L &&
             count.toLong() * 1000 / rate in MinPlaybackHeadMs..PlaybackHeadMs
@@ -173,6 +200,8 @@ internal class NativeAnalysisRequests<T>(private val capacity: Int = 4) {
     @Synchronized fun finished(key: String, demand: Demand) {
         if (entries[key]?.demand === demand) entries.remove(key)
     }
+
+    @Synchronized fun isActive(key: String): Boolean = entries.containsKey(key)
 }
 
 /** Short process-local retry suppression only after actual interrupted work. Never persisted, and

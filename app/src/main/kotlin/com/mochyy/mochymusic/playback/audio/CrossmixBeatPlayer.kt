@@ -40,13 +40,15 @@ internal class CrossmixBeatPlayer private constructor(
             seed = seed * 1_664_525 + 1_013_904_223
             return (seed ushr 9) * (1f / 4_194_304f) - 1f
         }
-        // Kick: pitch-swept 150Hz -> 48Hz sine with brief click transient
+        // Kick: phase-accumulated pitch-swept 148Hz -> 46Hz sine with crisp click transient
+        var kickPhase = 0.0
         for (i in kick.indices) {
             val t = i.toDouble() / sampleRate
-            val freq = 48.0 + 102.0 * exp(-t * 36.0)
-            val env = exp(-t * 14.0).toFloat()
-            val click = if (i < sampleRate / 400) (1f - i * 400f / sampleRate) * 0.25f else 0f
-            kick[i] = (sin(2.0 * PI * freq * t).toFloat() * 0.85f + click) * env
+            val freq = 46.0 + 102.0 * exp(-t * 34.0)
+            kickPhase += 2.0 * PI * freq / sampleRate
+            val env = exp(-t * 13.5).toFloat()
+            val click = if (i < sampleRate / 380) (1f - i * 380f / sampleRate) * 0.28f else 0f
+            kick[i] = (sin(kickPhase).toFloat() * 0.88f + click) * env
         }
         // Closed & open hi-hat: high-pass metallic noise
         var prev = 0f
@@ -188,12 +190,14 @@ internal class CrossmixBeatPlayer private constructor(
     }
 
     /** Phrase playback is tied to a measured media pulse, never a wall-clock or a guessed bar.
-     * Only the owned deck calls this. In unknown-meter material, patterns repeat on pulses,
-     * not presumed downbeats. Samples are pre-synthesized and no per-frame allocation occurs. */
+     * Only the owned deck calls this. Multi-bar phrasing adds backbeats and fills while
+     * keeping all samples pre-synthesized with zero per-frame allocations. */
     fun phraseSample(frameFromAnchor: Long, pulseCount: Int, pattern: String, localMusicRms: Float, intensity: Float): Float {
         val length = beatFrames.toLong() * pulseCount
         if (frameFromAnchor < 0 || frameFromAnchor >= length || intensity <= 0f) return 0f
         val pulse = (frameFromAnchor / beatFrames).toInt()
+        val barPulse = pulse and 3
+        val isFill = pulseCount >= 8 && pulse >= pulseCount - 2
         val pos = (frameFromAnchor % beatFrames).toInt()
         val half = beatFrames / 2
         val quarter = beatFrames / 4
@@ -202,32 +206,40 @@ internal class CrossmixBeatPlayer private constructor(
             if (offset in buf.indices) buf[offset] * gain else 0f
         when (pattern) {
             "latin", "urban", "urbano" -> {
-                raw += hit(kick, pos, 0.82f)
-                raw += hit(kick, pos - quarter * 3, 0.32f)
-                raw += hit(clap, pos - half, 0.65f)
-                raw += hit(closedHat, pos - quarter, 0.60f)
+                raw += hit(kick, pos, 0.84f)
+                raw += hit(kick, pos - quarter * 3, if (barPulse == 0 || barPulse == 2) 0.42f else 0.28f)
+                raw += hit(clap, pos - half, if (barPulse == 1 || barPulse == 3) 0.72f else 0.48f)
+                raw += hit(closedHat, pos - quarter, 0.56f)
                 raw += hit(closedHat, pos - quarter * 3, 0.46f)
+                if (isFill) raw += hit(snare, pos % quarter.coerceAtLeast(1), 0.45f)
             }
             "chill" -> {
-                raw += hit(kick, pos, 0.35f)
-                raw += hit(closedHat, pos - half, 0.4f)
-                raw += hit(clap, pos - quarter * 3, 0.20f)
+                if (barPulse == 0 || barPulse == 2) raw += hit(kick, pos, 0.42f)
+                raw += hit(closedHat, pos - half, 0.44f)
+                if (barPulse == 3) raw += hit(clap, pos - quarter * 3, 0.26f)
             }
             "build" -> {
-                raw += hit(kick, pos, 0.66f)
-                val interval = if (pulse >= pulseCount - 4) quarter else half
-                raw += hit(snare, pos % interval.coerceAtLeast(1), 0.55f)
+                raw += hit(kick, pos, 0.70f)
+                val interval = when {
+                    pulse >= pulseCount - 2 -> (beatFrames / 8).coerceAtLeast(1)
+                    pulse >= pulseCount - 4 -> quarter.coerceAtLeast(1)
+                    else -> half.coerceAtLeast(1)
+                }
+                raw += hit(snare, pos % interval, 0.56f)
+                if (barPulse == 3) raw += hit(openHat, pos - half, 0.36f)
             }
-            else -> {
-                raw += hit(kick, pos, 0.95f)
-                raw += hit(closedHat, pos - half, 0.72f)
-                raw += hit(openHat, pos - quarter * 3, 0.38f)
+            else -> { // club
+                raw += hit(kick, pos, 0.94f)
+                if (barPulse == 1 || barPulse == 3) raw += hit(clap, pos, 0.48f)
+                raw += hit(closedHat, pos - half, 0.68f)
+                raw += hit(openHat, pos - quarter * 3, if (barPulse == 3) 0.48f else 0.30f)
+                if (isFill) raw += hit(snare, pos % quarter.coerceAtLeast(1), 0.42f)
             }
         }
         // A short attack and one-pulse release avoid clicking into/out of the song.
         val fade = min(1f, min(frameFromAnchor / (sampleRate * 0.035f), (length - frameFromAnchor) / beatFrames.toFloat()))
-        val safe = if (vocalSafe) 0.45f else 1f
-        return raw * CrossmixMasterBalance.beatPlayerGain(localMusicRms, energy) * 3.2f *
+        val safe = if (vocalSafe) 0.52f else 1f
+        return raw * CrossmixMasterBalance.beatPlayerGain(localMusicRms, energy) * 2.15f *
             intensity.coerceIn(0f, 1.5f) * safe * fade
     }
 

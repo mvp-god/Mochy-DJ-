@@ -356,3 +356,11 @@ Candidate from 88263d9. See [audit and measurements](3.5.2-handoff.md). 32 addit
 
 ## 3.5.3 DJ QORE Rhythmic Performance
 New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f34266758279463e8` (GitHub job 160322210239 confirmed 1413/1413 tests, original certificate, ARM64). Version 3.5.3 / 30423 checked against existing version branch refs. [Detailed handoff and QA](3.5.3-handoff.md). Host comparison 32 synthetic cases: BPM within ±1 19→30/31; F1 .87329→.99910; mean phase error 58.23→13.35 ms. 21 optical + 5 Lyra paths unchanged byte for byte; 51 additional annotated tests (1464 floor). Full Android compile, test reports, NDK/R8, signing and physical QA not yet verified; final signed assembly must pass workflow gates. No physical release claim.
+
+## HiQore Music 3.5.4 — DJ QORE Pro Session (2026-12-26)
+- **Base**: Signed 3.5.3 `hiqore-music-3.5.3-dj-qore-rhythm-performance` (`145f5f97f82fb5a43214c8e7ad237b3717963132`, run `51890970562`, 1,464 tests).
+- **Branch**: `hiqore-music-3.5.4-dj-qore-pro-session` | `versionName = 3.5.4` | `versionCode = 30424`.
+- **Implemented**: T01–T07, T09–T11 (see `docs/agent-system/3.5.4-handoff.md`).
+- **Deferred / Partial**: T08 real-time neural stem separation deferred (`docs/agent-system/3.5.4-stem-feasibility.md`); vocal DJ drops remain `PARTIAL_INSTRUMENTAL_SYNTH_ONLY`.
+- **Local JVM Verification**: 83/83 tests passed (`QoreDjProSessionPolicyTest` 20 + `QoreDjProPcmAudioTest` 24 + `CrossmixSessionLayerPcmTest` 14 + `CrossmixPerformancePolicyTest` 8 + `CrossmixDjBrainTest` 8 + `QoreSessionTempoTest` 9); 0/26 protected files modified; QM-DSP `SHA256SUMS` OK; 0 ONNX files.
+- **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,504` tests) and physical Android listening/thermal validation.

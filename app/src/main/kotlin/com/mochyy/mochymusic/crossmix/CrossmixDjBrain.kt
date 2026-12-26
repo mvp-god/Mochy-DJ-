@@ -35,12 +35,13 @@ enum class MergeFxFamily(val label: String, val requiresBeatGrid: Boolean) {
 
     companion object {
         fun of(style: CrossmixStyle): MergeFxFamily = when (style) {
-            CrossmixStyle.SignatureEchoDrop, CrossmixStyle.EchoOut, CrossmixStyle.DubThrow -> ECHO_RELEASE
+            CrossmixStyle.SignatureEchoDrop, CrossmixStyle.EchoOut, CrossmixStyle.DubThrow, CrossmixStyle.VocalHandoff -> ECHO_RELEASE
             CrossmixStyle.ReverseCymbal, CrossmixStyle.RiserBuild, CrossmixStyle.ThunderDrop, CrossmixStyle.Downlifter -> RISER_IMPACT
             CrossmixStyle.DrumRollRelease -> DRUM_ROLL
-            CrossmixStyle.ClubSweep, CrossmixStyle.BassSwap, CrossmixStyle.FilterSweep, CrossmixStyle.HarmonicGlide -> FILTER_BASS_SWAP
-            CrossmixStyle.AtmosphericDrop, CrossmixStyle.ReverbWash, CrossmixStyle.FarAway, CrossmixStyle.Dampen -> ATMOSPHERIC_WASH
-            CrossmixStyle.BeatLoopImpact, CrossmixStyle.LoopRoll, CrossmixStyle.StutterGate -> LOOP_ROLL
+            CrossmixStyle.ClubSweep, CrossmixStyle.BassSwap, CrossmixStyle.FilterSweep, CrossmixStyle.HarmonicGlide, CrossmixStyle.HighPassLift -> FILTER_BASS_SWAP
+            CrossmixStyle.AtmosphericDrop, CrossmixStyle.ReverbWash, CrossmixStyle.FarAway, CrossmixStyle.Dampen,
+            CrossmixStyle.PhaserGlide, CrossmixStyle.SpatialOrbit, CrossmixStyle.BreakdownBridge -> ATMOSPHERIC_WASH
+            CrossmixStyle.BeatLoopImpact, CrossmixStyle.LoopRoll, CrossmixStyle.StutterGate, CrossmixStyle.GateFade -> LOOP_ROLL
             CrossmixStyle.DropCut -> DOUBLE_DROP
             else -> CLASSIC_FX
         }
@@ -165,8 +166,8 @@ internal class CrossmixDjBrain {
 
     companion object {
         /**
-         * Chooses the best expressive recipe style with non-consecutive family rotation,
-         * local DJ Taste bias, and optional shadow neural guide (disabled unless verified).
+         * Chooses the best expressive recipe style with bag-without-replacement family/style
+         * rotation, local DJ Taste bias, and deterministic tie-breaking.
          */
         fun chooseExpressive(
             scores: Map<CrossmixStyle, Float>,
@@ -176,13 +177,21 @@ internal class CrossmixDjBrain {
             seed: Int,
         ): CrossmixStyle? {
             if (scores.isEmpty()) return null
-            val expressive = scores.filterKeys { it.isPerformance }.ifEmpty { scores }
+            val expressive = scores.filterKeys { it.isDjProEligible }.ifEmpty { scores }
+            val recentFamilies = heardFamilies.takeLast(4).toSet()
+            val recentStyles = heardStyles.takeLast(3).toSet()
             val adjusted = expressive.mapValues { (style, score) ->
                 val family = MergeFxFamily.of(style)
                 val bias = tasteBias(family).coerceIn(-1.5f, 1.5f)
-                val lastFamilyPenalty = if (heardFamilies.lastOrNull() == family && expressive.size > 1) -2.2f else 0f
-                val lastStylePenalty = if (heardStyles.lastOrNull() == style && expressive.size > 1) -3.0f else 0f
-                score + bias + lastFamilyPenalty + lastStylePenalty
+                val freshFamilyBonus = if (family !in recentFamilies && expressive.size > 1) 1.2f else 0f
+                val freshCatalogBonus = if (heardStyles.size >= 6 && style !in heardStyles) 3.0f else 0f
+                val lastFamilyPenalty = if (heardFamilies.lastOrNull() == family && expressive.size > 1) -2.4f else 0f
+                val recentStylePenalty = when {
+                    heardStyles.lastOrNull() == style && expressive.size > 1 -> -3.5f
+                    style in recentStyles && expressive.size > 2 -> -1.4f
+                    else -> 0f
+                }
+                score + bias + freshFamilyBonus + freshCatalogBonus + lastFamilyPenalty + recentStylePenalty
             }
             val best = adjusted.values.maxOrNull() ?: return null
             val pool = adjusted.filterValues { it >= best - 2.5f }.keys
@@ -207,32 +216,49 @@ internal class CrossmixDjBrain {
         ): Float {
             if (!beatReliable || !speedAllowed || vocalLoad > 0.30f) return 1f
             return when (style) {
-                CrossmixStyle.DrumRollRelease, CrossmixStyle.BeatLoopImpact ->
+                CrossmixStyle.DrumRollRelease, CrossmixStyle.BeatLoopImpact, CrossmixStyle.LoopRoll ->
                     if (energy >= 0.55f) 1.55f else 1.25f
-                CrossmixStyle.ReverseCymbal, CrossmixStyle.ClubSweep ->
+                CrossmixStyle.ReverseCymbal, CrossmixStyle.ClubSweep, CrossmixStyle.RiserBuild, CrossmixStyle.ThunderDrop ->
                     if (energy >= 0.65f) 1.50f else 1.15f
                 else -> 1f
             }
         }
 
-        /** Safe non-beat expressive style when BPM is unknown or incompatible (>18% apart). */
+        /** Safe non-beat expressive style rotating without immediate repeats when BPM is unknown or incompatible (>18% apart). */
         fun nonBeatExpressiveStyle(
             alwaysMix: Boolean,
             heardStyles: List<CrossmixStyle>,
             energyDelta: Float,
         ): CrossmixStyle {
             val candidates = if (alwaysMix) {
-                listOf(CrossmixStyle.ReverbWash, CrossmixStyle.FilterSweep, CrossmixStyle.Downlifter)
+                listOf(
+                    CrossmixStyle.ReverbWash,
+                    CrossmixStyle.FilterSweep,
+                    CrossmixStyle.Downlifter,
+                    CrossmixStyle.AtmosphericDrop,
+                    CrossmixStyle.SpatialOrbit,
+                )
             } else {
-                listOf(CrossmixStyle.EchoOut, CrossmixStyle.ReverbWash, CrossmixStyle.RiserBuild)
+                listOf(
+                    CrossmixStyle.EchoOut,
+                    CrossmixStyle.ReverbWash,
+                    CrossmixStyle.RiserBuild,
+                    CrossmixStyle.Backspin,
+                    CrossmixStyle.TapeStop,
+                    CrossmixStyle.DubThrow,
+                    CrossmixStyle.RewindWash,
+                )
             }
             val preferred = when {
                 energyDelta >= 0.18f && !alwaysMix -> CrossmixStyle.RiserBuild
                 abs(energyDelta) < 0.12f -> if (alwaysMix) CrossmixStyle.ReverbWash else CrossmixStyle.EchoOut
                 else -> candidates.first()
             }
-            return if (heardStyles.lastOrNull() == preferred) {
-                candidates.firstOrNull { it != preferred } ?: preferred
+            val recent = heardStyles.takeLast(4).toSet()
+            return if (preferred in recent) {
+                candidates.firstOrNull { it !in recent }
+                    ?: candidates.firstOrNull { it != heardStyles.lastOrNull() }
+                    ?: preferred
             } else preferred
         }
 

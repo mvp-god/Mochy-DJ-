@@ -127,8 +127,10 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                 Text(t("Velocidad efectiva · base", "Effective speed · base") +
                     ": ${speedText(report.effectiveSpeed)} · ${speedText(report.baseSpeed)}")
                 Text(t("BPM original / audible · confianza", "Original / audible BPM · confidence"))
-                Text("A: ${bpmText(report.outgoingBpm)} / ${bpmText(audibleBpm(report.outgoingBpm, report.outgoingSpeed))} · ${confidenceText(report.outgoingConfidence)}")
-                Text("B: ${bpmText(report.incomingBpm)} / ${bpmText(audibleBpm(report.incomingBpm, report.incomingSpeed))} · ${confidenceText(report.incomingConfidence)}")
+                Text("A: ${bpmText(report.outgoingBpm)} / ${bpmText(audibleBpm(report.outgoingBpm, report.outgoingSpeed))} · ${confidenceText(report.outgoingConfidence)}" +
+                    (report.outgoingAnalysisReason?.takeIf { it != "ready" }?.let { " · ${reasonText(it, spanish)}" } ?: ""))
+                Text("B: ${bpmText(report.incomingBpm)} / ${bpmText(audibleBpm(report.incomingBpm, report.incomingSpeed))} · ${confidenceText(report.incomingConfidence)}" +
+                    (report.incomingAnalysisReason?.takeIf { it != "ready" }?.let { " · ${reasonText(it, spanish)}" } ?: ""))
                 Text(t("Próxima pista", "Next track") + ": " + (report.nextTitle ?: "—"))
                 val position = report.nextPositionMs?.takeIf { it >= 0L }?.let {
                     java.lang.String.format(java.util.Locale.ROOT, "%d:%02d", it / 60000, it / 1000 % 60)
@@ -144,10 +146,16 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                 DjQorePairDetails(t("Última mezcla ejecutada", "Last executed mix"), report.displayedLast(), spanish)
                 Text(t("Transiciones", "Transitions") + ": ${report.transitions.coerceAtLeast(0)}")
                 if (report.sessionBeatPeak != null || report.sessionDropPeak != null) {
-                    Text(t("Capas de sesión · RMS / pico", "Session layers · RMS / peak"))
-                    Text("Beat: ${levelText(report.sessionBeatRms)} / ${levelText(report.sessionBeatPeak)}")
+                    Text(t("Capas automáticas · RMS / pico", "Automatic layers · RMS / peak"))
+                    val beatTag = report.sessionBeatPattern?.let { " ($it)" } ?: ""
+                    Text("Beat$beatTag: ${levelText(report.sessionBeatRms)} / ${levelText(report.sessionBeatPeak)}")
                     Text((report.sessionDrop?.let { dropLabel(it, spanish) } ?: "Drop") +
                         ": ${levelText(report.sessionDropRms)} / ${levelText(report.sessionDropPeak)}")
+                }
+                if (report.lastPreviewDrop != null) {
+                    Text(t("Última preescucha manual", "Last manual preview") + ": " +
+                        dropLabel(report.lastPreviewDrop, spanish) +
+                        " (${levelText(report.lastPreviewRms)} / ${levelText(report.lastPreviewPeak)})")
                 }
                 val family = service.liveFamily()
                 if (family != null) {

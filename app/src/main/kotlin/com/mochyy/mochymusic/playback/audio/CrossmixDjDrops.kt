@@ -77,6 +77,20 @@ internal object CrossmixDjDrops {
         return !vocalActive && transitionsSinceLastDrop >= 3
     }
 
+    /** Contextual DJ QORE drop gate: triggers on energy lifts or every 2 transitions, never consecutive or during Lyra clock. */
+    fun shouldTriggerContextual(
+        transitionsSinceLastDrop: Int,
+        energyDelta: Float,
+        vocalActive: Boolean,
+        clockSpeechActive: Boolean,
+        isSessionOpening: Boolean,
+    ): Boolean {
+        if (clockSpeechActive || vocalActive) return false
+        if (isSessionOpening) return true
+        val minSpacing = if (energyDelta >= 0.15f) 1 else 2
+        return transitionsSinceLastDrop >= minSpacing
+    }
+
     /** Rotates preset cleanly without repeating the last used ID or family when possible. */
     fun selectPreset(
         family: Family,
@@ -89,7 +103,7 @@ internal object CrossmixDjDrops {
         return candidates[(seed and Int.MAX_VALUE) % candidates.size]
     }
 
-    /** Synthesizes a bounded mono PCM buffer for [preset] outside the audio callback. */
+    /** Synthesizes a bounded mono PCM buffer with phase-accumulated family-distinct DSP outside the audio callback. */
     fun synthesize(preset: DropPreset, sampleRate: Int): FloatArray {
         val rate = sampleRate.coerceIn(8_000, 96_000)
         val total = ((rate.toLong() * preset.durationMs) / 1_000L).toInt().coerceIn(256, rate * 2)
@@ -97,18 +111,61 @@ internal object CrossmixDjDrops {
         val burstLen = (total / preset.bursts.coerceAtLeast(1)).coerceAtLeast(64)
         var seed = preset.id.hashCode() xor 0x5F37_59DF
         var prev = 0f
+        var lp = 0f
+        var phase1 = 0.0
+        var phase2 = 0.0
+        var phase3 = 0.0
         for (i in 0 until total) {
             seed = seed * 1_664_525 + 1_013_904_223
             val white = (seed ushr 9) * (1f / 4_194_304f) - 1f
             val bright = (white - prev) * 0.5f
             prev = white
+            lp += (white - lp) * 0.14f
             val p = i.toFloat() / total
             val localP = (i % burstLen).toFloat() / burstLen
-            val env = min(1f, localP * 18f) * exp(-localP * 3.8).toFloat() * (1f - 0.25f * p)
-            val freq = (preset.baseFreqHz + preset.sweepHz * p).coerceAtLeast(35f)
-            val t = i.toDouble() / rate
-            val tone = sin(2.0 * PI * freq * t).toFloat() * 0.7f + sin(4.0 * PI * freq * t).toFloat() * 0.25f
-            out[i] = (tone * (1f - preset.noiseMix) + bright * preset.noiseMix) * env * 0.42f
+            val freq = (preset.baseFreqHz + preset.sweepHz * p).coerceAtLeast(32f).toDouble()
+            phase1 += 2.0 * PI * freq / rate
+            val tone = when (preset.family) {
+                Family.PARTY -> {
+                    // Brassy detuned horn stack (1x + 1.007x + 2x harmonic)
+                    phase2 += 2.0 * PI * (freq * 1.007) / rate
+                    phase3 += 2.0 * PI * (freq * 2.0) / rate
+                    (sin(phase1) * 0.52 + sin(phase2) * 0.34 + sin(phase3) * 0.22).toFloat()
+                }
+                Family.LATIN -> {
+                    // Resonant metallic timbale/clave partials (1x + 1.58x + 2.42x)
+                    phase2 += 2.0 * PI * (freq * 1.58) / rate
+                    phase3 += 2.0 * PI * (freq * 2.42) / rate
+                    (sin(phase1) * 0.58 + sin(phase2) * 0.28 + sin(phase3) * 0.16).toFloat()
+                }
+                Family.CLUB -> {
+                    // Punchy sub/laser/airhorn with sub-octave weight & fifth
+                    phase2 += 2.0 * PI * (freq * 0.5) / rate
+                    phase3 += 2.0 * PI * (freq * 1.498) / rate
+                    val raw = sin(phase1) * 0.62 + sin(phase2) * 0.28 + sin(phase3) * 0.20
+                    kotlin.math.tanh(raw * 1.25).toFloat()
+                }
+                Family.CHILL -> {
+                    // Warm harmonic bell/chime (1x + 1.5x + 2x soft sine)
+                    phase2 += 2.0 * PI * (freq * 1.5) / rate
+                    phase3 += 2.0 * PI * (freq * 2.0) / rate
+                    (sin(phase1) * 0.65 + sin(phase2) * 0.22 + sin(phase3) * 0.13).toFloat()
+                }
+                Family.IDENTITY -> {
+                    // HiQore emerald signature triad (1x + 1.25x major third + 1.5x fifth)
+                    phase2 += 2.0 * PI * (freq * 1.25) / rate
+                    phase3 += 2.0 * PI * (freq * 1.5) / rate
+                    (sin(phase1) * 0.54 + sin(phase2) * 0.28 + sin(phase3) * 0.24).toFloat()
+                }
+            }
+            val decay = when (preset.family) {
+                Family.CHILL -> 2.4
+                Family.LATIN -> 5.2
+                else -> 3.6
+            }
+            val env = min(1f, localP * 20f) * exp(-localP * decay).toFloat() * (1f - 0.20f * p)
+            val noise = if (preset.family == Family.CHILL) lp * 1.4f else bright
+            out[i] = (tone * (1f - preset.noiseMix) + noise * preset.noiseMix) * env * 0.48f
         }
         return out
     }

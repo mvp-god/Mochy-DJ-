@@ -29,6 +29,8 @@ class CrossmixAnalysisRepository(
     private val retryGate = NativeAnalysisRetryGate()
     private val rhythmRetryGate = NativeRhythmRetryGate()
     private val cacheDir = File(context.cacheDir, "crossmix-analysis-v2").also { it.mkdirs() }
+    /** Emits mediaId whenever a track gains or improves a reliable beat grid. */
+    val rhythmUpdates = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     // A single worker for decoded PCM, with a shared slot also used by the explicitly opened audio report.
     private val dispatcher = Executors.newSingleThreadExecutor { runnable ->
@@ -77,8 +79,19 @@ class CrossmixAnalysisRepository(
     internal fun quietWindow(item: MediaItem, startMs: Long, endMs: Long): Boolean? =
         NativeAnalysisPolicy.quietWindow(cached(item), startMs, endMs)
 
+    /** Structured diagnostic reason for a track's current rhythm grid state (no I/O or decode). */
+    fun diagnoseRhythm(item: MediaItem): String {
+        val experimental = com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)
+        val id = identity(item)
+        val analysis = cached(item)
+        val failure = lastFailure(id?.mediaId ?: item.mediaId)
+        val queued = id != null && requests.isActive("${id.mediaId}|${id.source}")
+        return NativeAnalysisPolicy.diagnoseDeckRhythm(analysis, failure, experimental, queued)
+    }
+
     suspend fun analyze(item: MediaItem, wholeTrack: Boolean, forEditor: Boolean = false,
                         rhythmRequired: Boolean = false,
+                        earlyReturnOnReliableHead: Boolean = false,
                         onPartial: ((TrackAnalysis) -> Unit)? = null): TrackAnalysis? {
         // Experimental catalog streams are direct playback only: no secondary analysis fetch.
         if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)) {
@@ -87,10 +100,14 @@ class CrossmixAnalysisRepository(
         }
         val id = identity(item) ?: return null
         val requestKey = "${id.mediaId}|${id.source}"
+        val earlyHead = earlyReturnOnReliableHead && !wholeTrack && rhythmRequired
         // A whole request can join an already running head without opening another decoder.
         // If it arrived after that job started and still needs more coverage, permit one sequential promotion.
         repeat(2) {
-            cached(item)?.takeIf { NativeAnalysisPolicy.rhythmUsable(it, wholeTrack, rhythmRequired) && (!rhythmRequired || it.queenMaryReviewed) }?.let {
+            cached(item)?.takeIf {
+                (earlyHead && NativeAnalysisPolicy.rhythmHeadReady(it)) ||
+                    (NativeAnalysisPolicy.rhythmUsable(it, wholeTrack, rhythmRequired) && (!rhythmRequired || it.queenMaryReviewed))
+            }?.let {
                 QoreNativeAnalysisDiagnostics.cacheHit(false); return it
             }
             val lease = requests.acquire(requestKey, wholeTrack, forEditor, rhythmRequired) { demand ->
@@ -183,7 +200,24 @@ class CrossmixAnalysisRepository(
                 // Caller deadline includes time queued on the single executor, before the job starts.
                 withTimeoutOrNull(if (forEditor) EditorTimeoutMs else 60_000L) {
                     lease.work.job.start()
-                    if (onPartial == null) lease.work.job.await()
+                    if (earlyHead) {
+                        val early = CompletableDeferred<TrackAnalysis?>()
+                        coroutineScope {
+                            val watch = launch {
+                                lease.work.partial.collect { part ->
+                                    if (part != null) {
+                                        onPartial?.invoke(part)
+                                        if (NativeAnalysisPolicy.rhythmHeadReady(part)) early.complete(part)
+                                    }
+                                }
+                            }
+                            val full = launch { early.complete(lease.work.job.await()) }
+                            try { early.await() } finally {
+                                watch.cancel()
+                                full.cancel()
+                            }
+                        }
+                    } else if (onPartial == null) lease.work.job.await()
                     else coroutineScope {
                         val watch = launch { lease.work.partial.collect { it?.let(onPartial) } }
                         try { lease.work.job.await() } finally { watch.cancel() }
@@ -195,7 +229,8 @@ class CrossmixAnalysisRepository(
             } finally {
                 requests.release(lease)?.job?.cancel()
             }
-            if (NativeAnalysisPolicy.rhythmUsable(result, wholeTrack, rhythmRequired)) return cached(item) ?: result
+            if ((earlyHead && NativeAnalysisPolicy.rhythmHeadReady(result)) ||
+                NativeAnalysisPolicy.rhythmUsable(result, wholeTrack, rhythmRequired)) return cached(item) ?: result
             val promotion = (wholeTrack && lease.demand.executedWhole == false) ||
                 (forEditor && lease.demand.executedEditor == false) ||
                 (rhythmRequired && lease.demand.executedRhythm == false)
@@ -260,6 +295,9 @@ class CrossmixAnalysisRepository(
         memory.put(id.mediaId, NativeAnalysisCacheCodec.Stored(id.source, merged))
         bpmCache.put(id.mediaId, reliableBpmOf(merged) ?: NoBpm)
         write(id, merged)
+        if (merged.isBeatReliable && (current == null || !current.isBeatReliable || merged.beatsMs.size > current.beatsMs.size)) {
+            rhythmUpdates.tryEmit(id.mediaId)
+        }
     }
 
     /** UI-only latest local record. Playback must use the source-aware overloads. */

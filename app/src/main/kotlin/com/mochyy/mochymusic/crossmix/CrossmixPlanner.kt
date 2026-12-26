@@ -149,16 +149,30 @@ object CrossmixPlanner {
             if (live) {
                 val energy = out?.vibe?.energy ?: 0.5f
                 val delta = (inc?.vibe?.energy ?: 0.5f) - energy
-                val options = mapOf(
-                    CrossmixStyle.AtmosphericDrop to if (energy < CalmEnergy) 2f else 1f,
-                    CrossmixStyle.SignatureEchoDrop to 1f,
-                    CrossmixStyle.ReverseCymbal to if (delta > 0.18f) 2f else 0.7f,
-                )
+                val heardSignatures = history.count { it.isPerformance }
+                val options = buildMap {
+                    put(CrossmixStyle.AtmosphericDrop, if (energy < CalmEnergy) 2f else 1f)
+                    put(CrossmixStyle.SignatureEchoDrop, 1f)
+                    put(CrossmixStyle.ReverseCymbal, if (delta > 0.18f) 2f else 0.7f)
+                    if (heardSignatures >= 3) {
+                        put(CrossmixStyle.ReverbWash, 1.15f)
+                        put(CrossmixStyle.FilterSweep, 1.1f)
+                        put(CrossmixStyle.Downlifter, if (delta < -0.1f) 1.6f else 0.95f)
+                        if (!settings.alwaysMix) {
+                            put(CrossmixStyle.EchoOut, 1.2f)
+                            put(CrossmixStyle.DubThrow, 1.1f)
+                            put(CrossmixStyle.RiserBuild, if (delta > 0.12f) 1.7f else 0.9f)
+                            put(CrossmixStyle.Backspin, 1.15f)
+                            put(CrossmixStyle.TapeStop, if (delta < 0f) 1.3f else 0.85f)
+                        }
+                    }
+                }
                 val style = settings.style?.takeIf { it in options }
                     ?: CrossmixDjBrain.chooseExpressive(options, history, families, tasteBias, seed)
                     ?: CrossmixStyle.AtmosphericDrop
+                val variation = if (style == CrossmixStyle.Backspin && (seed and 1) == 1) 2 else fallback.variation
                 return fallback.copy(
-                    style = style, energy = energy, vocalSafe = true,
+                    style = style, variation = variation, energy = energy, vocalSafe = true,
                     measuredOutBpm = out?.takeIf { it.isBeatReliable }?.bpm,
                     measuredInBpm = inc?.takeIf { it.isBeatReliable }?.bpm,
                     fallbackReason = when {
@@ -214,7 +228,7 @@ object CrossmixPlanner {
             if (style.needsBeatMatch && tempo == null) return
             // always mix keeps to the styles where both songs really play together; a style picked by hand still wins
             if (settings.alwaysMix && !picked && !style.blendsBoth) return
-            var styleFit = styleFit(style, out, inc, tempo != null, keyDistance, outLines, naturalEnd, vocalPair)
+            var styleFit = styleFit(style, out, inc, tempo != null, keyDistance, outLines, naturalEnd, vocalPair, djPro = live)
             if (picked) styleFit = max(styleFit, 0f) else if (styleFit <= -5f) return
             val bonus = if (tempo == null && style == gesture) GestureBonus else 0f
             // overlapping styles lock the beat when tempos allow, hand-over styles only need the next downbeat on the outgoing one's
@@ -254,9 +268,10 @@ object CrossmixPlanner {
                     val heardMs = landing.timeMs + (heardFrom - swap) * inBeat
                     if (heardMs < -1.0) continue
                     val preRoll = min(4f, (heardMs / inBeat).toFloat()).coerceAtLeast(0f)
+                    val styleVariation = if (live && style == CrossmixStyle.Backspin && (seed and 1) == 1) 2 else variation
                     val plan = CrossmixPlan(
                         style = style,
-                        variation = variation,
+                        variation = styleVariation,
                         lengthBeats = length,
                         swapBeat = swap,
                         outStartMs = start,
@@ -290,11 +305,18 @@ object CrossmixPlanner {
         settings.style?.takeIf { settings.profile.offers(it, settings.stunts) }?.let { consider(it, picked = true) }
         if (candidates.isEmpty()) {
             // In Qore Live DJ (Performance), evaluate expressive Performance recipes FIRST
-            // so ordinary fades never crowd out audible DJ effects when tracks are compatible.
+            // and automatically unlock the full 33-style DJ catalog once every feasible signature style has been heard.
             if (settings.profile == CrossmixProfile.Performance && settings.stunts) {
                 for (style in CrossmixStyle.entries) {
                     if (style.isPerformance && settings.profile.allowsAutomatic(style, settings.stunts)) {
                         consider(style, picked = false)
+                    }
+                }
+                if (candidates.isNotEmpty() && candidates.all { it.plan.style in history }) {
+                    for (style in CrossmixStyle.entries) {
+                        if (!style.isPerformance && style.isDjProEligible && settings.profile.allowsAutomatic(style, settings.stunts)) {
+                            consider(style, picked = false)
+                        }
                     }
                 }
             }
@@ -314,7 +336,7 @@ object CrossmixPlanner {
             .thenByDescending { it.plan.style.ordinal }
             .thenBy { it.plan.outStartMs }
         fun finish(plan: CrossmixPlan): CrossmixPlan {
-            if (!live || !plan.style.isPerformance || inc == null) return plan
+            if (!live || !plan.style.isDjProEligible || inc == null) return plan
             // Reject a vocal anywhere in the ramp, including before the swap window.
             val load = max(
                 outVoice.peak(plan.outMediaAt(0f), plan.outMediaAt(plan.effectiveLengthBeats)),
@@ -497,13 +519,14 @@ object CrossmixPlanner {
         outLines: List<Line>,
         naturalEnd: Long,
         vocalPair: Float,
+        djPro: Boolean = false,
     ): Float {
         val outEnergy = out.energyAround(naturalEnd - 10_000L, 16_000L)
         val inEnergy = inc?.vibe?.energy ?: 0.5f
         val delta = inEnergy - out.vibe.energy
-        // the stunts only ever mark a sharp change in energy, never an everyday hand-over
-        if (style.use == StyleUse.Lift && delta < SharpEnergyChange) return -10f
-        if (style.use == StyleUse.Fall && -delta < SharpEnergyChange) return -10f
+        // the stunts only ever mark a sharp change in energy, never an everyday hand-over (relaxed in DJ QORE)
+        if (!djPro && style.use == StyleUse.Lift && delta < SharpEnergyChange) return -10f
+        if (!djPro && style.use == StyleUse.Fall && -delta < SharpEnergyChange) return -10f
         val dance = min(out.vibe.danceability, inc?.vibe?.danceability ?: 0.4f)
         val calm = 1f - max(out.vibe.energy, inEnergy)
         val clash = keyDistance != null && keyDistance >= 3
@@ -541,8 +564,8 @@ object CrossmixPlanner {
             CrossmixStyle.ClubSweep -> if (dance >= 0.42f) 2.5f + dance else -10f
             CrossmixStyle.AtmosphericDrop -> if (!clash && inEnergy <= 0.6f) 3f + calm else -10f
             CrossmixStyle.BeatLoopImpact -> if (dance >= 0.55f && inEnergy >= 0.45f) 2.55f + dance else -10f
-            // flavour styles are never picked by the planner
-            else -> -10f
+            // flavour styles: scored musically in DJ QORE, never picked automatically outside DJ QORE
+            else -> if (djPro && style.isDjProEligible) 1.4f + dance * 0.8f else -10f
         }
         // two songs in clashing keys shouldn't sit on top of each other for long
         if (overlaps && clash && style != CrossmixStyle.FilterSweep) score -= 0.6f

@@ -158,6 +158,18 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     fun openingRenderedFor(token: Long) = lastOpeningToken == token
     private val observedDrop get() = if (armedScript?.script?.performanceMode == true) armedScript?.drop else opening
     val renderedDropId get() = observedDrop?.takeIf { it.outputPeak > 0.001f }?.preset?.id
+    /** Automatic session/transition drop only — never polluted by manual UI preview clicks. */
+    val sessionDropId get() = when {
+        armedScript?.script?.performanceMode == true -> armedScript?.drop?.takeIf { it.outputPeak > 0.001f }?.preset?.id
+        !openingIsPreview -> opening?.takeIf { it.outputPeak > 0.001f }?.preset?.id
+        else -> null
+    }
+    val sessionDropRms get() = if (sessionDropId != null) observedDrop?.outputRms ?: 0f else 0f
+    val sessionDropPeak get() = if (sessionDropId != null) observedDrop?.outputPeak ?: 0f else 0f
+    val lastPreviewDropId get() = if (openingIsPreview) opening?.takeIf { it.outputPeak > 0.001f }?.preset?.id else null
+    val lastPreviewRms get() = if (openingIsPreview) opening?.outputRms ?: 0f else 0f
+    val lastPreviewPeak get() = if (openingIsPreview) opening?.outputPeak ?: 0f else 0f
+    val idleBeatPattern get() = idleBeat?.takeIf { it.rendered }?.pattern
     val dropRms get() = observedDrop?.outputRms ?: 0f
     val dropPeak get() = observedDrop?.outputPeak ?: 0f
 
@@ -228,22 +240,20 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             }
             repeat(channels) { ch ->
                 val dry = if (ch == 0) dryL else dryR
-                // Do not attenuate dry globally. Share only its actual instantaneous headroom.
-                val headroom = (1f - abs(dry)).coerceAtLeast(0f)
-                val layerScale = headroom / max(1f, abs(beatHit) + abs(hit))
-                val beatOut = beatHit * layerScale
-                val dropOut = hit * layerScale
-                val mixed = (dry + beatOut + dropOut).coerceIn(-1f, 32767f / 32768f)
-                val ratio = CrossmixMasterBalance.limiterRatio(dry + beatOut + dropOut, mixed)
+                // Additive layer mix through soft limiter: preserves audible beats/drops on loud
+                // mastered music without crushing them via (1 - |dry|) and without clipping.
+                val rawSum = dry + beatHit + hit
+                val mixed = CrossmixMasterBalance.softLimit(rawSum).coerceIn(-1f, 32767f / 32768f)
+                val ratio = CrossmixMasterBalance.limiterRatio(rawSum, mixed)
                 output.putShort(offset, (mixed * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
                 val meterScale = ratio * meterGain
                 meters.dry.observe(dry * meterScale)
-                meters.beat.observe(beatOut * meterScale)
-                meters.drop.observe(dropOut * meterScale)
+                meters.beat.observe(beatHit * meterScale)
+                meters.drop.observe(hit * meterScale)
                 meters.master.observe(mixed * meterGain)
-                if (abs(beatOut * meterScale) > .001f) phrase?.rendered = true
+                if (abs(beatHit * meterScale) > .001f) phrase?.rendered = true
                 if (hit != 0f) {
-                    clip?.observeOutput(dropOut * meterScale)
+                    clip?.observeOutput(hit * meterScale)
                     if (!openingIsPreview && clip != null && clip.outputPeak > .001f) lastOpeningToken = clip.token
                 }
                 offset += 2
@@ -570,6 +580,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         private var loopStart = 0.0
         private var loopFrames = 0.0
         private var loopMarkBeat = Float.NaN
+        private var scratchAnchor = 0.0
+        private var scratchPhase = 0f
+        private var scratchPattern = 0
+        private var scratchWindowFrames = 0.0
         private var deckFade = 1f
 
         private var delayFrames = 0.0
@@ -828,7 +842,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             val echoInput = sqrt(1f - feedback * feedback)
             val rmsStep = 1f - exp(-1f / (0.08f * sr))
             val musicRms = sqrt(musicPower)
-            val dropLevel = s.dropGain.coerceIn(0f, 2f) * (0.48f + musicRms).coerceAtMost(1f)
+            val dropLevel = s.dropGain.coerceIn(0f, 2f) * s.djIntensity.coerceIn(0f, 1.5f) * (0.48f + musicRms).coerceAtMost(1f)
             val attack = 1f - exp(-1f / (0.001f * sr))
             val release = 1f - exp(-1f / (0.15f * sr))
             val partner = JointLevel.partnerOf(s.role)
@@ -894,6 +908,22 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         readHead += deckSpeed
                         // never read past what has been recorded, nor further back than kept
                         readHead = readHead.coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 1).toDouble())
+                    }
+                    FxParams.Deck.Scratch -> {
+                        val minRead = (writeHead - historyL.size + 8).toDouble()
+                        val maxRead = (writeHead - 1).toDouble()
+                        val framePhase = (scratchPhase + i.toFloat() / max(1, block) * 0.015f).coerceIn(0f, 1f)
+                        val pos = QoreScratchCursor.readPosition(
+                            anchorHead = scratchAnchor,
+                            phase01 = framePhase,
+                            windowFrames = scratchWindowFrames,
+                            pattern = scratchPattern,
+                            minRead = minRead,
+                            maxRead = maxRead,
+                        )
+                        val fader = QoreScratchCursor.faderGain(framePhase, scratchPattern)
+                        l = readHistory(historyL, pos) * fader
+                        r = readHistory(historyR, pos) * fader
                     }
                 }
                 if (deckFade < 1f) {
@@ -1175,6 +1205,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     if (deckMode != FxParams.Deck.TapeStop) { readHead = live; deckMode = FxParams.Deck.TapeStop; deckFade = 0f }
                     val t = p.deckAmount.toDouble()
                     deckSpeed = max(0.0, 1.0 - t * sqrt(t))
+                }
+                FxParams.Deck.Scratch -> {
+                    if (deckMode != FxParams.Deck.Scratch) {
+                        scratchAnchor = live
+                        scratchWindowFrames = (0.28 * rate).coerceIn(256.0, historyL.size / 4.0)
+                        deckMode = FxParams.Deck.Scratch
+                        deckFade = 0f
+                    }
+                    scratchPhase = p.deckAmount.coerceIn(0f, 1f)
+                    scratchPattern = p.deckMark.roundToInt().coerceAtLeast(0)
                 }
             }
         }

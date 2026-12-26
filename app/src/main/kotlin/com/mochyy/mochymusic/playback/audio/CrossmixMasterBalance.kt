@@ -39,6 +39,15 @@ internal object CrossmixMasterBalance {
     fun limiterRatio(input: Float, output: Float): Float =
         if (abs(input) > 1e-7f) (output / input).coerceIn(0f, 1f) else 1f
 
+    /** Smooth soft-knee limiter (Knee = 0.89) matching Engine.limit() for click-free additive mixing. */
+    fun softLimit(x: Float, knee: Float = 0.89f): Float {
+        val a = abs(x)
+        if (a <= knee) return x
+        val over = (a - knee) / (1f - knee)
+        val shaped = knee + (1f - knee) * (over / (1f + over))
+        return if (x < 0f) -shaped else shaped
+    }
+
 
     /**
      * Computes BeatPlayer gain relative to local music RMS (~ -8 to -12 dB reference).
