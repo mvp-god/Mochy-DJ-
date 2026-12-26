@@ -212,3 +212,9 @@ All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkr
 ### HiQore Music 3.5.2 — Qore Live DJ Engine Recovery
 - Branch `hiqore-music-3.5.2-qore-live-dj-recovery` from `88263d93fe52733a1a7ae5197bb5273485e0ee56`. Read the 3.5.2 handoff and preserve all prior protections.
 - Require at least 1,413 tests, no skipped or failed tests, before ARM64 Release signing. Report device QA separately. Stop at the official Actions URL pending “Verifica”.
+
+### HiQore Music 3.5.3 — DJ QORE Rhythmic Performance
+- Isolated from exact 3.5.2 official commit `ddb6d1fec05298e502d8f83f34266758279463e8`; branch `hiqore-music-3.5.3-dj-qore-rhythm-performance`, version 3.5.3 / 30423.
+- Preserve 21 Antigravity optical files and five Lyra visual/policy files byte-for-byte. DJ QORE owns absolute session base 1.05/pitch 1 only on compatible routes; matched ramps are bounded at 1.60 absolute, normal settings retained. Never enable Android TTS fallback, ONNX or a duplicate playback engine.
+- Vendored QM TempoTrackV2 closure from Mixxx pinned 8ec883803fe6848ca14da39681cda8ebc57e8e13, exact hashes and notices; bounded host JNI comparison required before signed assembly. Only actual post-limiter PCM contributions count as rendered effects; physical audibility must be independently validated.
+- Dedicated signed ARM64 workflow preserves original certificate and full test gates (1413 baseline + 51 new = 1464 minimum); no Debug distribution. See `docs/agent-system/3.5.3-handoff.md` for measured evidence and limitations. Stop after obtaining the run ID and await user verification.

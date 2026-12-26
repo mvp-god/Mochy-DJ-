@@ -353,3 +353,6 @@ Candidate branch `hiqore-music-3.5.1-qore-live-dj` from verified signed 3.5.0 `9
 
 ## 3.5.2 Qore Live DJ Engine Recovery
 Candidate from 88263d9. See [audit and measurements](3.5.2-handoff.md). 32 additional test cases, 1,413 minimum including provider tests. Full Gradle validation and official signature are separate gates. No physical acceptance recorded.
+
+## 3.5.3 DJ QORE Rhythmic Performance
+New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f34266758279463e8` (GitHub job 160322210239 confirmed 1413/1413 tests, original certificate, ARM64). Version 3.5.3 / 30423 checked against existing version branch refs. [Detailed handoff and QA](3.5.3-handoff.md). Host comparison 32 synthetic cases: BPM within ±1 19→30/31; F1 .87329→.99910; mean phase error 58.23→13.35 ms. 21 optical + 5 Lyra paths unchanged byte for byte; 51 additional annotated tests (1464 floor). Full Android compile, test reports, NDK/R8, signing and physical QA not yet verified; final signed assembly must pass workflow gates. No physical release claim.
