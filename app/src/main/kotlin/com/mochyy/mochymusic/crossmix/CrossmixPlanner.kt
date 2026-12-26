@@ -154,17 +154,15 @@ object CrossmixPlanner {
                     put(CrossmixStyle.AtmosphericDrop, if (energy < CalmEnergy) 2f else 1f)
                     put(CrossmixStyle.SignatureEchoDrop, 1f)
                     put(CrossmixStyle.ReverseCymbal, if (delta > 0.18f) 2f else 0.7f)
-                    if (heardSignatures >= 3) {
+                    if (heardSignatures >= 3 && !settings.alwaysMix) {
                         put(CrossmixStyle.ReverbWash, 1.15f)
                         put(CrossmixStyle.FilterSweep, 1.1f)
                         put(CrossmixStyle.Downlifter, if (delta < -0.1f) 1.6f else 0.95f)
-                        if (!settings.alwaysMix) {
-                            put(CrossmixStyle.EchoOut, 1.2f)
-                            put(CrossmixStyle.DubThrow, 1.1f)
-                            put(CrossmixStyle.RiserBuild, if (delta > 0.12f) 1.7f else 0.9f)
-                            put(CrossmixStyle.Backspin, 1.15f)
-                            put(CrossmixStyle.TapeStop, if (delta < 0f) 1.3f else 0.85f)
-                        }
+                        put(CrossmixStyle.EchoOut, 1.2f)
+                        put(CrossmixStyle.DubThrow, 1.1f)
+                        put(CrossmixStyle.RiserBuild, if (delta > 0.12f) 1.7f else 0.9f)
+                        put(CrossmixStyle.Backspin, 1.15f)
+                        put(CrossmixStyle.TapeStop, if (delta < 0f) 1.3f else 0.85f)
                     }
                 }
                 val style = settings.style?.takeIf { it in options }
