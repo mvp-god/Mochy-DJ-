@@ -381,3 +381,7 @@ New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f342667582794
 - **Implemented**: P01–P07 complete (see [3.5.6 handoff](3.5.6-handoff.md) and [SFX licenses](dj-qore-sfx-licenses.md)). Independent audit by Neo caught and resolved 4 runtime bugs (`FishVoiceTransport` timeouts, `RadioDj.playPrepared` clock window guards, `clockStageJob` cleanup, `CrossmixDirector` weighted drop wiring) plus 2 compile errors before push.
 - **Protected Invariants**: 0/26 protected files modified (21 Antigravity Liquid Glass + 5 Lyra files), version-only `app/build.gradle.kts`, 0 ONNX files, QM-DSP `SHA256SUMS` intact.
 - **Pending**: GitHub Actions official signed ARM64 Release verification (`>= 1,548` tests, `QoreDjSignatureAndLyraRecoveryTest >= 13`) and physical Android listening, Fish network latency, and thermal soak validation.
+
+## HiQore Music 3.5.7 — Recuperación integral de Lyra y DJ QORE
+
+Rama local `hiqore-music-3.5.7-lyra-dj-qore-integral-recovery`, base verificada `dfb228470a0d8cac0669493f1ad2211e329ccb16`, versión `3.5.7` y código `30427`. Incluye el banco personalizado. Las comprobaciones se detuvieron por petición del usuario. La evidencia previa y los pendientes están en [3.5.7 handoff](3.5.7-handoff.md).

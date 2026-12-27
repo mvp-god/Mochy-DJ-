@@ -21,7 +21,9 @@ internal class DjAnnouncementGate {
     fun reset() { observe(null); lastAt = null }
     fun canStart(now: Long, intervalMs: Long): Boolean =
         key != null && !announced && attempts < 3 && now >= retryAt &&
-            (lastAt?.let { now - it >= intervalMs } ?: true)
+            intervalElapsed(now, intervalMs)
+    fun intervalElapsed(now: Long, intervalMs: Long): Boolean =
+        lastAt?.let { now - it >= intervalMs } ?: true
     fun completed(now: Long) { announced = true; lastAt = now }
     // Legacy callers/tests retain the former completion API.
     fun started(now: Long) = completed(now)

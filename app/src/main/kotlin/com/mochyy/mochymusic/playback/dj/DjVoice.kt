@@ -19,7 +19,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import okhttp3.Call
 import java.util.concurrent.atomic.AtomicInteger
 import android.os.SystemClock
 import com.mochyy.mochymusic.utils.OfflineMode
@@ -151,9 +150,8 @@ internal object DjVoice {
     private val fishMutex = Mutex()
     private val playbackMutex = Mutex()
     private val foregroundWaiters = AtomicInteger()
-    @Volatile private var speculativeCall: Call? = null
     @Volatile private var foregroundStream: ProgressiveFishStream? = null
-    private val staged = FmCachedStage()
+    private val staged = FmCachedStage(keepUntilCleared = true)
     private val clockStaged = FmCachedStage()
     private val recentFirstBytes = ArrayDeque<Long>(8)
     @Synchronized internal fun recordFishFirstByte(ms: Long) {
@@ -205,7 +203,7 @@ internal object DjVoice {
         fishMutex.withLock { cache(context).rescan(); cache(context).prune(); cache(context).stats() }
     }
     suspend fun clearFishCache(context: Context) = withContext(Dispatchers.IO) {
-        fishMutex.withLock { staged.clear(); cache(context).clear() }
+        fishMutex.withLock { clearStage(includeClock = true); cache(context).clear() }
         prefs(context).edit().remove("lyraLibraryHits").remove("lyraLibraryCloud").remove("lyraLibraryFallback").remove("lyraLibraryMiss").apply()
     }
     private class StageClipTooLarge : Exception("Límite de voz anticipada")
@@ -228,82 +226,81 @@ internal object DjVoice {
             .putString("fmVoiceSource", source.take(120)).apply()
     }
     suspend fun invalidateSilentCache(context: Context, speech: PreparedDjSpeech) = withContext(Dispatchers.IO) {
-        fishMutex.withLock { staged.clear(); speech.cacheKeys.forEach { cache(context).invalidate(it) } }
+        fishMutex.withLock {
+            staged.invalidate(speech.cacheKeys)
+            clockStaged.invalidate(speech.cacheKeys)
+            speech.cacheKeys.forEach { cache(context).invalidate(it) }
+        }
     }
 
-    /** Cache first; a single authorized upcoming clip may be fetched on an unmetered
-     * link with enough runway. Speculative bytes stay memory-only until ordinary use.
-     * No fallback voice, automatic retry or metadata index for unplayed material. */
+    /** Check the exact cache before requesting one confirmed future event.
+     * Staged bytes stay in memory until the corresponding voice event owns them. */
     fun clearStage(includeClock: Boolean = false) {
         staged.clear()
         if (includeClock) clockStaged.clear()
     }
     fun clearClockStage() = clockStaged.clear()
 
+    data class StagePreferences(val model: String?, val voice: String, val expressive: Boolean, val cacheMode: String)
+
+    fun stagePreferences(context: Context): StagePreferences {
+        val pref = prefs(context)
+        return StagePreferences(model(pref), pref.getString("fish_voice", "").orEmpty().trim(),
+            pref.getBoolean("fmExpressiveFish", true), LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")))
+    }
+
+    enum class StageResult { READY, CACHE_HIT, BUSY, CACHE_MISS, REQUEST_FAILED }
+
     suspend fun stageUpcoming(
         context: Context, message: String, personality: FmPersonality,
-        allowCloud: Boolean, remainingMs: Long, isClock: Boolean = false,
-    ): Boolean {
+        expected: StagePreferences, allowCloud: Boolean, timeoutMs: Long, isClock: Boolean = false,
+    ): StageResult {
         val targetStage = if (isClock) clockStaged else staged
         return withContext(Dispatchers.IO) {
-            // Actual voice preparation always wins if it already owns the provider.
-            if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock()) return@withContext false
+            if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock())
+                return@withContext StageResult.BUSY
             val token = targetStage.begin()
             try {
                 val pref = prefs(context)
-                if (provider(context) != "fish" || !pref.getBoolean("enabled", false)) return@withContext true
-                val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
+                fun matches() = provider(context) == "fish" && pref.getBoolean("enabled", false) &&
+                    stagePreferences(context) == expected
+                if (!matches()) return@withContext StageResult.CACHE_MISS
                 val online = connected(context)
-                if (!LyraCachePolicy.reuse(mode, online)) return@withContext true
-                val m = model(pref) ?: return@withContext true
-                val id = pref.getString("fish_voice", "").orEmpty().trim().takeIf { it.isNotBlank() } ?: return@withContext true
-                val spoken = FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false)
-                val cacheKey = FishCachePolicy.key(m, id, spoken)
+                if (!LyraCachePolicy.reuse(expected.cacheMode, online)) return@withContext StageResult.CACHE_MISS
+                val model = expected.model ?: return@withContext StageResult.CACHE_MISS
+                val voice = expected.voice.takeIf(String::isNotBlank) ?: return@withContext StageResult.CACHE_MISS
+                val spoken = FmExpressiveVoice.fishText(model, personality, message, expected.expressive, false)
+                val cacheKey = FishCachePolicy.key(model, voice, spoken)
                 val store = cache(context)
                 store.readForStage(cacheKey)?.let {
                     targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
-                    return@withContext true
+                    return@withContext StageResult.READY
                 }
-                // An oversized exact hit can be obtained from disk at playback.
-                if (store.contains(cacheKey) || !allowCloud || message.length !in 1..500 || !online) return@withContext true
-                val unmetered = runCatching {
-                    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-                    manager.isActiveNetworkMetered.not()
-                }.getOrDefault(false)
+                if (store.contains(cacheKey)) return@withContext StageResult.CACHE_HIT
+                if (foregroundStream?.active == true) return@withContext StageResult.BUSY
                 val priorityBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.priorityVoiceStageAllowed(context)
-                if (!FmSessionSyncPolicy.mayStageCloudSong(
-                        mode = mode,
-                        remainingMs = remainingMs,
-                        priorityBudgetAllowed = priorityBudget,
-                        unmetered = unmetered,
-                        minWindowMs = if (isClock) 10_000L else FmSessionSyncPolicy.FishServiceMarginMs,
-                    )
-                ) return@withContext true
-                if (retryModel != m || retryVoice != id) { retryModel = m; retryVoice = id; retryAt = 0L }
-                if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)) return@withContext true
+                val dataSaver = com.mochyy.mochymusic.utils.DataSaver.isActive(context)
+                if (!allowCloud || !FmSessionSyncPolicy.mayStageCloudVoice(expected.cacheMode, online, priorityBudget, dataSaver) ||
+                    message.length !in 1..500 || timeoutMs <= 0L) return@withContext StageResult.CACHE_MISS
+                if (retryModel != model || retryVoice != voice) { retryModel = model; retryVoice = voice; retryAt = 0L }
+                if (!FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt))
+                    return@withContext StageResult.CACHE_MISS
                 val secret = key(context, "fish")
-                if (secret.isBlank()) return@withContext true
+                if (secret.isBlank()) return@withContext StageResult.CACHE_MISS
                 var file: File? = null
                 try {
-                    // Speculation must yield before the musical/clock deadline; a longer network cap is not a later announcement.
-                    val stageTimeoutMs = minOf(FmSessionSyncPolicy.adaptiveLatencyBudgetMs(recentFishLatencies()), (remainingMs - 1_500L).coerceAtLeast(1_000L))
-                    withTimeout(stageTimeoutMs) {
-                        file = requestFish(context, m, id, spoken, secret, opening = true, speculative = true)
-                        val clip = file ?: return@withTimeout
+                    withTimeout(timeoutMs) {
+                        file = requestFish(context, model, voice, spoken, secret, opening = true, speculative = true,
+                            diagnosticsPrefix = if (isClock) "fmClockStage" else "fmSongStage")
+                        val clip = checkNotNull(file)
                         currentCoroutineContext().ensureActive()
-                        // Settings may change while this request is in flight.
-                        if (provider(context) != "fish" || !pref.getBoolean("enabled", false) ||
-                            LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto")) != "auto" ||
-                            model(pref) != m || pref.getString("fish_voice", "").orEmpty().trim() != id ||
-                            FmExpressiveVoice.fishText(m, personality, message, pref.getBoolean("fmExpressiveFish", true), false) != spoken) return@withTimeout
-                        if (clip.length() in 4L..FmCachedStage.MaxBytes.toLong()) {
-                            targetStage.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
-                        }
+                        if (!matches() || clip.length() !in 4L..FmCachedStage.MaxBytes.toLong() || !containsMp3Frame(clip))
+                            return@withTimeout StageResult.REQUEST_FAILED
+                        targetStage.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
+                        StageResult.READY
                     }
                 } catch (_: TimeoutCancellationException) {
-                    // Optional preparation has a deadline; never retry it.
-                } catch (_: StageClipTooLarge) {
-                    // The memory/transfer limit is local, not a provider failure.
+                    StageResult.REQUEST_FAILED
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -311,13 +308,33 @@ internal object DjVoice {
                     if (http != null && LyraProgressiveStreamPolicy.speculativeBackoff(http.status, http.retryAfter))
                         retryAt = maxOf(retryAt, SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
                             http.status, http.retryAfter, System.currentTimeMillis(), true, false))
+                    StageResult.REQUEST_FAILED
                 } finally {
                     file?.let { removeTemporary(context, it) }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                StageResult.CACHE_MISS
             } finally {
                 fishMutex.unlock()
             }
-            true
+        }
+    }
+
+    private fun containsMp3Frame(file: File): Boolean {
+        val extractor = android.media.MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME) == "audio/mpeg"
+            } ?: return false
+            extractor.selectTrack(track)
+            extractor.readSampleData(java.nio.ByteBuffer.allocate(4096), 0) > 0
+        } catch (_: Exception) {
+            false
+        } finally {
+            extractor.release()
         }
     }
 
@@ -330,7 +347,7 @@ internal object DjVoice {
         libraryDetail: String? = null, greetingFragment: String? = null,
         cacheEligible: (String) -> Boolean = { true },
         cacheCompatible: (String) -> Boolean = { true },
-        cacheRank: (String) -> Int = { 0 }, exactPresentation: Boolean = false): PreparedDjSpeech {
+        cacheRank: (String) -> Int = { 0 }, exactPresentation: Boolean = false, cacheOnly: Boolean = false): PreparedDjSpeech {
         resetVoiceMetrics(context)
         if (provider != "fish") {
             if (provider != "android" || !androidSelected(context)) throw SpeechOutputFailure("Android TTS no autorizado")
@@ -346,8 +363,57 @@ internal object DjVoice {
             val prefs = prefs(context)
             prefs.edit().putInt(name, (prefs.getInt(name,0).coerceIn(0,Int.MAX_VALUE-1)+1)).apply()
         }
+        // A verified exact in-memory clip does not wait behind an unrelated
+        // Fish request. Files from the persistent library still use its lock.
+        if (!ignoreCache) {
+            val pref = prefs(context)
+            val identity = stagePreferences(context)
+            val model = identity.model
+            if (model != null && identity.voice.isNotBlank() &&
+                LyraCachePolicy.reuse(identity.cacheMode, connected(context))) {
+                val spoken = FmExpressiveVoice.fishText(model, personality, message, identity.expressive, news)
+                val key = FishCachePolicy.key(model, identity.voice, spoken)
+                val anticipated = clockStaged.takeClip(key, SystemClock.elapsedRealtime())
+                    ?: staged.takeClip(key, SystemClock.elapsedRealtime())
+                if (anticipated != null) {
+                    var created: File? = null
+                    val file = try {
+                        withContext(Dispatchers.IO) {
+                            val clip = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
+                            created = clip
+                            clip.writeBytes(anticipated.bytes)
+                            currentCoroutineContext().ensureActive()
+                            if (anticipated.cloud && fishMutex.tryLock()) {
+                                try {
+                                    runCatching {
+                                        val store = cache(context)
+                                        store.put(key, clip)
+                                        store.rememberVoice(key, subject?.let { LyraVoiceLibrary.scope(model, identity.voice, personality?.id, it) }, message)
+                                        store.rememberIdentity(key, model, identity.voice)
+                                    }
+                                } finally {
+                                    fishMutex.unlock()
+                                }
+                            }
+                            clip
+                        }
+                    } catch (error: Throwable) {
+                        created?.delete()
+                        throw error
+                    }
+                    if (stagePreferences(context) != identity || provider(context) != "fish" ||
+                        !pref.getBoolean("enabled", false)) {
+                        removeTemporary(context, file)
+                        throw SpeechOutputFailure("Configuración de voz modificada")
+                    }
+                    val source = if (anticipated.cloud) "Fish Audio · anticipada" else "Fish · caché anticipada"
+                    count(if (anticipated.cloud) "lyraLibraryCloud" else "lyraLibraryHits")
+                    diagnostic(context, "$source · preparado")
+                    return PreparedDjSpeech(listOf(file), source, setOf(key), message)
+                }
+            }
+        }
         foregroundWaiters.incrementAndGet()
-        speculativeCall?.cancel()
         try {
             val source = withContext(Dispatchers.IO) {
                 fishMutex.withLock {
@@ -458,6 +524,7 @@ internal object DjVoice {
                             }
                         }
                     }
+                    if (cacheOnly) throw FishUnavailable("caché exacta no disponible")
                     var requested = false
                     val parts = FishCachePolicy.parts(message, prefix, detail)
                     val candidates = parts.map { spoken(it) }
@@ -491,9 +558,8 @@ internal object DjVoice {
                             throw FishUnavailable("espera de reintento del proveedor", retryAt)
                         val secret = key(context, "fish")
                         if (secret.isBlank()) throw FishUnavailable("falta la clave API")
+                        if (foregroundStream?.active == true) throw FishUnavailable("otra locución de Fish en curso")
                         if (LyraProgressiveStreamPolicy.shouldUseProgressive("fish", rawParts.size == 1, hasCacheHit = false, hasStagedHit = false)) {
-                            if (foregroundStream?.active == true)
-                                throw FishUnavailable("otra locución de Fish en curso")
                             resetVoiceMetrics(context)
                             val streamFile = File.createTempFile("dj-stream-", ".mp3", context.cacheDir)
                             val stream = ProgressiveFishStream(
@@ -586,13 +652,10 @@ internal object DjVoice {
 
     /** Only official HTTPS endpoint; no credential redirects or automatic retries. */
     private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String,
-        opening: Boolean, speculative: Boolean = false): File {
+        opening: Boolean, speculative: Boolean = false, diagnosticsPrefix: String? = null): File {
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
         val call = FishVoiceTransport.call(model, voice, message, secret, opening, speculative)
-        if (speculative) {
-            speculativeCall = call
-            if (foregroundWaiters.get() > 0 || foregroundStream?.active == true) call.cancel()
-        } else resetVoiceMetrics(context)
+        if (!speculative) resetVoiceMetrics(context)
         try {
             coroutineScope {
                 val watcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
@@ -601,6 +664,8 @@ internal object DjVoice {
                 try {
                     val started = SystemClock.elapsedRealtime()
                     if (!speculative) prefs(context).edit().putLong("fmVoiceRequestAtElapsed", started).apply()
+                    diagnosticsPrefix?.let { prefs(context).edit().putLong("${it}RequestedAt", started)
+                        .remove("${it}FirstByteMs").remove("${it}CompleteMs").apply() }
                     call.execute().use { response ->
                         if (!speculative) prefs(context).edit().putInt("fmVoiceHttpStatus", response.code).apply()
                         FishVoiceTransport.validate(response)
@@ -621,6 +686,7 @@ internal object DjVoice {
                                         val firstByteMs = SystemClock.elapsedRealtime() - started
                                         recordFishFirstByte(firstByteMs)
                                         if (!speculative) prefs(context).edit().putLong("fmVoiceFirstByteMs", firstByteMs).apply()
+                                        diagnosticsPrefix?.let { prefs(context).edit().putLong("${it}FirstByteMs", firstByteMs).apply() }
                                     }
                                     total += count
                                     if (speculative && total > FmCachedStage.MaxBytes) throw StageClipTooLarge()
@@ -632,6 +698,7 @@ internal object DjVoice {
                         }
                         check(FishCachePolicy.valid(output))
                         if (!speculative) prefs(context).edit().putLong("fmVoiceCompleteMs", SystemClock.elapsedRealtime() - started).apply()
+                        diagnosticsPrefix?.let { prefs(context).edit().putLong("${it}CompleteMs", SystemClock.elapsedRealtime() - started).apply() }
                     }
                 } finally { watcher.cancel(); call.cancel() }
             }
@@ -641,8 +708,6 @@ internal object DjVoice {
             output.delete()
             currentCoroutineContext().ensureActive()
             throw e
-        } finally {
-            if (speculative && speculativeCall === call) speculativeCall = null
         }
     }
 

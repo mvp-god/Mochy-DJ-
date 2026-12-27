@@ -12,6 +12,7 @@ import kotlin.math.*
 
 @Suppress("DEPRECATION")
 class CrossmixSessionLayerPcmTest {
+    @get:org.junit.Rule val customBank: org.junit.rules.TestRule = QoreCustomBankFixture()
     private class Deck(val rate: Int = 16000, val channels: Int = 1) {
         val proc = CrossmixTransitionAudioProcessor().apply {
             configure(AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT))
@@ -35,7 +36,7 @@ class CrossmixSessionLayerPcmTest {
     private val script = CrossmixTransitionAudioProcessor.Script(
         CrossmixRole.Outgoing, CrossmixStyle.SignatureEchoDrop, 0, 8f,
         0.0, 500.0, 500.0, 10f, 0.0, 0L, swapBeat = 4f,
-        dropPresetId = "party_horn_up",
+        dropPresetId = "dj_1",
     )
     private fun rms(pcm: IntArray) = sqrt(pcm.sumOf { it.toDouble() * it } / pcm.size)
 
@@ -111,7 +112,7 @@ class CrossmixSessionLayerPcmTest {
         val deck = Deck()
         deck.proc.arm(script.copy(beatMatched = false, vocalSafe = true, voicePresence = "unknown"))
         deck.feed(2000, 800)
-        assertEquals("party_horn_up", deck.proc.renderedDropId)
+        assertEquals("dj_1", deck.proc.renderedDropId)
         assertFalse(deck.proc.renderedBeatPlayer)
         val other = Deck()
         other.proc.arm(script.copy(beatMatched = false, dropPresetId = "latin_timbale_fill"))
@@ -144,10 +145,10 @@ class CrossmixSessionLayerPcmTest {
     @Test fun previewDoesNotConsumeOpeningTokenAndMuteRejectsPreview() {
         val deck = Deck()
         deck.proc.setOutputGain(0f)
-        assertFalse(deck.proc.schedulePreview(1, "party_horn_up"))
+        assertFalse(deck.proc.schedulePreview(1, "dj_1"))
         assertFalse(deck.proc.scheduleOpening(1))
         deck.proc.setOutputGain(1f)
-        assertTrue(deck.proc.schedulePreview(1, "party_horn_up"))
+        assertTrue(deck.proc.schedulePreview(1, "dj_1"))
         deck.feed(0, 1200)
         assertTrue(deck.proc.scheduleOpening(1))
         deck.feed(1200, 1200)
@@ -157,13 +158,13 @@ class CrossmixSessionLayerPcmTest {
     @Test fun postMasterGainScalesMeterButNotPcmAndMutedHasNoEvidence() {
         val loud = Deck()
         val low = Deck()
-        loud.proc.schedulePreview(1, "party_horn_up")
-        low.proc.schedulePreview(1, "party_horn_up")
+        loud.proc.schedulePreview(1, "dj_1")
+        low.proc.schedulePreview(1, "dj_1")
         low.proc.setOutputGain(.25f)
         assertArrayEquals(loud.feed(0, 800), low.feed(0, 800))
         assertEquals(loud.proc.dropRms * .25f, low.proc.dropRms, .00001f)
         val muted = Deck()
-        muted.proc.schedulePreview(1, "party_horn_up")
+        muted.proc.schedulePreview(1, "dj_1")
         muted.proc.setOutputGain(0f)
         assertArrayEquals(Deck().feed(0, 800), muted.feed(0, 800))
         assertNull(muted.proc.renderedDropId)
@@ -186,7 +187,7 @@ class CrossmixSessionLayerPcmTest {
         val active = Deck(48000, 2)
         val other = Deck(48000, 2)
         active.proc.scheduleIdleBeat(3, 0.0, 500.0, 32, "club", 1f, intensity = 1.5f)
-        assertTrue(active.proc.schedulePreview(7, "club_airhorn_triple", 1.5f))
+        assertTrue(active.proc.schedulePreview(7, "dj_6", 1.5f))
         val pcm = active.feed(0, 1200, 30000)
         assertTrue(pcm.all { it in -32768..32767 })
         assertTrue(active.proc.layerTelemetry().master.peak <= 1f)

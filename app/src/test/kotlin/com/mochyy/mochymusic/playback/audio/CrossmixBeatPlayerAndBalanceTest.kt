@@ -18,6 +18,7 @@ import kotlin.math.sin
 
 @Suppress("DEPRECATION")
 class CrossmixBeatPlayerAndBalanceTest {
+    @get:org.junit.Rule val customBank: org.junit.rules.TestRule = QoreCustomBankFixture()
 
     @Test fun beatPlayerSynthesizesNonZeroBuildAndCleanSettleAcross44100And48000() {
         for (rate in listOf(44_100, 48_000)) {
@@ -39,19 +40,18 @@ class CrossmixBeatPlayerAndBalanceTest {
         assertTrue(peak in 0.0001f..0.40f)
     }
 
-    @Test fun djDropsBankHas24OriginalPresetsRotatesAndRespectsSpacing() {
-        assertEquals(24, CrossmixDjDrops.bank.size)
-        assertEquals("PARTIAL_INSTRUMENTAL_SYNTH_ONLY", CrossmixDjDrops.VocalClipsStatus)
-        assertFalse(CrossmixDjDrops.shouldTrigger(transitionsSinceLastDrop = 1, vocalActive = false, clockSpeechActive = false, isSessionOpening = false))
-        assertTrue(CrossmixDjDrops.shouldTrigger(transitionsSinceLastDrop = 3, vocalActive = false, clockSpeechActive = false, isSessionOpening = false))
-        assertFalse(CrossmixDjDrops.shouldTrigger(transitionsSinceLastDrop = 5, vocalActive = true, clockSpeechActive = false, isSessionOpening = false))
-        assertFalse(CrossmixDjDrops.shouldTrigger(transitionsSinceLastDrop = 5, vocalActive = false, clockSpeechActive = true, isSessionOpening = true))
-        assertTrue(CrossmixDjDrops.shouldTrigger(transitionsSinceLastDrop = 0, vocalActive = false, clockSpeechActive = false, isSessionOpening = true))
+    @Test fun djDropsBankHas11UserPresetsRotatesAndRespectsSpacing() {
+        assertEquals(11, CrossmixDjDrops.bank.size)
+        assertFalse(CrossmixDjDrops.shouldTriggerContextual(energyDelta = 0f, transitionsSinceLastDrop = 1, vocalActive = false, clockSpeechActive = false, isSessionOpening = false))
+        assertTrue(CrossmixDjDrops.shouldTriggerContextual(energyDelta = 0f, transitionsSinceLastDrop = 3, vocalActive = false, clockSpeechActive = false, isSessionOpening = false))
+        assertFalse(CrossmixDjDrops.shouldTriggerContextual(energyDelta = 0f, transitionsSinceLastDrop = 5, vocalActive = true, clockSpeechActive = false, isSessionOpening = false))
+        assertFalse(CrossmixDjDrops.shouldTriggerContextual(energyDelta = 0f, transitionsSinceLastDrop = 5, vocalActive = false, clockSpeechActive = true, isSessionOpening = true))
+        assertTrue(CrossmixDjDrops.shouldTriggerContextual(energyDelta = 0f, transitionsSinceLastDrop = 0, vocalActive = false, clockSpeechActive = false, isSessionOpening = true))
 
-        val first = CrossmixDjDrops.selectPreset(CrossmixDjDrops.Family.PARTY, null, seed = 7)
-        val second = CrossmixDjDrops.selectPreset(CrossmixDjDrops.Family.PARTY, first.id, seed = 7)
+        val first = CrossmixDjDrops.selectWeightedPreset(null, emptyList(), .8f, false)
+        val second = CrossmixDjDrops.selectWeightedPreset(null, listOf(first.id), .8f, false)
         assertNotEquals(first.id, second.id)
-        val pcm = CrossmixDjDrops.synthesize(first, 48_000)
+        val pcm = CrossmixDjDrops.loadPcm(first, 48_000)
         assertTrue(pcm.isNotEmpty() && pcm.any { abs(it) > 0.02f } && pcm.all { it.isFinite() && abs(it) <= 0.6f })
     }
 

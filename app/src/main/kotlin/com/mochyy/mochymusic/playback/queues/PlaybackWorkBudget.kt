@@ -61,6 +61,7 @@ internal object PlaybackWorkBudget {
     @Volatile private var priorityVoiceAudible = false
     @Volatile private var lyraSettingsOpen = false
     fun setSpeechBusy(value: Boolean, audible: Boolean = value) { speechBusy = value; priorityVoiceAudible = audible }
+    fun isPriorityVoiceAudible(): Boolean = priorityVoiceAudible
     fun setLyraSettingsOpen(value: Boolean) { lyraSettingsOpen = value }
 
     private var memoryCheckedAt = -1000L
@@ -89,10 +90,10 @@ internal object PlaybackWorkBudget {
     fun priorityPlaybackWorkAllowed(pressure: Pressure, memorySafe: Boolean = true): Boolean =
         memorySafe && !pressure.saver && pressure.effectiveThermal <= 1 && (pressure.rawThermal ?: 0) <= 1
 
-    fun priorityVoiceStageAllowed(context: Context): Boolean {
-        val snap = snapshot(context)
-        return priorityPlaybackWorkAllowed(snap.pressure, memoryAllowsNativeWork(context))
-    }
+    fun priorityPlaybackWorkAllowed(context: Context): Boolean =
+        priorityPlaybackWorkAllowed(snapshot(context).pressure, memoryAllowsNativeWork(context))
+
+    fun priorityVoiceStageAllowed(context: Context): Boolean = priorityPlaybackWorkAllowed(context)
 
     /** A user-opened editor is not speculative, but still yields to severe pressure/low memory. */
     fun nativeAnalysisAllowed(context: Context, explicit: Boolean, priority: Boolean = false): Boolean {
@@ -106,7 +107,7 @@ internal object PlaybackWorkBudget {
         }
         return NativeAnalysisPolicy.allowed(
             nonEditorAllowed, budget.studioSearches > 0, explicit,
-            if (priority) priorityVoiceAudible else speechBusy, lyraSettingsOpen, memSafe,
+            !priority && speechBusy, !priority && lyraSettingsOpen, memSafe,
         )
     }
 

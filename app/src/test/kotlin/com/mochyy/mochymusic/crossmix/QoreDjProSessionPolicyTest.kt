@@ -2,6 +2,7 @@ package com.mochyy.mochymusic.crossmix
 
 import com.mochyy.mochymusic.constants.CrossmixTempoMatch
 import com.mochyy.mochymusic.playback.QoreSessionTempo
+import com.mochyy.mochymusic.playback.CrossmixDirector
 import com.mochyy.mochymusic.playback.audio.CrossmixDjDrops
 import com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot
 import com.mochyy.mochymusic.ui.component.DjQorePair
@@ -213,6 +214,17 @@ class QoreDjProSessionPolicyTest {
         assertFalse(QoreSessionTempo.eligibleSessionPhrase(10_000L, 120_000L, 12_000L, 500f, 16, boundaryMs = 18_000L))
     }
 
+    @Test fun accompanimentUsesCoveredLocalPhaseAfterThePcmPlayheadWithoutDeckB() {
+        val track = reliableTrack(analyzedMs = 20_000L, energy = .13f, vocal = .8f)
+        val phrase = checkNotNull(CrossmixDirector.sessionPhrase(track, 7_000L, 8_100L, -1L, 160_000L, null))
+        assertTrue(phrase.anchorMs >= 8_220L)
+        assertTrue(phrase.endMs <= track.beatsMs.last())
+        assertTrue(phrase.chill)
+        assertTrue(phrase.energy < .18f)
+        assertTrue(CrossmixDirector.sessionPhrase(track, 22_000L, 23_000L, -1L, 160_000L, null) == null)
+        assertTrue(CrossmixDirector.sessionPhrase(track.copy(bpmConfidence = .1f), 7_000L, 8_100L, -1L, 160_000L, null) == null)
+    }
+
     // --- T06: Contextual Drop Spacing ---
 
     @Test fun contextualDropGateRespectsEnergySpacingVocalsAndLyraClock() {
@@ -237,12 +249,12 @@ class QoreDjProSessionPolicyTest {
             incomingConfidence = 0.85f,
             nextTitle = "Secret Personal Song Title",
             sessionDrop = null,
-            lastPreviewDrop = "party_horn_up",
+            lastPreviewDrop = "dj_1",
             lastPreviewRms = 0.045f,
             lastPreviewPeak = 0.32f,
             outgoingAnalysisReason = "ready",
             incomingAnalysisReason = "queued",
-            history = listOf("opening:identity_qore_opening", "beat:club:16"),
+            history = listOf("opening:dj_8", "beat:club:16"),
             last = DjQorePair(
                 pairId = "secret-id-123",
                 sessionId = 1L,
@@ -326,8 +338,7 @@ class QoreDjProSessionPolicyTest {
     }
 
     @Test fun vocalClipsStatusRemainsHonestPartialInstrumentalSynthOnly() {
-        assertEquals("PARTIAL_INSTRUMENTAL_SYNTH_ONLY", CrossmixDjDrops.VocalClipsStatus)
-        assertEquals(24, CrossmixDjDrops.bank.size)
-        assertEquals(5, CrossmixDjDrops.bank.map { it.family }.distinct().size)
+        assertEquals(11, CrossmixDjDrops.bank.size)
+        assertEquals(3, CrossmixDjDrops.bank.map { it.family }.distinct().size)
     }
 }

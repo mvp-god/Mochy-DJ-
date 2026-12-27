@@ -60,6 +60,7 @@ internal object NativeAnalysisPolicy {
         usable(analysis, wholeTrack) && (!required || analysis?.isBeatReliable == true)
 
     const val EarlyRhythmHeadMs = 20_000L
+    const val MaxRhythmHeadMs = 60_000L
     const val PlaybackHeadMs = 30_000L
     const val MinPlaybackHeadMs = 15_000L
     fun rhythmHeadReady(analysis: TrackAnalysis?): Boolean =

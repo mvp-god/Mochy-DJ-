@@ -14,7 +14,6 @@ package com.mochyy.mochymusic.playback.dj
 internal object FmSessionSyncPolicy {
     const val RealSessionIdleMs = 15 * 60_000L
     const val ExplicitUserResumeMinMs = 1_500L
-    const val FishServiceMarginMs = 12_000L
     const val FishMinStageTimeoutMs = 25_000L
     const val FishMaxStageTimeoutMs = 35_000L
     const val FishProgressiveReadyTimeoutMs = 28_000L
@@ -47,23 +46,13 @@ internal object FmSessionSyncPolicy {
      */
     fun adaptiveLatencyBudgetMs(recentFirstByteMs: List<Long>): Long {
         val valid = recentFirstByteMs.filter { it in 100L..60_000L }.sorted()
-        if (valid.isEmpty()) return FishMinStageTimeoutMs
-        val p85 = valid[((valid.size - 1) * 85) / 100]
+        if (valid.isEmpty()) return 30_000L
+        val p85 = valid[(valid.size * 85 + 99) / 100 - 1]
         return (p85 + 10_000L).coerceIn(FishMinStageTimeoutMs, FishMaxStageTimeoutMs)
     }
 
-    /**
-     * Unified cloud pre-stage gate (P05-A01/A02): aligns RadioDj's 12s normal-mode runway
-     * and priority LIGHT-thermal allowance with DjVoice.stageUpcoming.
-     */
-    fun mayStageCloudSong(
-        mode: String,
-        remainingMs: Long,
-        priorityBudgetAllowed: Boolean,
-        unmetered: Boolean,
-        minWindowMs: Long = FishServiceMarginMs,
-        maxWindowMs: Long = 65_000L,
-    ): Boolean = mode == "auto" && priorityBudgetAllowed && unmetered && remainingMs in minWindowMs..maxWindowMs
+    fun mayStageCloudVoice(mode: String, online: Boolean, priorityBudgetAllowed: Boolean, dataSaver: Boolean): Boolean =
+        mode == "auto" && online && priorityBudgetAllowed && !dataSaver
 
     /**
      * Preserves an already-staged or in-flight next-song Fish synthesis across
@@ -75,6 +64,13 @@ internal object FmSessionSyncPolicy {
         incomingMediaId: String?,
         reservedMediaId: String?,
     ): Boolean = !discardReplies && !incomingMediaId.isNullOrBlank() && incomingMediaId == reservedMediaId
+
+    // Joining does not cancel the reservation on handoff or when the foreground
+    // title reaches its own shorter deadline.
+    suspend fun <T> takeConfirmedVoice(reservation: kotlinx.coroutines.Job?, prepare: suspend () -> T): T {
+        reservation?.join()
+        return prepare()
+    }
 
     /**
      * Normal Play is always immediate (never waits for Fish before starting audio).

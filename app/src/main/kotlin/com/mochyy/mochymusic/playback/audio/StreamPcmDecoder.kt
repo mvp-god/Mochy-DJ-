@@ -52,12 +52,13 @@ internal object StreamPcmDecoder {
         key: String,
         limitUs: Long,
         onDuration: ((Long) -> Unit)? = null,
-        onPcm: (pcm: ShortBuffer, channels: Int, sampleRate: Int, presentationUs: Long) -> Unit,
+        stopAfterPcm: (() -> Boolean)? = null,
+        onPcm: suspend (pcm: ShortBuffer, channels: Int, sampleRate: Int, presentationUs: Long) -> Unit,
     ): Outcome {
         var sampleRate = 0
         var channels = 0
         return pump(
-            factory, uri, key, limitUs, wantFloat = false,
+            factory, uri, key, limitUs, wantFloat = false, stopAfterPcm = stopAfterPcm,
             onFormat = { format ->
                 if (format.encoding != AudioFormat.ENCODING_PCM_16BIT) error("decoder gives PCM encoding ${format.encoding}")
                 sampleRate = format.sampleRate
@@ -104,8 +105,9 @@ internal object StreamPcmDecoder {
         key: String,
         limitUs: Long,
         wantFloat: Boolean,
+        stopAfterPcm: (() -> Boolean)? = null,
         onFormat: (PcmFormat) -> Unit,
-        onOutput: (buffer: ByteBuffer, presentationUs: Long) -> Unit,
+        onOutput: suspend (buffer: ByteBuffer, presentationUs: Long) -> Unit,
     ): Outcome {
         val source = Media3MediaDataSource(factory, uri, key)
         val extractor = MediaExtractor()
@@ -169,6 +171,10 @@ internal object StreamPcmDecoder {
                         }
                         codec.releaseOutputBuffer(outputIndex, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                        if (stopAfterPcm?.invoke() == true) {
+                            reachedEnd = false
+                            break
+                        }
                     }
                 }
             }

@@ -41,7 +41,6 @@ import com.mochyy.mochymusic.crossmix.QoreDjMixerSettings
 import com.mochyy.mochymusic.crossmix.QoreDjPreviewKind
 import com.mochyy.mochymusic.crossmix.QoreDjPreviewMode
 import com.mochyy.mochymusic.playback.MusicService
-import com.mochyy.mochymusic.playback.audio.CrossmixBeatPlayer
 import com.mochyy.mochymusic.playback.audio.CrossmixDjDrops
 import com.mochyy.mochymusic.ui.theme.QoreGlassArea
 import com.mochyy.mochymusic.ui.theme.qoreNestedGlassWell
@@ -115,8 +114,6 @@ private val PreviewFxStyles = listOf(
     CrossmixStyle.ReverbWash,
 )
 
-private val PreviewBeatPatterns = listOf("club", "latin", "build", "chill")
-
 @Composable
 internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
     val status by service.djLive.collectAsState()
@@ -129,15 +126,12 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
     var previewKind by remember { mutableStateOf(QoreDjPreviewKind.DROP) }
     var previewMode by remember { mutableStateOf(QoreDjPreviewMode.SOLO) }
     var dropIndex by remember { mutableIntStateOf(0) }
-    var beatIndex by remember { mutableIntStateOf(0) }
     var fxIndex by remember { mutableIntStateOf(0) }
     var previewFeedback by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
 
     val dropPresets = CrossmixDjDrops.bank
-    val beatPatterns = PreviewBeatPatterns
     val selectedDrop = dropPresets.getOrNull(dropIndex)
-    val selectedBeat = beatPatterns.getOrNull(beatIndex) ?: "club"
     val selectedFx = PreviewFxStyles.getOrNull(fxIndex) ?: CrossmixStyle.Backspin
 
     LaunchedEffect(service) {
@@ -214,7 +208,7 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        t("Base / Beat", "Beat") + ": " + if (mixer.beatMuted) t("Silenciado", "Muted") else formatTrimDb(mixer.beatTrimDb),
+                        t("Base", "Base loop") + ": " + if (mixer.beatMuted) t("Silenciado", "Muted") else formatTrimDb(mixer.beatTrimDb),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     TextButton(onClick = {
@@ -280,7 +274,7 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                         Text(if (previewKind == QoreDjPreviewKind.DROP) "[Drop]" else "Drop")
                     }
                     TextButton(onClick = { previewKind = QoreDjPreviewKind.BEAT; previewFeedback = null }) {
-                        Text(if (previewKind == QoreDjPreviewKind.BEAT) "[Beat]" else "Beat")
+                        Text(if (previewKind == QoreDjPreviewKind.BEAT) "[Base]" else "Base")
                     }
                     TextButton(onClick = { previewKind = QoreDjPreviewKind.FX; previewFeedback = null }) {
                         Text(if (previewKind == QoreDjPreviewKind.FX) "[FX]" else "FX")
@@ -302,16 +296,16 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                 }
 
                 val currentVariantLabel = when (previewKind) {
-                    QoreDjPreviewKind.DROP -> selectedDrop?.let { "${dropLabel(it.id, spanish)} · ${dropFamily(it.family, spanish)}" } ?: "—"
-                    QoreDjPreviewKind.BEAT -> beatPatternLabel(selectedBeat, spanish)
+                    QoreDjPreviewKind.DROP -> selectedDrop?.let { "${dropLabel(it.id)} · ${dropFamily(it.family, spanish)}" } ?: "—"
+                    QoreDjPreviewKind.BEAT -> "base.wav"
                     QoreDjPreviewKind.FX -> selectedFx.label
                 }
                 Text(currentVariantLabel, style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (previewKind != QoreDjPreviewKind.BEAT) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = {
                         when (previewKind) {
                             QoreDjPreviewKind.DROP -> dropIndex = (dropIndex + dropPresets.size - 1) % dropPresets.size
-                            QoreDjPreviewKind.BEAT -> beatIndex = (beatIndex + beatPatterns.size - 1) % beatPatterns.size
+                            QoreDjPreviewKind.BEAT -> Unit
                             QoreDjPreviewKind.FX -> fxIndex = (fxIndex + PreviewFxStyles.size - 1) % PreviewFxStyles.size
                         }
                         previewFeedback = null
@@ -319,7 +313,7 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                     TextButton(onClick = {
                         when (previewKind) {
                             QoreDjPreviewKind.DROP -> dropIndex = (dropIndex + 1) % dropPresets.size
-                            QoreDjPreviewKind.BEAT -> beatIndex = (beatIndex + 1) % beatPatterns.size
+                            QoreDjPreviewKind.BEAT -> Unit
                             QoreDjPreviewKind.FX -> fxIndex = (fxIndex + 1) % PreviewFxStyles.size
                         }
                         previewFeedback = null
@@ -336,7 +330,7 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                     TextButton(enabled = status.enabled && !status.waiting, onClick = {
                         val ok = when (previewKind) {
                             QoreDjPreviewKind.DROP -> selectedDrop?.let { service.previewDjDrop(it.id, previewMode) } == true
-                            QoreDjPreviewKind.BEAT -> service.previewDjBeat(selectedBeat, previewMode)
+                            QoreDjPreviewKind.BEAT -> service.previewDjBeat("base", previewMode)
                             QoreDjPreviewKind.FX -> service.previewDjFx(selectedFx, previewMode)
                         }
                         previewFeedback = if (ok) t("Preescucha armada en ruta PCM", "Preview armed in PCM route")
@@ -415,7 +409,7 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
 
 @Composable
 private fun BusTelemetryRow(title: String, bus: QoreDjBusTelemetry, spanish: Boolean) {
-    val label = bus.label?.let { dropLabel(it, spanish) } ?: "—"
+    val label = bus.label?.let { dropLabel(it) } ?: "—"
     val statusStr = eventStatusText(bus.status, spanish)
     val relDb = relativeDbText(bus.activeRms, bus.dryRms)
     val limStr = bus.limiterReductionDb?.takeIf { it > 0.1f }?.let {
@@ -441,13 +435,6 @@ private fun eventStatusText(status: QoreDjEventStatus, spanish: Boolean): String
     QoreDjEventStatus.FAILED -> if (spanish) "Falló" else "Failed"
 }
 
-private fun beatPatternLabel(pattern: String, spanish: Boolean): String = when (pattern) {
-    "latin" -> if (spanish) "Pulso Latino" else "Latin Pulse"
-    "build" -> if (spanish) "Redoble / Build" else "Snare Build"
-    "chill" -> "Chill"
-    else -> if (spanish) "4x4 Club" else "Four on Floor"
-}
-
 @Composable
 private fun DjQorePairDetails(title: String, pair: DjQorePair?, spanish: Boolean, planned: Boolean = false) {
     fun t(es: String, en: String) = if (spanish) es else en
@@ -462,7 +449,7 @@ private fun DjQorePairDetails(title: String, pair: DjQorePair?, spanish: Boolean
     Text(t("Pico de tempo previsto", "Target tempo peak") + ": " + speedText(pair.targetPeak))
     if (!planned) {
         Text(t("Pico de tempo aceptado", "Accepted tempo peak") + ": " + speedText(pair.acceptedPeak))
-        Text(t("Drop", "Drop") + ": " + (pair.dropName?.let { dropLabel(it, spanish) } ?: "—"))
+        Text(t("Drop", "Drop") + ": " + (pair.dropName?.let { dropLabel(it) } ?: "—"))
         Text(t("Instrumentos activos", "Active instruments") + ": " + (pair.instruments ?: "—"))
         Text(t("RMS / pico posmezcla (drop)", "Post-mix RMS / peak (drop)") + ": ${levelText(pair.dropRms)} / ${levelText(pair.dropPeak)}")
         Text(t("RMS / pico posmezcla (beat)", "Post-mix RMS / peak (beat)") + ": ${levelText(pair.beatRms)} / ${levelText(pair.beatPeak)}")
@@ -473,25 +460,10 @@ private fun DjQorePairDetails(title: String, pair: DjQorePair?, spanish: Boolean
 }
 
 private fun dropFamily(family: CrossmixDjDrops.Family, spanish: Boolean): String = when (family) {
-    CrossmixDjDrops.Family.PARTY -> if (spanish) "Fiesta" else "Party"
-    CrossmixDjDrops.Family.LATIN -> if (spanish) "Latino" else "Latin"
-    CrossmixDjDrops.Family.CLUB -> "Club"
-    CrossmixDjDrops.Family.CHILL -> "Chill"
-    CrossmixDjDrops.Family.IDENTITY -> if (spanish) "Identidad" else "Identity"
+    CrossmixDjDrops.Family.SHORT -> if (spanish) "Corto" else "Short"
+    CrossmixDjDrops.Family.MEDIUM -> if (spanish) "Medio" else "Medium"
+    CrossmixDjDrops.Family.LONG -> if (spanish) "Largo" else "Long"
 }
 
-private fun dropLabel(id: String, spanish: Boolean): String {
-    val es = mapOf(
-        "party_horn_up" to "Bocina ascendente", "party_crowd_swell" to "Multitud creciente",
-        "party_stinger_double" to "Acento doble", "party_riser_pop" to "Subida pop", "party_celebration_hit" to "Golpe festivo",
-        "latin_timbale_fill" to "Redoble de timbal", "latin_brass_stab" to "Acento de metales", "latin_clave_lift" to "Subida de clave",
-        "latin_sabor_sweep" to "Barrido sabor", "latin_fiesta_burst" to "Explosión de fiesta",
-        "club_sub_drop" to "Caída de subgraves", "club_laser_sweep" to "Barrido láser", "club_airhorn_triple" to "Bocina triple",
-        "club_white_impact" to "Impacto de ruido blanco", "club_synth_riser" to "Subida sintética",
-        "chill_warm_chime" to "Campanilla cálida", "chill_soft_wash" to "Ola suave", "chill_shimmer_pad" to "Colchón brillante",
-        "chill_velvet_down" to "Descenso aterciopelado", "identity_qore_opening" to "Apertura QORE",
-        "identity_qore_pulse" to "Pulso QORE", "identity_live_spark" to "Chispa en directo",
-        "identity_session_chime" to "Campanilla de sesión", "identity_dj_signature" to "Firma DJ",
-    )
-    return if (spanish && id in es) es.getValue(id) else id.replace('_', ' ').replaceFirstChar { it.uppercase() }
-}
+private fun dropLabel(id: String): String =
+    if (id.startsWith("dj_")) id + ".wav" else id

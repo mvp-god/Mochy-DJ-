@@ -61,6 +61,23 @@ class SmartBufferPolicyTest {
         assertFalse(SmartBufferPolicy.allowNativeWarmup(normal.copy(energySaver = true), true, 320_000L))
     }
 
+    @Test fun advisoryLightStillAdmitsConfirmedDeckWhenForegroundIsBuffered() {
+        val light = normal.copy(extraBudget = false, confirmedDeckBudget = true)
+        assertFalse(SmartBufferPolicy.allowNativeWarmup(light, true, 320_000L))
+        assertTrue(SmartBufferPolicy.allowConfirmedDeck(light, foregroundBuffered = true, sourceLocal = false))
+        assertFalse(SmartBufferPolicy.allowConfirmedDeck(light, foregroundBuffered = false, sourceLocal = false))
+        assertFalse(SmartBufferPolicy.allowConfirmedDeck(light.copy(confirmedDeckBudget = false), true, false))
+        assertFalse(SmartBufferPolicy.allowConfirmedDeck(light.copy(lowMemory = true), true, true))
+    }
+
+    @Test fun confirmedDeckHonorsNetworkLimitsButAllowsLocalMedia() {
+        listOf(normal.copy(offline = true), normal.copy(dataSaver = true), normal.copy(metered = true),
+            normal.copy(connected = false)).forEach { environment ->
+            assertFalse(SmartBufferPolicy.allowConfirmedDeck(environment, true, false))
+            assertTrue(SmartBufferPolicy.allowConfirmedDeck(environment, true, true))
+        }
+    }
+
     @Test fun extremeBitrateCannotOverflowOrBreakBound() {
         val invalidRates = listOf(null, 0L, -1L, Long.MAX_VALUE)
         invalidRates.forEach { rate ->

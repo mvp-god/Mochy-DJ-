@@ -1,0 +1,52 @@
+name: HiQore Music 3.5.7 ARM64 Release Compilation
+on:
+  push:
+    branches: [hiqore-music-3.5.7-lyra-dj-qore-integral-recovery]
+permissions:
+  contents: read
+concurrency:
+  group: mochy-dj-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arm64:
+    if: github.event.repository.private || github.repository == 'mvp-god/Mochy-DJ-'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          if [ ! -f "$sdk/platforms/android-37/android.jar" ] && [ ! -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            "$manager" --sdk_root="$sdk" --channel=3 --install "platforms;android-37.0"
+          fi
+          if [ ! -e "$sdk/platforms/android-37" ] && [ -f "$sdk/platforms/android-37.0/android.jar" ]; then
+            ln -s android-37.0 "$sdk/platforms/android-37"
+          fi
+          if [ ! -f "$sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" ]; then
+            "$manager" --sdk_root="$sdk" --install "ndk;27.0.12077973"
+          fi
+          chmod +x gradlew
+      - name: Compile Kotlin and native ARM64 Release
+        run: |
+          ./gradlew :app:compileArm64FossReleaseKotlin :app:externalNativeBuildArm64FossRelease \
+            --no-daemon --no-parallel --max-workers=2 \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            '-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseG1GC -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' \
+            --no-configuration-cache --console=plain

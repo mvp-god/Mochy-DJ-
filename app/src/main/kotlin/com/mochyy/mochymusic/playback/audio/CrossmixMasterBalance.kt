@@ -16,7 +16,9 @@ import kotlin.math.sqrt
  *    never clip without blanket attenuation of the whole app).
  */
 internal object CrossmixMasterBalance {
-    const val JointCeiling = 0.96f
+    const val JointCeiling = 0.89125f
+    const val MasterCeiling = JointCeiling
+    const val MasterKnee = 0.78f
 
     /** Normalized PCM values, cumulative over one armed event. No allocation during rendering. */
     class Meter {
@@ -59,7 +61,7 @@ internal object CrossmixMasterBalance {
     }
 
     /** -1 dBFS (~0.891) soft-knee master peak limiter preventing digital clipping even at +10 dB trim. */
-    fun masterLimit(x: Float, knee: Float = 0.78f, ceiling: Float = 0.89125f): Float {
+    fun masterLimit(x: Float, knee: Float = MasterKnee, ceiling: Float = MasterCeiling): Float {
         val a = abs(x)
         if (a <= knee) return x
         val span = (ceiling - knee).coerceAtLeast(0.02f)

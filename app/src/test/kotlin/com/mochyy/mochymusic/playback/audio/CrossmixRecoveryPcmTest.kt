@@ -17,7 +17,8 @@ import org.junit.Test
 
 @Suppress("DEPRECATION")
 class CrossmixRecoveryPcmTest {
-    private val preset = "party_horn_up"
+    @get:org.junit.Rule val customBank: org.junit.rules.TestRule = QoreCustomBankFixture()
+    private val preset = "dj_1"
     private val base = CrossmixTransitionAudioProcessor.Script(
         CrossmixRole.Outgoing, CrossmixStyle.SignatureEchoDrop, 0,
         8f, 0.0, 500.0, 500.0, 10f, 0.0, 0L, swapBeat = 4f,
@@ -55,7 +56,7 @@ class CrossmixRecoveryPcmTest {
         assertTrue(pcm.max() > 1000)
         assertTrue(pcm.indices.step(2).all { pcm[it] == pcm[it + 1] })
         assertTrue(deck.proc.canBypass())
-        assertEquals("identity_qore_opening", deck.proc.renderedDropId)
+        assertEquals("dj_8", deck.proc.renderedDropId)
     }
 
     @Test fun openingTokenCannotReplayAfterCompletion() {

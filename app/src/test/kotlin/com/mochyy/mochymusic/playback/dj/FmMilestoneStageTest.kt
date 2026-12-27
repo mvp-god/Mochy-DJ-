@@ -20,12 +20,13 @@ class FmMilestoneStageTest {
         assertNull(FmArtistMilestones.text("Artista","wd:unknown:Q12","Dato"))
         assertTrue(FmArtistMilestones.text("Artista","wd:work:Q12","Disco")!!.contains("Wikidata"))
     }
-    @Test fun stageOnlyNearTransitionWithOptionalBudget() {
-        assertTrue(FmCachedStage.mayStage(true,true,60000,true))
-        assertFalse(FmCachedStage.mayStage(false,true,1000,true))
-        assertFalse(FmCachedStage.mayStage(true,false,1000,true))
-        assertFalse(FmCachedStage.mayStage(true,true,60001,true))
-        assertFalse(FmCachedStage.mayStage(true,true,1000,false))
+    @Test fun confirmedSongCanStayReadyFromAnEarlyQueueConfirmation() {
+        val stage = FmCachedStage(keepUntilCleared = true)
+        val clip = byteArrayOf(1, 2, 3, 4)
+        stage.put("early-confirmed-song", clip, 5_000L)
+        assertNull(stage.take("another-song", 120_000L))
+        assertArrayEquals(clip, stage.take("early-confirmed-song", 240_000L))
+        assertNull(stage.take("early-confirmed-song", 240_001L))
     }
     @Test fun exactKeyAndOneTimeUse() {
         val stage=FmCachedStage()
@@ -46,15 +47,13 @@ class FmMilestoneStageTest {
         assertNull(s.take("a",101))
     }
 
-    @Test fun cloudStageRequiresAutoModeLongRunwayAndBudget() {
-        assertTrue(FmCachedStage.mayRequest("auto",35000,true,true))
-        assertTrue(FmCachedStage.mayRequest("auto",60000,true,true))
-        assertFalse(FmCachedStage.mayRequest("auto",34999,true,true))
-        assertFalse(FmCachedStage.mayRequest("auto",60001,true,true))
-        assertFalse(FmCachedStage.mayRequest("collect",40000,true,true))
-        assertFalse(FmCachedStage.mayRequest("offline",40000,true,true))
-        assertFalse(FmCachedStage.mayRequest("auto",40000,false,true))
-        assertFalse(FmCachedStage.mayRequest("auto",40000,true,false))
+    @Test fun confirmedVoicePreservesExplicitDataSaverOfflineAndCloudPreferences() {
+        assertTrue(FmSessionSyncPolicy.mayStageCloudVoice("auto", true, true, false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("collect", true, true, false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("offline", false, true, false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", false, true, false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", true, false, false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", true, true, true))
     }
 
     @Test fun staleCompletionCannotReplaceNewReservationOrSurviveClear() {

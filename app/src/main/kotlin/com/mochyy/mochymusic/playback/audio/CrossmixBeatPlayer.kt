@@ -1,12 +1,130 @@
 package com.mochyy.mochymusic.playback.audio
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import com.mochyy.mochymusic.crossmix.CrossmixRole
 import com.mochyy.mochymusic.crossmix.CrossmixStyle
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/** One cursor for the user-supplied base, carried between the native deck processors. */
+internal class QoreSessionBase(val token: Long, private val original: FloatArray) {
+    data class Loop(val pcm: FloatArray, val periodMs: Double) {
+        val stepsPerMs = pcm.size / (periodMs * Pulses)
+        val activeRms = CrossmixMasterBalance.activeWindowRms(pcm).coerceAtLeast(.08f)
+    }
+
+    data class Sync(val loop: Loop, val anchorMediaMs: Long)
+
+    val nativeLoop = Loop(original, original.size * 1000.0 / Rate / Pulses)
+    @Volatile var owner: CrossmixTransitionAudioProcessor? = null
+    @Volatile var audible = true
+    @Volatile var sync: Sync? = null
+    @Volatile var previewUntil = 0L
+    @Volatile var previewToken = 0L
+    @Volatile var previewSolo = false
+    @Volatile var framesRendered = 0L
+        private set
+    private var loop = nativeLoop
+    private var applied: Sync? = null
+    private var precedingLoop = nativeLoop
+    private var cursor = 0.0
+    private var precedingCursor = 0.0
+    private var fadeLeft = 0
+    private var fadeSize = 1
+    private var startGain = 0f
+    val calibrationRms get() = loop.activeRms
+
+    // Called once per PCM block by the sole owner, with ownership changes outside the callback.
+    fun beginBlock(mediaMs: Double?, outputRate: Int) {
+        val requested = sync
+        if (requested == null || requested === applied || mediaMs == null) return
+        precedingLoop = loop
+        precedingCursor = cursor
+        loop = requested.loop
+        cursor = wrap((mediaMs - requested.anchorMediaMs) * loop.stepsPerMs, loop.pcm.size)
+        fadeSize = (outputRate / 25).coerceAtLeast(1)
+        fadeLeft = fadeSize
+        applied = requested
+    }
+
+    fun next(outputRate: Int): Float {
+        val current = read(loop, cursor)
+        cursor = wrap(cursor + loop.stepsPerMs * 1000.0 / outputRate, loop.pcm.size)
+        val outgoing = if (fadeLeft > 0) {
+            val value = read(precedingLoop, precedingCursor)
+            precedingCursor = wrap(precedingCursor + precedingLoop.stepsPerMs * 1000.0 / outputRate, precedingLoop.pcm.size)
+            val oldShare = fadeLeft.toFloat() / fadeSize
+            fadeLeft--
+            value * oldShare + current * (1f - oldShare)
+        } else current
+        framesRendered++
+        if (startGain < 1f) startGain = (startGain + 200f / outputRate).coerceAtMost(1f)
+        return outgoing * startGain
+    }
+
+    private fun read(loop: Loop, position: Double): Float {
+        val pcm = loop.pcm
+        val index = position.toInt()
+        val factor = (position - index).toFloat()
+        val sample = pcm[index] + (pcm[(index + 1) % pcm.size] - pcm[index]) * factor
+        // Connect the last few milliseconds to sample zero without changing cycle length.
+        val remaining = pcm.size - position
+        if (remaining >= SeamFrames) return sample
+        val t = (remaining / SeamFrames).toFloat()
+        val smooth = t * t * (3f - 2f * t)
+        return pcm[0] + (sample - pcm[0]) * smooth
+    }
+
+    /** Existing Media3 pitch-preserving time stretch, off the renderer thread. */
+    fun prepare(periodMs: Double): Loop {
+        if (kotlin.math.abs(periodMs - nativeLoop.periodMs) < 1.0) return nativeLoop
+        val speed = (nativeLoop.periodMs / periodMs).toFloat()
+        val expectedFrames = (periodMs / 1_000.0 * Rate * Pulses).roundToInt()
+        val result = FloatArray(expectedFrames)
+        val sonic = SonicAudioProcessor().apply {
+            setSpeed(speed)
+            setPitch(1f)
+            configure(AudioProcessor.AudioFormat(Rate, 1, C.ENCODING_PCM_16BIT))
+            flush()
+        }
+        // The middle cycle avoids the stretcher's startup and EOS padding.
+        val input = ByteBuffer.allocateDirect(original.size * 2).order(ByteOrder.nativeOrder())
+        var processed = 0
+        fun receive(output: ByteBuffer) {
+            val frameData = output.order(ByteOrder.nativeOrder()).asShortBuffer()
+            while (frameData.hasRemaining()) {
+                val sample = frameData.get()
+                val index = processed++ - expectedFrames
+                if (index in result.indices) result[index] = sample / 32768f
+            }
+        }
+        repeat(3) {
+            input.clear()
+            for (sample in original) input.putShort((sample * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+            input.flip()
+            sonic.queueInput(input)
+            receive(sonic.output)
+        }
+        sonic.queueEndOfStream()
+        receive(sonic.output)
+        return if (processed >= expectedFrames * 2) Loop(result, periodMs) else nativeLoop
+    }
+
+    private fun wrap(position: Double, length: Int): Double = (position % length + length) % length
+
+    companion object {
+        private const val Rate = 48_000
+        private const val Pulses = 16
+        private const val SeamFrames = 240
+    }
+}
 
 /**
  * Original procedural percussion synthesizer and sample-accurate sequencer for Qore Live DJ.
@@ -191,13 +309,11 @@ internal class CrossmixBeatPlayer private constructor(
     }
 
     /** Calibrated active-window RMS of the primary kick/snare/clap hits (computed once off-callback). */
-    val activeHitRms: Float by lazy {
-        maxOf(
-            CrossmixMasterBalance.activeWindowRms(kick, 0.01f),
-            CrossmixMasterBalance.activeWindowRms(snare, 0.01f),
-            0.22f,
-        )
-    }
+    val activeHitRms: Float = maxOf(
+        CrossmixMasterBalance.activeWindowRms(kick, 0.01f),
+        CrossmixMasterBalance.activeWindowRms(snare, 0.01f),
+        0.22f,
+    )
 
     /** Raw normalized multi-bar percussion bus sample (0..~1) for dynamic gain calibration. */
     fun phraseRawSample(frameFromAnchor: Long, pulseCount: Int, pattern: String): Float {

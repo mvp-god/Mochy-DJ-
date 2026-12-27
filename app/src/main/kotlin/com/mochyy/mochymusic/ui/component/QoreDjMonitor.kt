@@ -84,6 +84,7 @@ data class DjQoreMonitorSnapshot(
         append("; transitions=").append(transitions.coerceAtLeast(0))
         append("; session beat RMS/peak=").append(levelText(sessionBeatRms)).append("/").append(levelText(sessionBeatPeak))
         append("; session drop RMS/peak=").append(levelText(sessionDropRms)).append("/").append(levelText(sessionDropPeak))
+        append("; layer status=").append(privateReason(beatBus?.reason)).append("/").append(privateReason(sessionDropBus?.reason))
         append("; last preview RMS/peak=").append(levelText(lastPreviewRms)).append("/").append(levelText(lastPreviewPeak))
         append("; blocked=").append(privateReason(blockedReason)).append("; analysis fallback=").append(privateReason(analysisReason))
         append("; history=").append(history.size.coerceIn(0, 16))
@@ -134,7 +135,10 @@ private fun privateReason(reason: String?): String = when (reason) {
     null -> "—"
     "ready", "no_pcm", "source_unavailable", "insufficient_coverage", "timeout", "queued", "stale_cache",
     "low_confidence", "direct_only_provider", "no_local_phase", "budget_paused", "retry_cooldown", "queue_full",
-    "route_incompatible_format", "mixing_in_progress", "muted_output",
+    "route_incompatible_format", "mixing_in_progress", "muted_output", "layer_muted",
+    "playback_suspended", "transition_owns_pcm", "insufficient_phrase_coverage",
+    "route_incompatible", "incoming_deck_owns_source", "playback_paused", "low_memory", "playback_work_budget",
+    "foreground_buffer", "offline", "data_saver", "metered", "preparing_prefix",
     "outgoing_grid_unavailable", "incoming_grid_unavailable", "vocal_unknown", "vocals_unknown", "vocal_safety_unknown",
     "tempo_out_of_range", "incompatible_bpm", "no_safe_local_lock", "tempo_restricted", "tempo_refused", "vocal_or_unmeasured",
     "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF" -> reasonText(reason, false)
@@ -159,6 +163,20 @@ internal fun reasonText(reason: String, spanish: Boolean): String = when (reason
     "route_incompatible_format" -> if (spanish) "Ruta de audio actual no admite DSP PCM 16-bit" else "Current audio route does not support 16-bit PCM DSP"
     "mixing_in_progress" -> if (spanish) "Preescucha no disponible durante mezcla activa" else "Preview unavailable during active mix"
     "muted_output" -> if (spanish) "Salida silenciada" else "Output muted"
+    "layer_muted" -> if (spanish) "Capa silenciada o con intensidad cero" else "Layer muted or at zero intensity"
+    "playback_suspended" -> if (spanish) "La reproducción no admite capas en este momento" else "Playback cannot render layers right now"
+    "transition_owns_pcm" -> if (spanish) "La transición controla la mezcla de audio" else "The transition controls the audio mix"
+    "insufficient_phrase_coverage" -> if (spanish) "Fase medida insuficiente para la siguiente frase rítmica" else "Insufficient measured phase for the next beat phrase"
+    "route_incompatible" -> if (spanish) "Ruta incompatible con la precarga DJ" else "Route does not support DJ preloading"
+    "incoming_deck_owns_source" -> if (spanish) "La pista entrante ya tiene la fuente" else "Incoming deck already owns the source"
+    "playback_paused" -> if (spanish) "Reproducción en pausa" else "Playback paused"
+    "low_memory" -> if (spanish) "Precarga en pausa por memoria baja" else "Preloading paused due to low memory"
+    "playback_work_budget" -> if (spanish) "Precarga en pausa por presupuesto de reproducción" else "Preloading paused by playback budget"
+    "foreground_buffer" -> if (spanish) "El búfer de la pista actual tiene prioridad" else "Current track buffer takes priority"
+    "offline" -> if (spanish) "Próxima pista sin acceso sin conexión" else "Next track unavailable offline"
+    "data_saver" -> if (spanish) "Precarga en pausa por ahorro de datos" else "Preloading paused by Data Saver"
+    "metered" -> if (spanish) "La red medida no permite la precarga" else "Metered network does not allow preloading"
+    "preparing_prefix" -> if (spanish) "Preparando el inicio de la próxima pista" else "Preparing the start of the next track"
     "user_stopped" -> if (spanish) "Detenido por el usuario" else "Stopped by user"
     "outgoing_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la pista actual" else "No reliable beat grid for the current track"
     "incoming_grid_unavailable" -> if (spanish) "Falta una cuadrícula rítmica fiable en la próxima pista" else "No reliable beat grid for the next track"

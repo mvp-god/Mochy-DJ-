@@ -13,13 +13,15 @@ internal object LyraTimeSync {
     const val DjAdaptivePrestageLeadMs = 30_000L
     const val MaxPrestageLeadMs = 45_000L
     const val MaxInlineRefreshes = 1
+    const val TransitionGraceMs = 12_000L
+    const val ClockDispatchDeadlineMs = 20_000L
 
     /** Adaptive lead before the next scheduled minute boundary so Fish (14-25s) finishes before onset. */
     fun adaptiveClockPrestageLeadMs(recentFirstByteMs: List<Long>, djMode: Boolean): Long {
-        val base = if (djMode) DjAdaptivePrestageLeadMs else 25_000L
+        val base = if (djMode) DjAdaptivePrestageLeadMs else 30_000L
         val valid = recentFirstByteMs.filter { it in 100L..60_000L }.sorted()
-        if (valid.isEmpty()) return base
-        val p85 = valid[((valid.size - 1) * 85) / 100]
+        if (valid.isEmpty()) return 35_000L
+        val p85 = valid[(valid.size * 85 + 99) / 100 - 1]
         return (p85 + 12_000L).coerceIn(base, MaxPrestageLeadMs)
     }
 

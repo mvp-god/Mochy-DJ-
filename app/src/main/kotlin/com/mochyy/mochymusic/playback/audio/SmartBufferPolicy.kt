@@ -1,7 +1,7 @@
 package com.mochyy.mochymusic.playback.audio
 
 /**
- * A budget for speculative work, not the playback load control. Current audio always retains
+ * A budget for neighbouring tracks. Current audio always retains
  * priority and its original buffering, sample rate, format and quality settings.
  */
 internal object SmartBufferPolicy {
@@ -22,6 +22,7 @@ internal object SmartBufferPolicy {
         val lowRamDevice: Boolean,
         /** Android's estimated link capacity, not a throughput measurement. */
         val downstreamKbps: Int?,
+        val confirmedDeckBudget: Boolean = extraBudget,
     )
 
     fun allowOptionalWork(env: Environment): Boolean =
@@ -30,6 +31,11 @@ internal object SmartBufferPolicy {
 
     fun foregroundBuffered(bufferedAheadMs: Long, fullyBuffered: Boolean): Boolean =
         fullyBuffered || bufferedAheadMs >= MinForegroundBufferMs
+
+    /** One confirmed DJ deck may share the playback cache when the current deck has a buffer. */
+    fun allowConfirmedDeck(env: Environment, foregroundBuffered: Boolean, sourceLocal: Boolean): Boolean =
+        env.confirmedDeckBudget && foregroundBuffered && !env.energySaver && !env.lowMemory &&
+            (sourceLocal || (env.connected && !env.offline && !env.dataSaver && !env.metered))
 
     /** A direct cache warmup may compete for bandwidth; be stricter than Media3's built-in preload. */
     fun allowNativeWarmup(env: Environment, foregroundBuffered: Boolean, bitrateBps: Long?): Boolean {

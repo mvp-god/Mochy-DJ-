@@ -3,6 +3,10 @@ package com.mochyy.mochymusic.playback.dj
 /** Acoustic evidence is advisory, never an unbounded veto against a due announcement. */
 internal object FmLyraReliability {
     const val ArrivalWindowMs = 20_000L
+    const val PriorityPreparationMs = 8_000L
+    const val SongStartWindowMs = 12_000L
+    const val GreetingPreparationMs = 20_000L
+    const val GreetingExtensionMs = 20_000L
     fun arrivalWindow(sameEntry: Boolean, now: Long, until: Long): Boolean =
         sameEntry && until > 0L && now in (until - ArrivalWindowMs)..until
 
@@ -37,7 +41,7 @@ internal object FmLyraReliability {
     // Incoming CrossMix may need a little longer to release the outgoing deck.
     // An expressly reserved opening already owns playback at position zero.
     fun songWindow(positionMs: Long, opening: Boolean, transitionPreparing: Boolean): Boolean =
-        opening || positionMs in 0L..(if (transitionPreparing) 18_000L else 12_000L)
+        opening || positionMs in 0L..(if (transitionPreparing) 18_000L else SongStartWindowMs)
 
     // A request is acknowledged only after the full spoken presentation, or deliberate skip.
     fun requestConsumed(completed: Boolean, userSkipped: Boolean): Boolean = completed || userSkipped

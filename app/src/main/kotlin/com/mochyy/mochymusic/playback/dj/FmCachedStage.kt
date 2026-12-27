@@ -1,7 +1,7 @@
 package com.mochyy.mochymusic.playback.dj
 
 /** One upcoming exact-identity clip, never a persistent speculative library. */
-internal class FmCachedStage {
+internal class FmCachedStage(private val keepUntilCleared: Boolean = false) {
     data class Clip(val bytes: ByteArray, val cloud: Boolean)
     private data class Entry(val key: String, val clip: Clip, val until: Long)
     private var entry: Entry? = null
@@ -19,7 +19,7 @@ internal class FmCachedStage {
 
     @Synchronized fun takeClip(key: String, now: Long): Clip? {
         val value = entry ?: return null
-        if (now !in (value.until - LifetimeMs)..value.until) {
+        if (!keepUntilCleared && now !in (value.until - LifetimeMs)..value.until) {
             entry = null
             return null
         }
@@ -31,6 +31,10 @@ internal class FmCachedStage {
 
     fun take(key: String, now: Long): ByteArray? = takeClip(key, now)?.bytes
 
+    @Synchronized fun invalidate(keys: Set<String>) {
+        if (entry?.key in keys) entry = null
+    }
+
     @Synchronized fun clear() {
         entry = null
         epoch++
@@ -39,11 +43,5 @@ internal class FmCachedStage {
     companion object {
         const val MaxBytes = 512 * 1024
         const val LifetimeMs = 90_000L
-        fun mayStage(announced: Boolean, everySong: Boolean, remainingMs: Long, optionalAllowed: Boolean) =
-            announced && everySong && optionalAllowed && remainingMs in 1L..60_000L
-
-        // Only a long, confirmed runway may spend one speculative cloud request.
-        fun mayRequest(mode: String, remainingMs: Long, optionalAllowed: Boolean, unmetered: Boolean) =
-            mode == "auto" && optionalAllowed && unmetered && remainingMs in 35_000L..60_000L
     }
 }

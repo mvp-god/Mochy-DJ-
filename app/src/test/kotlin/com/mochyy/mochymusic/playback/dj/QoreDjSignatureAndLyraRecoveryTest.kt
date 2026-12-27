@@ -31,7 +31,7 @@ import kotlin.math.sin
  * - P02: 24 original WAV PCM16 Signature SFX assets, manifest/budget/spectral variety, decoder & fallback
  * - P03: Bag-without-replacement weighted selection, immediate non-grid variety, -1 dBFS master limiter
  * - P04: LIGHT-thermal prioritized playback work vs MODERATE/SEVERE/saver/low-memory protection
- * - P05: Fish 5s/14s/25s adaptive latency budget, unified 12s cloud pre-stage, explicit >=1.5s resume
+ * - P05: Fish 5s/14s/25s adaptive latency budget, confirmation-triggered cloud pre-stage, explicit >=1.5s resume
  * - P06: Punctual DJ QORE Clock Only during active FX, adaptive pre-stage lead, strict minute expiry
  */
 class QoreDjSignatureAndLyraRecoveryTest {
@@ -50,7 +50,7 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
-    fun p02_all24OriginalWavAssetsExistDecodeCleanlyWithin6MiBAndHaveTrueSpectralVariety() {
+    fun p02_all11UserWavAssetsExistDecodeCleanlyWithin6MiBAndHaveTrueSpectralVariety() {
         val assetsRoot = locateAssetsDir()
         assertNotNull("assets/dj_qore/sfx/manifest.json must exist in module assets", assetsRoot)
         val root = assetsRoot!!
@@ -93,16 +93,15 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
-    fun p02_loadPcmUsesWavAssetWhenMountedAndFallsBackToSynthWhenUnmounted() {
+    fun p02_loadPcmUsesExactWavAndRejectsMissingAsset() {
         val assetsRoot = requireNotNull(locateAssetsDir())
-        val preset = CrossmixDjDrops.bank.first { it.id == "club_airhorn_triple" }
+        val preset = CrossmixDjDrops.bank.first { it.id == "dj_6" }
         CrossmixDjDrops.installAssetLoader(null)
-        val synthPcm = CrossmixDjDrops.loadPcm(preset, 48_000)
+        val missingPcm = CrossmixDjDrops.loadPcm(preset, 48_000)
 
         CrossmixDjDrops.installAssetLoader { rel -> File(assetsRoot, rel).takeIf { it.isFile }?.readBytes() }
         val wavPcm = CrossmixDjDrops.loadPcm(preset, 48_000)
-        assertTrue(wavPcm.isNotEmpty() && synthPcm.isNotEmpty())
-        assertFalse("Mounted WAV asset must differ from procedural fallback", wavPcm.contentEquals(synthPcm))
+        assertTrue(wavPcm.isNotEmpty() && missingPcm.isEmpty())
     }
 
     @Test
@@ -114,7 +113,7 @@ class QoreDjSignatureAndLyraRecoveryTest {
             flush()
         }
         proc.mixerSettings = QoreDjMixerSettings(dropTrimDb = 10f, autoBalance = true)
-        assertTrue(proc.schedulePreview(1L, "club_airhorn_triple", mode = QoreDjPreviewMode.OVER_MUSIC))
+        assertTrue(proc.schedulePreview(1L, "dj_6", mode = QoreDjPreviewMode.OVER_MUSIC))
         var maxPeak = 0f
         for (b in 0 until 40) {
             val buf = ByteBuffer.allocateDirect(2048 * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -136,18 +135,17 @@ class QoreDjSignatureAndLyraRecoveryTest {
     @Test
     fun p03_weightedDropSelectionExhaustsPoolWithoutImmediateRepeat() {
         val picked = mutableListOf<String>()
-        for (i in 0 until 5) {
+        repeat(11) {
             val next = CrossmixDjDrops.selectWeightedPreset(
-                family = CrossmixDjDrops.Family.CLUB,
+                family = null,
                 recentIds = picked,
                 energy = 0.85f,
                 vocalBusy = false,
-                seed = i * 7 + 3,
             )
             assertFalse("Must not repeat ${next.id} before pool exhausted", next.id in picked)
             picked += next.id
         }
-        assertEquals(5, picked.distinct().size)
+        assertEquals(11, picked.distinct().size)
     }
 
     @Test
@@ -206,13 +204,11 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
-    fun p05_unifiedCloudStageGateAllows12sTo60sUnderPriorityBudget() {
-        assertTrue(FmSessionSyncPolicy.mayStageCloudSong("auto", 12_000L, priorityBudgetAllowed = true, unmetered = true))
-        assertTrue(FmSessionSyncPolicy.mayStageCloudSong("auto", 45_000L, priorityBudgetAllowed = true, unmetered = true))
-        assertFalse(FmSessionSyncPolicy.mayStageCloudSong("auto", 8_000L, priorityBudgetAllowed = true, unmetered = true))
-        assertFalse(FmSessionSyncPolicy.mayStageCloudSong("auto", 45_000L, priorityBudgetAllowed = false, unmetered = true))
-        assertFalse(FmSessionSyncPolicy.mayStageCloudSong("auto", 45_000L, priorityBudgetAllowed = true, unmetered = false))
-        assertFalse(FmSessionSyncPolicy.mayStageCloudSong("local", 45_000L, priorityBudgetAllowed = true, unmetered = true))
+    fun p05_confirmedCloudStageUsesAuthorizedNetworkAndPriorityBudget() {
+        assertTrue(FmSessionSyncPolicy.mayStageCloudVoice("auto", online = true, priorityBudgetAllowed = true, dataSaver = false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", online = false, priorityBudgetAllowed = true, dataSaver = false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", online = true, priorityBudgetAllowed = false, dataSaver = false))
+        assertFalse(FmSessionSyncPolicy.mayStageCloudVoice("auto", online = true, priorityBudgetAllowed = true, dataSaver = true))
     }
 
     @Test
@@ -268,14 +264,13 @@ class QoreDjSignatureAndLyraRecoveryTest {
     }
 
     @Test
-    fun p03_exhaustedNoGridFamilyNeverFallsBackToGridDependentDrop() {
-        val family = CrossmixDjDrops.Family.LATIN
-        val compatible = CrossmixDjDrops.bank.filter { it.family == family && !it.requiresGrid }
+    fun p03_exhaustedFamilyStaysInRequestedFamily() {
+        val family = CrossmixDjDrops.Family.LONG
+        val compatible = CrossmixDjDrops.bank.filter { it.family == family }
         val heard = compatible.map { it.id }
-        repeat(30) { seed ->
-            val selected = CrossmixDjDrops.selectWeightedPreset(family, heard, 0.85f, false, seed, false)
+        repeat(30) {
+            val selected = CrossmixDjDrops.selectWeightedPreset(family, heard, 0.85f, false)
             assertTrue(selected.id in heard)
-            assertFalse(selected.requiresGrid)
         }
     }
 

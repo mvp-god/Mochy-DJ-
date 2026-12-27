@@ -20,6 +20,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 class QoreDjProPcmAudioTest {
+    @get:org.junit.Rule val customBank: org.junit.rules.TestRule = QoreCustomBankFixture()
 
     private class TestDeck(val rate: Int = 48_000, val channels: Int = 2) {
         val proc = CrossmixTransitionAudioProcessor()
@@ -156,34 +157,34 @@ class QoreDjProPcmAudioTest {
 
     // --- T06: 5-Family Synthesized Drops & Preview vs Session Separation ---
 
-    @Test fun all24DropPresetsSynthesizeDistinctBoundedWaveformsAt48k() {
+    @Test fun all11DropPresetsLoadDistinctBoundedWaveformsAt48k() {
         val hashes = mutableSetOf<Int>()
         for (preset in CrossmixDjDrops.bank) {
-            val pcm = CrossmixDjDrops.synthesize(preset, 48_000)
+            val pcm = CrossmixDjDrops.loadPcm(preset, 48_000)
             assertTrue(pcm.isNotEmpty())
             assertTrue(pcm.all { it.isFinite() && abs(it) <= 1.0f })
             assertTrue("Drop ${preset.id} must be audible", pcm.any { abs(it) > 0.05f })
             hashes += pcm.contentHashCode()
         }
-        assertEquals(24, hashes.size)
+        assertEquals(11, hashes.size)
     }
 
     @Test fun manualPreviewNeverPollutesSessionDropIdWhileSettingLastPreviewDropId() {
         val deck = TestDeck(48_000, 2)
-        assertTrue(deck.proc.schedulePreview(11L, "club_airhorn_triple", 1f))
+        assertTrue(deck.proc.schedulePreview(11L, "dj_6", 1f))
         deck.feed(0, 1_000)
         assertNull("Manual preview must not populate sessionDropId", deck.proc.sessionDropId)
-        assertEquals("club_airhorn_triple", deck.proc.lastPreviewDropId)
-        assertEquals("club_airhorn_triple", deck.proc.renderedDropId)
+        assertEquals("dj_6", deck.proc.lastPreviewDropId)
+        assertEquals("dj_6", deck.proc.renderedDropId)
         assertTrue(deck.proc.lastPreviewRms > 0.005f)
         assertTrue(deck.proc.lastPreviewPeak > 0.02f)
     }
 
     @Test fun automaticOpeningPopulatesSessionDropIdAndNotLastPreviewDropId() {
         val deck = TestDeck(48_000, 2)
-        assertTrue(deck.proc.scheduleOpening(22L, "identity_qore_opening", 1f))
+        assertTrue(deck.proc.scheduleOpening(22L, "dj_8", 1f))
         deck.feed(0, 1_200)
-        assertEquals("identity_qore_opening", deck.proc.sessionDropId)
+        assertEquals("dj_8", deck.proc.sessionDropId)
         assertNull("Automatic opening must not populate lastPreviewDropId", deck.proc.lastPreviewDropId)
         assertTrue(deck.proc.sessionDropRms > 0.005f)
     }
@@ -197,7 +198,7 @@ class QoreDjProPcmAudioTest {
                 energy = 0.8f,
                 vocalSafe = false,
                 beatMatched = true,
-                dropPresetId = "party_horn_up",
+                dropPresetId = "dj_1",
                 voicePresence = "unknown",
                 djIntensity = intensity,
                 style = CrossmixStyle.ClubSweep,
@@ -248,7 +249,7 @@ class QoreDjProPcmAudioTest {
     @Test fun jointLoudIdleBeatAndDropRemainFiniteAndUnclipped() {
         val deck = TestDeck(48_000, 2)
         assertTrue(deck.proc.scheduleIdleBeat(3L, 0.0, 500.0, 16, "build", 1f, false, 1.2f))
-        assertTrue(deck.proc.scheduleOpening(4L, "club_airhorn_triple", 1.2f))
+        assertTrue(deck.proc.scheduleOpening(4L, "dj_6", 1.2f))
         val pcm = deck.feed(0, 1_500, amp = 30_000)
         assertTrue(pcm.all { it in -32768..32767 })
         assertTrue(deck.proc.layerTelemetry().master.peak <= 1.0f)
@@ -261,7 +262,7 @@ class QoreDjProPcmAudioTest {
         val deck = TestDeck(48_000, 2)
         val control = TestDeck(48_000, 2)
         assertTrue(deck.proc.scheduleIdleBeat(9L, 0.0, 500.0, 32, "club", 0.8f, false, 1f))
-        assertTrue(deck.proc.scheduleOpening(9L, "identity_qore_opening", 1f))
+        assertTrue(deck.proc.scheduleOpening(9L, "dj_8", 1f))
         deck.proc.cancelIdleBeat()
         deck.proc.cancelOpening()
         val after = deck.feed(0, 1_000, amp = 10_000)
@@ -281,27 +282,18 @@ class QoreDjProPcmAudioTest {
         assertTrue("Expected chill ($chillRms) > 0.003 and softer than club ($clubRms)", chillRms > 0.003f && chillRms < clubRms)
     }
 
-    @Test fun latinAndPartyAndClubAndChillAndIdentityFamiliesHaveDistinctSpectralSignatures() {
-        val reps = listOf(
-            CrossmixDjDrops.bank.first { it.family == CrossmixDjDrops.Family.PARTY },
-            CrossmixDjDrops.bank.first { it.family == CrossmixDjDrops.Family.LATIN },
-            CrossmixDjDrops.bank.first { it.family == CrossmixDjDrops.Family.CLUB },
-            CrossmixDjDrops.bank.first { it.family == CrossmixDjDrops.Family.CHILL },
-            CrossmixDjDrops.bank.first { it.family == CrossmixDjDrops.Family.IDENTITY },
-        )
-        val zeroCrossings = reps.map { preset ->
-            val pcm = CrossmixDjDrops.synthesize(preset, 48_000)
-            var zc = 0
-            for (i in 1 until pcm.size) if ((pcm[i - 1] < 0f) != (pcm[i] < 0f)) zc++
-            zc
-        }
-        assertEquals("All 5 families should have distinct zero-crossing counts", 5, zeroCrossings.distinct().size)
+    @Test fun dropFamiliesMatchSuppliedClipDurations() {
+        val byFamily = CrossmixDjDrops.bank.groupBy { it.family }
+        assertEquals(3, byFamily.size)
+        assertTrue(byFamily.getValue(CrossmixDjDrops.Family.SHORT).all { it.durationMs < 1800 })
+        assertTrue(byFamily.getValue(CrossmixDjDrops.Family.MEDIUM).all { it.durationMs in 1800..2999 })
+        assertTrue(byFamily.getValue(CrossmixDjDrops.Family.LONG).all { it.durationMs >= 3000 })
     }
 
     @Test fun mono44100IdleBeatAndDropRenderCleanlyWithoutOverflow() {
         val deck = TestDeck(44_100, 1)
         assertTrue(deck.proc.scheduleIdleBeat(5L, 0.0, 480.0, 16, "club", 0.7f, false, 1f))
-        assertTrue(deck.proc.scheduleOpening(5L, "party_horn_up", 1f))
+        assertTrue(deck.proc.scheduleOpening(5L, "dj_1", 1f))
         val pcm = deck.feed(0, 1_200, amp = 24_000)
         assertTrue(pcm.all { it in -32768..32767 })
         assertTrue(deck.proc.layerTelemetry().beat.rms > 0.02f)
@@ -310,8 +302,8 @@ class QoreDjProPcmAudioTest {
 
     @Test fun intensityZeroDisablesIdleBeatAndPreviewScheduling() {
         val deck = TestDeck(48_000, 2)
-        assertFalse(deck.proc.schedulePreview(1L, "party_horn_up", intensity = 0f))
-        assertFalse(deck.proc.scheduleOpening(1L, "identity_qore_opening", intensity = 0f))
+        assertFalse(deck.proc.schedulePreview(1L, "dj_1", intensity = 0f))
+        assertFalse(deck.proc.scheduleOpening(1L, "dj_8", intensity = 0f))
     }
 
     @Test fun beatPlayerPrepareRejectsInvalidRatesAndTempos() {
@@ -353,12 +345,12 @@ class QoreDjProPcmAudioTest {
 
     @Test fun previewAfterOpeningDoesNotEraseOpeningTokenGuard() {
         val deck = TestDeck(48_000, 2)
-        assertTrue(deck.proc.scheduleOpening(100L, "identity_qore_opening", 1f))
+        assertTrue(deck.proc.scheduleOpening(100L, "dj_8", 1f))
         deck.feed(0, 1_300)
         assertTrue(deck.proc.openingRenderedFor(100L))
-        assertTrue(deck.proc.schedulePreview(200L, "latin_brass_stab", 1f))
+        assertTrue(deck.proc.schedulePreview(200L, "dj_4", 1f))
         deck.feed(1_300, 800)
         assertTrue(deck.proc.openingRenderedFor(100L))
-        assertFalse(deck.proc.scheduleOpening(100L, "identity_qore_opening", 1f))
+        assertFalse(deck.proc.scheduleOpening(100L, "dj_8", 1f))
     }
 }

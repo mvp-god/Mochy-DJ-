@@ -28,6 +28,7 @@ import kotlin.math.sqrt
  * wet-tail continuity, and B-deck diagnostics verification.
  */
 class QoreDjDynamicMixerAudioTest {
+    @get:org.junit.Rule val customBank: org.junit.rules.TestRule = QoreCustomBankFixture()
 
     private val sampleRate = 48_000
     private val channels = 2
@@ -88,6 +89,81 @@ class QoreDjDynamicMixerAudioTest {
             if (v > max) max = v
         }
         return max
+    }
+
+    @Test
+    fun tenTwoDeckPcmTransitionsRetainWetEffectsAndContinuousDryMusic() {
+        val styles = listOf(CrossmixStyle.SignatureEchoDrop, CrossmixStyle.ReverbWash,
+            CrossmixStyle.FilterSweep, CrossmixStyle.ReverseCymbal, CrossmixStyle.Downlifter)
+        val frames = sampleRate / 20
+        for (matched in listOf(true, false)) {
+            for (style in styles) {
+                val decks = CrossmixRole.entries.map { role ->
+                    configuredProcessor().apply {
+                        dynamicSessionMixer = true
+                        mixerSettings = QoreDjMixerSettings(beatTrimDb = 10f, dropTrimDb = 10f)
+                        arm(CrossmixTransitionAudioProcessor.Script(
+                            role = role, style = style, variation = 0, lengthBeats = 16f,
+                            anchorMs = 0.0, mediaPerBeatMs = 250.0, musicalBeatMs = 250.0,
+                            endBeat = 24f, calibrationMs = 0.0, calibrationNanos = 0L,
+                            yieldAmount = 0f, swapBeat = 8f, energy = 0.75f,
+                            performanceMode = true, beatMatched = matched,
+                            dropPresetId = "chill_warm_chime".takeIf { role == CrossmixRole.Outgoing },
+                        ))
+                    }
+                }
+                for (block in 0 until 80) {
+                    val timestamp = block * 50_000L
+                    val (a, b) = decks.map { proc ->
+                        proc.onInputTimestamp(timestamp)
+                        feed(proc, sineBlock(frames, 0.62f, 196.0, block * frames))
+                    }
+                    var power = 0.0
+                    var maxPeak = 0f
+                    for (index in a.indices) {
+                        val sum = (a[index] + b[index]) / 32_768f
+                        maxPeak = maxOf(maxPeak, abs(sum))
+                        power += sum * sum
+                    }
+                    assertTrue("$style matched=$matched at $timestamp µs was silent", sqrt(power / a.size) > .04)
+                    assertTrue("$style matched=$matched at $timestamp µs peaked at $maxPeak", maxPeak < .92f)
+                }
+                assertTrue("$style matched=$matched did not deliver wet PCM",
+                    decks.any { it.layerTelemetry().wet.peak > .002f })
+                assertTrue("$style matched=$matched did not deliver the drop",
+                    decks.first().layerTelemetry().drop.peak > .002f)
+                assertEquals(matched, decks.any { it.layerTelemetry().beat.peak > .002f })
+            }
+        }
+    }
+
+    @Test
+    fun liveChillBeatSurvivesClockDuckingAndUsesIntensityWithoutDryClipping() {
+        fun beatAt(intensity: Float): Float {
+            val proc = configuredProcessor().apply {
+                dynamicSessionMixer = true
+                assertFalse(canBypass())
+            }
+            val frames = sampleRate / 20
+            proc.onInputTimestamp(0L)
+            assertTrue(peak(feed(proc, sineBlock(frames, .99f))) <= CrossmixMasterBalance.MasterCeiling)
+            assertEquals(50L, proc.nextMediaPositionMs)
+            assertTrue(proc.scheduleIdleBeat(1L, 100.0, 500.0, 8, "chill", .3f, true, intensity))
+            for (block in 1..82) {
+                proc.onInputTimestamp(block * 50_000L)
+                proc.setOutputGain(if (block in 16..48) .18f else 1f)
+                val output = feed(proc, sineBlock(frames, .5f, 220.0, block * frames))
+                assertTrue(peak(output) <= CrossmixMasterBalance.MasterCeiling)
+                if (block in 16..48) assertTrue(proc.idleBeatActive)
+            }
+            assertTrue(proc.idleBeatRendered)
+            assertFalse(proc.idleBeatActive)
+            return proc.beatBusTelemetry().activeRms
+        }
+        val soft = beatAt(.4f)
+        val full = beatAt(1f)
+        assertTrue("Vocal-safe beat rendered too softly at 0 dB ($full)", full > .01f)
+        assertTrue("The beat ignored the intensity control ($soft vs $full)", full > soft * 1.35f)
     }
 
     @Test
@@ -161,7 +237,7 @@ class QoreDjDynamicMixerAudioTest {
     @Test
     fun allBankDropsNormalizedWithConsistentActiveRmsAndSafePeak() {
         for (preset in CrossmixDjDrops.bank) {
-            val samples = CrossmixDjDrops.synthesize(preset, sampleRate)
+            val samples = CrossmixDjDrops.loadPcm(preset, sampleRate)
             assertTrue("Drop ${preset.id} must synthesize non-empty PCM", samples.isNotEmpty())
             val activeRms = CrossmixMasterBalance.activeWindowRms(samples)
             assertTrue("Drop ${preset.id} activeRms=$activeRms should be >= 0.09", activeRms >= 0.09f)
@@ -179,7 +255,7 @@ class QoreDjDynamicMixerAudioTest {
         val baselineOut = feed(proc, dryIn)
         val baselineRms = rms(baselineOut)
 
-        assertTrue(proc.schedulePreview(1L, "club_airhorn_triple", mode = QoreDjPreviewMode.SOLO))
+        assertTrue(proc.schedulePreview(1L, "dj_6", mode = QoreDjPreviewMode.SOLO))
         assertEquals(QoreDjEventStatus.ARMED, proc.previewBusTelemetry().status)
         assertFalse("Processor must NOT bypass while preview is armed", proc.canBypass())
 
@@ -211,7 +287,7 @@ class QoreDjDynamicMixerAudioTest {
     fun dropPreviewOverMusicAddsAudibleContrastWithoutClipping() {
         val proc = configuredProcessor()
         proc.mixerSettings = QoreDjMixerSettings(dropTrimDb = 3f, autoBalance = true)
-        assertTrue(proc.schedulePreview(2L, "party_horn_up", mode = QoreDjPreviewMode.OVER_MUSIC))
+        assertTrue(proc.schedulePreview(2L, "dj_1", mode = QoreDjPreviewMode.OVER_MUSIC))
         var maxPeak = 0f
         var totalDiff = 0.0
         for (b in 0 until 45) {
@@ -250,7 +326,7 @@ class QoreDjDynamicMixerAudioTest {
     fun hotSliderDragMidDropUpdatesAmplitudeWithoutReArming() {
         val proc = configuredProcessor()
         proc.mixerSettings = QoreDjMixerSettings(dropTrimDb = -15f, autoBalance = false)
-        assertTrue(proc.schedulePreview(4L, "party_crowd_swell", mode = QoreDjPreviewMode.SOLO))
+        assertTrue(proc.schedulePreview(4L, "dj_7", mode = QoreDjPreviewMode.SOLO))
 
         var earlyDiff = 0.0
         for (b in 0 until 4) {
@@ -275,7 +351,7 @@ class QoreDjDynamicMixerAudioTest {
     fun dropMutedBlocksPreviewWithMutedOutputReason() {
         val proc = configuredProcessor()
         proc.mixerSettings = QoreDjMixerSettings(dropMuted = true)
-        assertFalse(proc.schedulePreview(5L, "party_horn_up"))
+        assertFalse(proc.schedulePreview(5L, "dj_1"))
         val tele = proc.previewBusTelemetry()
         assertEquals(QoreDjEventStatus.FAILED, tele.status)
         assertEquals("muted_output", tele.reason)
@@ -347,7 +423,7 @@ class QoreDjDynamicMixerAudioTest {
         proc.onStreamOffset(0L)
         proc.onInputTimestamp(0L)
         assertTrue(proc.scheduleIdleBeat(token = 100L, anchorMediaMs = 0.0, beatMs = 468.75, pulseCount = 16, pattern = "club", energy = 0.8f, vocalSafe = false, intensity = 1f))
-        assertTrue(proc.scheduleOpening(token = 101L, presetId = "identity_qore_opening", intensity = 1f))
+        assertTrue(proc.scheduleOpening(token = 101L, presetId = "dj_8", intensity = 1f))
         for (b in 0 until 60) {
             proc.onInputTimestamp((b.toLong() * 2048L * 1_000_000L) / sampleRate)
             feed(proc, sineBlock(2048, amp = 0.20f, startFrame = b * 2048))
@@ -374,7 +450,7 @@ class QoreDjDynamicMixerAudioTest {
     @Test
     fun incompatibleFormatRejectsPreviewWithRouteIncompatibleReason() {
         val proc = CrossmixTransitionAudioProcessor()
-        assertFalse(proc.schedulePreview(200L, "party_horn_up"))
+        assertFalse(proc.schedulePreview(200L, "dj_1"))
         val tele = proc.previewBusTelemetry()
         assertEquals(QoreDjEventStatus.FAILED, tele.status)
         assertEquals("route_incompatible_format", tele.reason)
@@ -403,7 +479,7 @@ class QoreDjDynamicMixerAudioTest {
             swapBeat = 4f,
         )
         proc.arm(script)
-        assertFalse(proc.schedulePreview(201L, "party_horn_up"))
+        assertFalse(proc.schedulePreview(201L, "dj_1"))
         assertEquals("mixing_in_progress", proc.previewBusTelemetry().reason)
     }
 
@@ -537,7 +613,7 @@ class QoreDjDynamicMixerAudioTest {
         proc.cancelIdleBeat()
         assertTrue("Cancelling session beat re-enables bypass", proc.canBypass())
 
-        assertTrue(proc.schedulePreview(301L, "identity_qore_pulse"))
+        assertTrue(proc.schedulePreview(301L, "dj_9"))
         assertFalse("Armed preview disables bypass", proc.canBypass())
         proc.stopPreview()
         assertTrue("Stopped preview re-enables bypass", proc.canBypass())
@@ -641,7 +717,7 @@ class QoreDjDynamicMixerAudioTest {
     @Test
     fun previewLifecycleTransitionsThroughArmedRenderingAndCancelled() {
         val proc = configuredProcessor()
-        assertTrue(proc.schedulePreview(400L, "identity_qore_pulse", mode = QoreDjPreviewMode.SOLO))
+        assertTrue(proc.schedulePreview(400L, "dj_9", mode = QoreDjPreviewMode.SOLO))
         assertEquals(QoreDjEventStatus.ARMED, proc.previewBusTelemetry().status)
         feed(proc, sineBlock(1024, amp = 0.2f))
         assertEquals(QoreDjEventStatus.RENDERING, proc.previewBusTelemetry().status)
