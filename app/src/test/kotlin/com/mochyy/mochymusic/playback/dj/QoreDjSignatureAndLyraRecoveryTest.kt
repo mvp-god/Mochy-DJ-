@@ -194,7 +194,9 @@ class QoreDjSignatureAndLyraRecoveryTest {
 
     @Test
     fun p05_adaptiveFishLatencyBudgetCovers5s14sAnd25sSamples() {
-        assertEquals(25_000L, FmSessionSyncPolicy.adaptiveLatencyBudgetMs(emptyList()))
+        // 3.5.7 uses a cautious 30 s cold-start allowance until Fish delivers an observed latency.
+        assertEquals(30_000L, FmSessionSyncPolicy.adaptiveLatencyBudgetMs(emptyList()))
+        assertEquals(30_000L, FmSessionSyncPolicy.adaptiveLatencyBudgetMs(listOf(0L, 60_001L)))
         assertEquals(25_000L, FmSessionSyncPolicy.adaptiveLatencyBudgetMs(listOf(5_000L)))
         assertTrue("14s Fish sample must yield >= 24s budget",
             FmSessionSyncPolicy.adaptiveLatencyBudgetMs(listOf(5_000L, 13_684L, 14_200L)) >= 25_000L)

@@ -108,16 +108,17 @@ class CrossmixSessionLayerPcmTest {
         assertArrayEquals(Deck().feed(3000, 100), deck.feed(3000, 100))
     }
 
-    @Test fun nonGridDropContributesButRhythmicFillCannotClaimGrid() {
-        val deck = Deck()
-        deck.proc.arm(script.copy(beatMatched = false, vocalSafe = true, voicePresence = "unknown"))
-        deck.feed(2000, 800)
-        assertEquals("dj_1", deck.proc.renderedDropId)
-        assertFalse(deck.proc.renderedBeatPlayer)
-        val other = Deck()
-        other.proc.arm(script.copy(beatMatched = false, dropPresetId = "latin_timbale_fill"))
-        other.feed(2000, 800)
-        assertNull(other.proc.renderedDropId)
+    @Test fun customNonGridDropsContributeWithoutClaimingGrid() {
+        // A confirmed grid is unnecessary for a custom one-shot; it is still
+        // required for a synchronized BeatPlayer phrase.
+        for (id in listOf("dj_1", "dj_6")) {
+            val deck = Deck()
+            deck.proc.arm(script.copy(beatMatched = false, vocalSafe = true,
+                voicePresence = "unknown", dropPresetId = id))
+            deck.feed(2000, 800)
+            assertEquals(id, deck.proc.renderedDropId)
+            assertFalse(deck.proc.renderedBeatPlayer)
+        }
     }
 
     @Test fun knownVoiceBlocksStrongDropEvenWithConfidentPulse() {
@@ -131,15 +132,22 @@ class CrossmixSessionLayerPcmTest {
     @Test fun everyPreviewHasBoundedDistinctRealPcmAt44100Stereo() {
         val deck = Deck(44100, 2)
         val hashes = mutableSetOf<Int>()
+        var elapsedMs = 0
         for ((i, preset) in CrossmixDjDrops.bank.withIndex()) {
-            assertTrue(deck.proc.schedulePreview(i.toLong(), preset.id, 1f))
-            val pcm = deck.feed(i * 1200, 1200)
+            assertTrue("Preview must arm: ${preset.id}", deck.proc.schedulePreview(i.toLong(), preset.id, 1f))
+            // The longest custom one-shot is 3.565 s. Render each entire file
+            // plus a release margin before arming the next one.
+            val pcm = deck.feed(elapsedMs, 4000, 0)
+            elapsedMs += 4000
             hashes += pcm.contentHashCode()
             assertEquals(preset.id, deck.proc.renderedDropId)
-            assertTrue(deck.proc.layerTelemetry().drop.rms > .005f)
+            assertTrue("Audible PCM: ${preset.id}", deck.proc.layerTelemetry().drop.rms > .005f)
             assertTrue(deck.proc.layerTelemetry().master.peak <= 1f)
+            assertTrue("Preview must finish: ${preset.id}", deck.proc.canBypass())
+            assertTrue(pcm.indices.step(2).all { pcm[it] == pcm[it + 1] })
         }
-        assertEquals(24, hashes.size)
+        assertEquals((1..11).map { "dj_$it" }.toSet(), CrossmixDjDrops.bank.map { it.id }.toSet())
+        assertEquals(11, hashes.size)
     }
 
     @Test fun previewDoesNotConsumeOpeningTokenAndMuteRejectsPreview() {
@@ -196,8 +204,12 @@ class CrossmixSessionLayerPcmTest {
 
     @Test fun cancelledPreviewImmediatelyReturnsDryPcm() {
         val deck = Deck()
-        assertTrue(deck.proc.schedulePreview(1, "club_sub_drop"))
-        deck.feed(0, 200)
+        assertTrue(deck.proc.schedulePreview(1, "dj_6"))
+        val rendered = deck.feed(0, 200)
+        val dry = Deck().feed(0, 200)
+        assertTrue("Preview must already alter the dry PCM",
+            rms(IntArray(rendered.size) { rendered[it] - dry[it] }) > 100)
+        assertTrue(deck.proc.openingActive)
         deck.proc.cancelOpening()
         assertTrue(deck.proc.canBypass())
         assertArrayEquals(Deck().feed(200, 400), deck.feed(200, 400))

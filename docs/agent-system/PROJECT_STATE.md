@@ -385,3 +385,5 @@ New isolated candidate from official 3.5.2 `ddb6d1fec05298e502d8f83f342667582794
 ## HiQore Music 3.5.7 — Recuperación integral de Lyra y DJ QORE
 
 Rama local `hiqore-music-3.5.7-lyra-dj-qore-integral-recovery`, base verificada `dfb228470a0d8cac0669493f1ad2211e329ccb16`, versión `3.5.7` y código `30427`. Incluye el banco personalizado. Las comprobaciones se detuvieron por petición del usuario. La evidencia previa y los pendientes están en [3.5.7 handoff](3.5.7-handoff.md).
+
+- **CI del candidato 3.5.7**: run 52036829600 en `cbbf802b123a46ea1588e521c7f3c7356a53db61` compiló Kotlin pero falló en 10 de 1.546 pruebas de la app. Se corrigieron las expectativas y las entradas de ensayo incompatibles con el banco DJ QORE personalizado y la recuperación de Lyra. Conservación de las verificaciones PCM y de los límites previos; sin cambios en producción. Estado pendiente de recompilación ARM64 Release por GitHub Actions, descarga y pruebas físicas.

@@ -108,7 +108,7 @@ class QoreDjDynamicMixerAudioTest {
                             endBeat = 24f, calibrationMs = 0.0, calibrationNanos = 0L,
                             yieldAmount = 0f, swapBeat = 8f, energy = 0.75f,
                             performanceMode = true, beatMatched = matched,
-                            dropPresetId = "chill_warm_chime".takeIf { role == CrossmixRole.Outgoing },
+                            dropPresetId = "dj_8".takeIf { role == CrossmixRole.Outgoing },
                         ))
                     }
                 }
@@ -307,7 +307,7 @@ class QoreDjDynamicMixerAudioTest {
         fun runAt(trimDb: Float): Pair<Float, Float> {
             val proc = configuredProcessor()
             proc.mixerSettings = QoreDjMixerSettings(dropTrimDb = trimDb, autoBalance = false)
-            assertTrue(proc.schedulePreview(3L, "club_sub_drop", mode = QoreDjPreviewMode.OVER_MUSIC))
+            assertTrue(proc.schedulePreview(3L, "dj_6", mode = QoreDjPreviewMode.OVER_MUSIC))
             var maxP = 0f
             for (b in 0 until 55) {
                 val out = feed(proc, sineBlock(2048, amp = 0.15f, startFrame = b * 2048))
@@ -433,7 +433,7 @@ class QoreDjDynamicMixerAudioTest {
         assertTrue("Session beat must have measured RMS before preview (${beatBefore.activeRms})", (beatBefore.activeRms ?: 0f) > 0.01f)
         assertTrue("Session opening drop must have measured RMS before preview (${dropBefore.activeRms})", (dropBefore.activeRms ?: 0f) > 0.01f)
 
-        assertTrue(proc.schedulePreview(102L, "club_laser_sweep", mode = QoreDjPreviewMode.SOLO))
+        assertTrue(proc.schedulePreview(102L, "dj_7", mode = QoreDjPreviewMode.SOLO))
         for (b in 0 until 40) {
             proc.onInputTimestamp(((60 + b).toLong() * 2048L * 1_000_000L) / sampleRate)
             feed(proc, sineBlock(2048, amp = 0.20f, startFrame = (60 + b) * 2048))

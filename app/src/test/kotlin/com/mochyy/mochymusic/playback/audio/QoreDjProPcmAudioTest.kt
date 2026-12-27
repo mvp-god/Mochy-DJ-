@@ -238,7 +238,7 @@ class QoreDjProPcmAudioTest {
 
     @Test fun loudMasteredMusicStillDeliversAudibleDropWithoutClipping() {
         val deck = TestDeck(48_000, 2)
-        assertTrue(deck.proc.scheduleOpening(77L, "club_sub_drop", 1f))
+        assertTrue(deck.proc.scheduleOpening(77L, "dj_6", 1f))
         val pcm = deck.feed(0, 1_000, amp = 26_000)
         val meter = deck.proc.layerTelemetry()
         assertTrue(pcm.all { it in -32768..32767 })

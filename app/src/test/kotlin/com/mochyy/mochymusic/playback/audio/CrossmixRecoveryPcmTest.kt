@@ -56,7 +56,7 @@ class CrossmixRecoveryPcmTest {
         assertTrue(pcm.max() > 1000)
         assertTrue(pcm.indices.step(2).all { pcm[it] == pcm[it + 1] })
         assertTrue(deck.proc.canBypass())
-        assertEquals("dj_8", deck.proc.renderedDropId)
+        assertEquals("dj_1", deck.proc.renderedDropId)
     }
 
     @Test fun openingTokenCannotReplayAfterCompletion() {
@@ -69,10 +69,13 @@ class CrossmixRecoveryPcmTest {
 
     @Test fun cancellingSessionRemovesOpeningImmediately() {
         val deck = Deck()
-        deck.proc.scheduleOpening(1)
-        assertTrue(deck.feed(0, 200).max() > 1000)
+        assertTrue(deck.proc.scheduleOpening(1))
+        // dj_1 has a quiet recorded lead-in; cancel after its first audible transient.
+        assertTrue(deck.feed(0, 500).max() > 1000)
+        assertTrue(deck.proc.openingActive)
         deck.proc.cancelOpening()
-        assertTrue(deck.feed(200, 200).all { it == 0 })
+        assertTrue(deck.proc.canBypass())
+        assertTrue(deck.feed(500, 200).all { it == 0 })
     }
 
     @Test fun dropChangesFinalPcmOnlyAfterSwap() {
@@ -138,7 +141,8 @@ class CrossmixRecoveryPcmTest {
             assertEquals(item.id, deck.proc.renderedDropId)
             assertTrue(deck.proc.dropRms > 0.002f)
         }
-        assertEquals(24, fingerprints.size)
+        assertEquals((1..11).map { "dj_$it" }.toSet(), CrossmixDjDrops.bank.map { it.id }.toSet())
+        assertEquals(11, fingerprints.size)
     }
 
     @Test fun echoContinuesWhenInputIsSilentAfterSwap() {
