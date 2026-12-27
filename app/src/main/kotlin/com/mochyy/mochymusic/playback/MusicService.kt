@@ -6507,6 +6507,7 @@ class MusicService :
             // Give the failed CrossMix coroutine time to disarm and restore its speed.
             delay(40)
             val host = CrossmixHost()
+            if (djLive.value.enabled && !crossmixDirector.finishDjTailForFallback(outgoing)) return@launch
             fun samePair(): Boolean = player === outgoing &&
                 outgoing.currentMediaItem?.mediaId == previousId &&
                 outgoing.nextMediaItemIndex == index && index in 0 until outgoing.mediaItemCount &&
@@ -6558,6 +6559,16 @@ class MusicService :
                 }
                 val duration = AdaptiveCrossmixPolicy.duration(outgoing.duration,
                     outgoing.currentPosition, outgoing.playbackParameters.speed) ?: return@launch
+                val djFallback = djLive.value.enabled
+                if (djFallback) {
+                    candidate.play()
+                    val playing = withTimeoutOrNull(700L) {
+                        while (samePair() && outgoing.isPlaying && candidate.playerError == null &&
+                            !candidate.isPlaying) delay(20)
+                        samePair() && outgoing.isPlaying && candidate.isPlaying && candidate.playbackState == Player.STATE_READY
+                    } == true
+                    if (!playing || !djLive.value.enabled) return@launch
+                }
                 // Stop speech and release attenuation before the crossfade owns both gains.
                 radioDj?.cancelForTransport()
                 outgoing.volume = targetVolume()
@@ -6565,7 +6576,7 @@ class MusicService :
                 promoted = true
                 crossmixStatus.tryEmit("CrossMix · fundido automático de respaldo")
                 performCrossfadeSwap(duration)
-                candidate.play()
+                if (!djFallback) candidate.play()
             } finally {
                 if (!promoted) runCatching { host.discard(candidate) }
             }
@@ -7662,8 +7673,15 @@ class MusicService :
         }
 
         override fun createPerformanceIncoming(index: Int, positionMs: Long, parameters: PlaybackParameters): ExoPlayer {
-            check(crossmixDirector.plannedSegmentStartMs == positionMs && index == nextIndex() &&
-                plannedTarget == player.getMediaItemAt(index))
+            // The director validates the exact source pair before preparation and
+            // launch. A metadata-only MediaItem refresh or incomplete prefix is
+            // not a reason to reject the real incoming player.
+            if (djLive.value.enabled) {
+                check(index in 0 until player.mediaItemCount && index == nextIndex() && positionMs >= 0L)
+            } else {
+                check(crossmixDirector.plannedSegmentStartMs == positionMs && index == nextIndex() &&
+                    plannedTarget == player.getMediaItemAt(index))
+            }
             prefetchJob?.cancel()
             segmentAttempts++
             val started = android.os.SystemClock.elapsedRealtime()

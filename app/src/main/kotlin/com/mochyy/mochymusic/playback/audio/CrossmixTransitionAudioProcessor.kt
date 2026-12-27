@@ -78,6 +78,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val drop: RenderDrop?,
     ) {
         @Volatile var firstEffectBeat = Float.NaN
+        @Volatile var firstDryOverlapBeat = Float.NaN
         val rendered get() = firstEffectBeat.isFinite()
         @Volatile var accentCancelled = false
         @Volatile var beatRendered = false
@@ -88,6 +89,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     /** PCM evidence for this exact arm only. The director also checks playback and position. */
     val firstEffectBeat: Float get() = armedScript?.firstEffectBeat ?: Float.NaN
     val renderedEffect: Boolean get() = armedScript?.rendered == true
+    internal val firstDryOverlapBeat: Float get() = armedScript?.firstDryOverlapBeat ?: Float.NaN
 
     @Volatile private var armedScript: ArmedScript? = null
     val renderedBeatPlayer get() = armedScript?.beatRendered == true || idleBeatRendered
@@ -181,15 +183,24 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val mode: com.mochyy.mochymusic.crossmix.QoreDjPreviewMode,
         val totalFrames: Long,
         val rate: Int,
+        val automatic: Boolean = false,
+        /** Musical period is in source PCM time; AudioTrack applies speed later. */
+        val beatFrames: Int? = null,
+        val anchorFrame: Double? = null,
     ) {
-        val echoL = FloatArray((rate * 1.1f).toInt().coerceAtLeast(256))
-        val echoR = FloatArray((rate * 1.1f).toInt().coerceAtLeast(256))
+        val echoL = FloatArray((rate * if (automatic) 1.6f else 1.1f).toInt().coerceAtLeast(256))
+        val echoR = FloatArray(echoL.size)
         fun delayed(buffer: FloatArray, requested: Int): Float {
             val delay = requested.coerceIn(1, buffer.size - 1)
-            return if (frame < delay.toLong()) 0f else buffer[(cursor - delay + buffer.size) % buffer.size]
+            return if (historyFrames < delay.toLong()) 0f else buffer[(cursor - delay + buffer.size) % buffer.size]
         }
         var cursor = 0
         var frame = 0L
+        var historyFrames = 0L
+        val rollL = FloatArray(if (automatic && style == CrossmixStyle.LoopRoll) (beatFrames ?: 0) / 2 + 1 else 0)
+        val rollR = FloatArray(rollL.size)
+        var rollSize = 0
+        var rollOffset = 0
         var lpL = 0f
         var lpR = 0f
         @Volatile var done = false
@@ -197,6 +208,33 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     }
     @Volatile private var fxPreview: FxPreviewState? = null
     val fxPreviewActive get() = fxPreview?.done == false
+    @Volatile internal var audibleIdleFxToken: Long? = null
+        private set
+    internal fun cancelAutomaticFx() {
+        if (fxPreview?.automatic == true) fxPreview = null
+    }
+
+    /** Reuse the single-deck effect engine, never a preview event. Allocation is
+     * bounded and happens on the director thread before PCM processing. */
+    internal fun scheduleAutomaticFx(token: Long, style: CrossmixStyle, beatMs: Double?,
+                                     anchorMs: Double): Boolean {
+        if (!canRender || !clockValid || outputGain <= 0f || mixerSettings.effectiveFxDepth <= 0f ||
+            style !in listOf(CrossmixStyle.LoopRoll, CrossmixStyle.EchoOut, CrossmixStyle.FilterSweep, CrossmixStyle.Backspin) ||
+            !anchorMs.isFinite() || anchorMs < 0 || style == CrossmixStyle.LoopRoll && beatMs == null) return false
+        val rate = sampleRate
+        val period = beatMs?.takeIf { it.isFinite() && it in 200.0..1500.0 }
+            ?.let { sourceBeatFrames(it, rate) }
+        if (style == CrossmixStyle.LoopRoll && period == null) return false
+        val sourceDuration = if (period != null) period * 4L
+            else (rate * 2.4).toLong()
+        synchronized(dspLock) {
+            if (sampleRate != rate || armedScript != null || openingActive || idleBeatActive) return false
+            fxPreview = FxPreviewState(token, style, com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.OVER_MUSIC,
+                sourceDuration, rate, automatic = true, beatFrames = period, anchorFrame = anchorMs * rate / 1000.0)
+            idleMeters = LayerMeters()
+        }
+        return true
+    }
 
     // The first song may not have a format yet. Prepare the original clip outside the callback.
     @Volatile private var opening: RenderDrop? = null
@@ -565,7 +603,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         val duckAttack = 1f / (0.018f * sampleRate)
         val duckRelease = 1f / (0.14f * sampleRate)
         val gainSmooth = 1f / (0.030f * sampleRate)
-        val soloActive = (clipIsManual || manPhrase != null || fxPrev != null) &&
+        val soloActive = (clipIsManual || manPhrase != null || fxPrev?.automatic == false) &&
             previewMode == com.mochyy.mochymusic.crossmix.QoreDjPreviewMode.SOLO
         // The DJ QORE default (0 dB trim) must use dynamic calibration too.
         // Keep the legacy path only for callers outside a live session.
@@ -676,11 +714,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             var fxWetR = 0f
             if (fxPrev != null && !fxPrev.done) {
                 val p = (fxPrev.frame.toFloat() / fxPrev.totalFrames.coerceAtLeast(1L)).coerceIn(0f, 1f)
-                val fxDepth = liveSettings.effectiveFxDepth
+                val preRoll = fxPrev.automatic && (mediaFrame + i < (fxPrev.anchorFrame ?: Double.NEGATIVE_INFINITY))
+                val fxDepth = if (preRoll) 0f else liveSettings.effectiveFxDepth
                 // Preview the selected technique, not one generic echo mislabeled as every FX.
                 // This is a bounded single-deck audition; the full transition uses the style DSP.
                 val rate = fxPrev.rate
-                val echoDelay = (rate * .28f).toInt().coerceAtLeast(64)
+                val echoDelay = (fxPrev.beatFrames?.div(2) ?: (rate * .28f).toInt()).coerceAtLeast(64)
                 val dL = fxPrev.delayed(fxPrev.echoL, echoDelay)
                 val dR = fxPrev.delayed(fxPrev.echoR, echoDelay)
                 val env = sin(PI * p).toFloat() * fxDepth
@@ -691,7 +730,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 val reversePeriod = (rate * .32f).toInt().coerceAtLeast(64)
                 val reverseDelay = 1 + 2 * (fxPrev.frame % reversePeriod).toInt()
                 val tapeDelay = (rate * .90f * p * p).toInt().coerceAtLeast(1)
-                val rollPeriod = (rate * (if (p < .5f) .25f else if (p < .78f) .125f else .0625f)).toInt().coerceAtLeast(64)
+                val rollPeriod = (fxPrev.beatFrames?.div(if (p < .5f) 2 else if (p < .75f) 4 else 8)
+                    ?: (rate * (if (p < .5f) .25f else if (p < .78f) .125f else .0625f)).toInt()).coerceAtLeast(64)
                 val rollDelay = rollPeriod + (fxPrev.frame % rollPeriod).toInt()
                 var feedback = 0f
                 when (fxPrev.style) {
@@ -699,8 +739,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         val rL = fxPrev.delayed(fxPrev.echoL, reverseDelay)
                         val rR = fxPrev.delayed(fxPrev.echoR, reverseDelay)
                         val echoMix = if (fxPrev.style == CrossmixStyle.RewindWash) .35f else 0f
-                        fxWetL = (rL * .9f + dL * echoMix) * env
-                        fxWetR = (rR * .9f + dR * echoMix) * env
+                        fxWetL = (rL * .9f + dL * echoMix - if (fxPrev.automatic) dryL else 0f) * env
+                        fxWetR = (rR * .9f + dR * echoMix - if (fxPrev.automatic) dryR else 0f) * env
                         feedback = echoMix
                     }
                     CrossmixStyle.TapeStop -> {
@@ -711,6 +751,35 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         // dry + delta = crossfade(dry, high-pass(dry)); no duplicate boosted dry.
                         fxWetL = -fxPrev.lpL * env
                         fxWetR = -fxPrev.lpR * env
+                    }
+                    CrossmixStyle.LoopRoll -> {
+                        // Slip: read a previously recorded fragment while real media
+                        // frames keep advancing. Return to the real playhead on exit.
+                        if (!fxPrev.automatic) {
+                            fxWetL = dL * .92f * env
+                            fxWetR = dR * .92f * env
+                            feedback = .48f
+                        } else if (!preRoll && fxPrev.historyFrames >= rollPeriod && fxPrev.rollL.size >= rollPeriod) {
+                            if (fxPrev.rollSize != rollPeriod) {
+                                for (k in 0 until rollPeriod) {
+                                    val src = (fxPrev.cursor - rollPeriod + k + fxPrev.echoL.size) % fxPrev.echoL.size
+                                    fxPrev.rollL[k] = fxPrev.echoL[src]
+                                    fxPrev.rollR[k] = fxPrev.echoR[src]
+                                }
+                                fxPrev.rollSize = rollPeriod
+                                fxPrev.rollOffset = 0
+                            }
+                            val k = fxPrev.rollOffset
+                            // Glide the final 3 ms into the fragment head to avoid clicks.
+                            val seam = (rate * .003).toInt().coerceIn(1, rollPeriod / 2)
+                            val blend = ((k - rollPeriod + seam).toFloat() / seam).coerceIn(0f, 1f)
+                            val head = (k - rollPeriod + seam).coerceAtLeast(0)
+                            val wetL = fxPrev.rollL[k] * (1f - blend) + fxPrev.rollL[head] * blend
+                            val wetR = fxPrev.rollR[k] * (1f - blend) + fxPrev.rollR[head] * blend
+                            fxWetL = (wetL - dryL) * env
+                            fxWetR = (wetR - dryR) * env
+                            fxPrev.rollOffset = (k + 1) % rollPeriod
+                        }
                     }
                     CrossmixStyle.DrumRollRelease -> {
                         val gate = if ((fxPrev.frame % rollPeriod) < rollPeriod * .48) 1f else .12f
@@ -731,15 +800,18 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 fxPrev.echoL[fxPrev.cursor] = dryL + dL * feedback * fxDepth
                 fxPrev.echoR[fxPrev.cursor] = dryR + dR * feedback * fxDepth
                 fxPrev.cursor = (fxPrev.cursor + 1) % fxPrev.echoL.size
-                fxPrev.frame++
-                previewFramesProcessed++
-                previewNominalGain = fxDepth
-                if (max(abs(fxWetL), abs(fxWetR)) > 0.002f) fxPrev.rendered = true
+                fxPrev.historyFrames++
+                if (!preRoll) fxPrev.frame++
+                if (!fxPrev.automatic) {
+                    previewFramesProcessed++
+                    previewNominalGain = fxDepth
+                    if (max(abs(fxWetL), abs(fxWetR)) > 0.002f) fxPrev.rendered = true
+                }
                 if (fxPrev.frame >= fxPrev.totalFrames) {
                     fxPrev.done = true
-                    previewStatus = if (fxPrev.rendered) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
+                    if (!fxPrev.automatic) previewStatus = if (fxPrev.rendered) com.mochyy.mochymusic.crossmix.QoreDjEventStatus.DELIVERED_ESTIMATE
                     else com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERED
-                } else {
+                } else if (!fxPrev.automatic) {
                     previewStatus = com.mochyy.mochymusic.crossmix.QoreDjEventStatus.RENDERING
                 }
             }
@@ -822,11 +894,18 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     }
                 }
                 if (fxPrev != null) {
-                    previewBusMeters.dry.observe(rawDry * meterGain)
-                    previewBusMeters.wet.observe(fxWet * meterScale)
-                    previewBusMeters.master.observe(mixed * meterGain)
-                    previewEffectiveGain = previewNominalGain * ratio
-                    previewLimiterRedDb = max(previewLimiterRedDb, limRedDb)
+                    if (fxPrev.automatic) {
+                        if (abs(fxWet * meterScale) > .001f) {
+                            fxPrev.rendered = true
+                            audibleIdleFxToken = fxPrev.token
+                        }
+                    } else {
+                        previewBusMeters.dry.observe(rawDry * meterGain)
+                        previewBusMeters.wet.observe(fxWet * meterScale)
+                        previewBusMeters.master.observe(mixed * meterGain)
+                        previewEffectiveGain = previewNominalGain * ratio
+                        previewLimiterRedDb = max(previewLimiterRedDb, limRedDb)
+                    }
                 }
                 offset += 2
             }
@@ -957,6 +1036,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         clockCorrectionMs = 0.0
         targetDelayMs = 0.0
         val gen = ++nextArmGeneration
+        cancelAutomaticFx()
         cancelIdleBeat()
         if (script.transport == null && script.mixIt == null && script.performanceMode) cancelOpening()
         armedScript = buildArmedScript(script, gen, preserveDelayAndHistory)
@@ -1144,6 +1224,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
     @Deprecated("Deprecated in Java")
     override fun flush() {
+        cancelAutomaticFx()
         cancelIdleBeat()
         if (openingActive && openingFrame > 0L) cancelOpening()
         supported = pendingSupported
@@ -1884,6 +1965,11 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     val meters = armed.meters
                     val scaleL = layerGain * outputGain * CrossmixMasterBalance.limiterRatio(preLimitL, mixL)
                     val scaleR = layerGain * outputGain * CrossmixMasterBalance.limiterRatio(preLimitR, mixR)
+                    if (!armed.firstDryOverlapBeat.isFinite() && beat > 0f && beat < s.lengthBeats &&
+                        !finishing && !fadingOut &&
+                        max(abs(meterDryL * scaleL), abs(meterDryR * scaleR)) > .001f) {
+                        armed.firstDryOverlapBeat = beat
+                    }
                     meters.dry.observe(meterDryL * scaleL); meters.wet.observe(meterWetL * scaleL)
                     meters.beat.observe(meterBeatL * scaleL); meters.drop.observe(meterDropL * scaleL); meters.master.observe(mixL * outputGain)
                     if (dropHit != 0f) drop?.observeOutput(meterDropL * scaleL)
@@ -2150,3 +2236,7 @@ private object JointLevel {
         }
     }
 }
+
+/** Convert the source musical beat into PCM frames exactly once. */
+internal fun sourceBeatFrames(periodMs: Double, sampleRate: Int): Int =
+    (periodMs * sampleRate / 1000.0).roundToInt()

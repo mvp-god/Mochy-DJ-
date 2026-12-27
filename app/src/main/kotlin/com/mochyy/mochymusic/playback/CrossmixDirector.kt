@@ -154,6 +154,9 @@ class CrossmixDirector(
     private var lastPair: DjQorePair? = null
     private var layerDeck: ExoPlayer? = null
     private var layerMedia: MediaItem? = null
+    private var layerIndex = C.INDEX_UNSET
+    private var idleInterventionUsed = false
+    private var pendingIdleFx: Pair<Long, CrossmixStyle>? = null
     val ownsTempo get() = speedRamp != null || running != null || armed != null
 
     /** Live 3-bus mixer propagation without re-arming, flushing, or interrupting active events. */
@@ -286,9 +289,14 @@ class CrossmixDirector(
         }
         fx.mixerSettings = mixerSettings
         fx.dynamicSessionMixer = true
-        if (deck !== layerDeck || item !== layerMedia) {
+        if (deck !== layerDeck || item.mediaId != layerMedia?.mediaId ||
+            deck.currentMediaItemIndex != layerIndex) {
             layerDeck = deck
             layerMedia = item
+            layerIndex = deck.currentMediaItemIndex
+            idleInterventionUsed = false
+            pendingIdleFx = null
+            fx.cancelAutomaticFx()
         }
         if (!deck.isPlaying || deck.volume <= 0f) {
             suspendLiveLayers()
@@ -305,41 +313,77 @@ class CrossmixDirector(
         }
         if (!openingDone && fx.openingRenderedFor(sessionId)) openingDone = true
         val now = android.os.SystemClock.elapsedRealtime()
+        pendingIdleFx?.let { (token, style) ->
+            if (fx.audibleIdleFxToken == token && deck.isPlaying && deck.volume > 0f) {
+                idleInterventionUsed = true
+                rotation.record(style)
+                recordHistory("live_fx:${style.name}")
+                pendingIdleFx = null
+            } else if (!fx.fxPreviewActive) pendingIdleFx = null
+        }
         val delivered = fx.audibleIdleDropToken
         if (delivered != null && delivered != lastAudibleAccentToken) {
             fx.sessionDropId?.let { id ->
                 lastAudibleAccentToken = delivered
                 lastSessionAccentAt = now
+                idleInterventionUsed = true
                 if (delivered == sessionId) lastOpeningPresetId = id
                 rememberDrop(id)
                 recordHistory("${if (delivered == sessionId) "opening" else "accent"}:$id")
             }
         }
         val cached = analyses.cached(item)
-        val localVocal = cached?.vocal?.getOrNull((deck.currentPosition / 1000).toInt())
+        val position = deck.currentPosition
+        val pcmPosition = fx.nextMediaPositionMs ?: return
+        val earliest = maxOf(position + 1200L, pcmPosition + 1000L)
+        val boundary = fmPlannedBoundary?.takeIf { it.first === deck }?.second
+            ?: (deck.duration - 30_000L)
         val dropAllowed = !mixerSettings.dropMuted && intensity > 0f
         dropWaitReason = if (dropAllowed) null else "layer_muted"
-        if (!openingDone && !fx.openingActive && dropAllowed) {
-            // Unknown voice is not evidence of a silent vocalist: keep this original cue modest.
-            val preset = CrossmixDjDrops.selectWeightedPreset(
-                family = CrossmixDjDrops.Family.SHORT,
-                recentIds = recentDropIds.toList() + listOfNotNull(lastOpeningPresetId),
-                energy = intensity.coerceIn(0f, 1f),
-                vocalBusy = (localVocal ?: 0f) >= 0.45f,
-            )
-            val openingGain = if (localVocal == null || localVocal >= .55f) .85f else 1f
-            fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity * openingGain)
+        if (host.speechAudible()) {
+            fx.cancelAutomaticFx()
+            if (fx.openingActive) fx.cancelOpening()
+            return
         }
-        // Non-grid one-shots are independent of deck B and the rhythmic phrase gate.
-        // Keep the underlying song continuous, even if there is no trustworthy grid yet.
-        val localGridReady = cached?.isBeatReliable == true &&
-            cached.localGrid(deck.currentPosition) != null
-        if (openingDone && !fx.openingActive && dropAllowed &&
-            CrossmixDjDrops.sessionAccentDue(deck.currentPosition, deck.duration, now - lastSessionAccentAt, localGridReady)) {
-            val energy = cached?.energy?.getOrNull((deck.currentPosition / 1000).toInt()) ?: .5f
-            val voiceBusy = localVocal == null || localVocal >= .45f
-            val preset = CrossmixDjDrops.selectWeightedPreset(null, recentDropIds, energy, voiceBusy)
-            fx.scheduleOpening(Long.MIN_VALUE + ++clipToken, preset.id, intensity * if (voiceBusy) .85f else 1f)
+        if (idleInterventionUsed || fx.openingActive || fx.idleBeatActive || earliest + 8_000L >= boundary ||
+            position < 12_000L || cached == null) return
+        // No guessed vocal state. A complete low-vocal window, including PCM
+        // pre-roll, is required; calm tracks reserve the transition alone.
+        val from = (earliest / 1000L).toInt()
+        val to = ((earliest + 7_000L) / 1000L).toInt()
+        if (from < 0 || to !in cached.vocal.indices || from !in cached.vocal.indices ||
+            (from..to).any { !cached.vocal[it].isFinite() || cached.vocal[it] > .24f }) return
+        val energy = cached.energyAround(earliest + 3000L, 6000L)
+        if (energy < .45f || !energy.isFinite()) return
+        // Opening, Drops and continuous music FX share a single mid-song slot;
+        // the second creative intervention stays reserved for the transition.
+        if (!openingDone && dropAllowed) {
+            val preset = CrossmixDjDrops.selectWeightedPreset(CrossmixDjDrops.Family.SHORT,
+                recentDropIds.toList() + listOfNotNull(lastOpeningPresetId), energy, false)
+            fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity)
+            return
+        }
+        val grid = cached.takeIf { it.isBeatReliable }?.localGrid(earliest)
+        val anchor = grid?.let {
+            val snapped = it.snap(earliest)
+            if (snapped >= earliest) snapped else (snapped + it.periodMs).toLong()
+        } ?: earliest
+        if (mixerSettings.effectiveFxDepth > 0f) {
+            val style = CrossmixDjBrain.idleCreativeStyle(energy, grid != null,
+                rotation.snapshot().lastOrNull()?.let { MergeFxFamily.of(it) }, plannedPair?.family,
+                item.mediaId.hashCode())
+            if (style != null) {
+                val token = Long.MIN_VALUE + ++clipToken
+                if (fx.scheduleAutomaticFx(token, style, grid?.periodMs, anchor.toDouble())) {
+                    pendingIdleFx = token to style
+                    return
+                }
+            }
+        }
+        // Drops are independent of FX and Base mute.
+        if (dropAllowed && now - lastSessionAccentAt >= 25_000L) {
+            val preset = CrossmixDjDrops.selectWeightedPreset(null, recentDropIds, energy, false)
+            fx.scheduleOpening(Long.MIN_VALUE + ++clipToken, preset.id, intensity)
         }
     }
 
@@ -537,13 +581,16 @@ class CrossmixDirector(
             }
             layerDeck = null
             layerMedia = null
+            layerIndex = C.INDEX_UNSET
+            pendingIdleFx = null
+            idleInterventionUsed = false
             userBaseParameters = null
             plannedPair = null
             plannedSegmentStartMs = null
             openingDone = false
             beatWaitReason = null
             dropWaitReason = null
-            if (running?.performance == true) abortRunning("DJ QORE off")
+            if (running?.djOwned == true) abortRunning("DJ QORE off")
             else if (running == null) cancelPending()
             brain.deactivate()
         }
@@ -586,7 +633,8 @@ class CrossmixDirector(
     }
 
     fun pauseLive() {
-        if (running?.performance == true) abortRunning("pause")
+        if (live) host.processorFor(host.currentPlayer)?.cancelAutomaticFx()
+        if (running?.djOwned == true) abortRunning("pause")
         if (live && speedRamp != null) cancelPending()
     }
 
@@ -616,6 +664,19 @@ class CrossmixDirector(
 
     val isTransitioning: Boolean get() = running != null
     val isArmingOrRunning: Boolean get() = running != null || armed != null
+
+    /** A previous DJ transfer may have finished audio while its slow tempo settle
+     * still owns the current player. A checked fallback may end that tail only. */
+    internal fun finishDjTailForFallback(deck: ExoPlayer): Boolean {
+        if (!live || armed != null || host.currentPlayer !== deck) return false
+        val prior = running ?: return true
+        if (prior.incoming !== deck || !prior.released || prior.awaitingEffects) return false
+        prior.jobs.forEach { it.cancel() }
+        prior.inProcessor.clear()
+        running = null
+        deck.playbackParameters = prior.base
+        return true
+    }
     // FM may play over the single incoming deck while its tempo settles. Do not
     // confuse that tail of a session with an actual two-deck overlap.
     val isFmTransitionBlocked: Boolean get() =
@@ -656,6 +717,7 @@ class CrossmixDirector(
         val automatic: Boolean,
         val performance: Boolean,
         val rotate: Boolean,
+        val djOwned: Boolean,
     ) {
         val jobs = ArrayList<Job>()
         var pair: DjTransitionPlan? = null
@@ -663,6 +725,7 @@ class CrossmixDirector(
         var peakAccepted = 0f
         var dropRecorded = false
         var recorded = false
+        var overlapObserved = false
         var awaitingEffects = performance
         var released = false
         var tempoSettled = false
@@ -825,6 +888,9 @@ class CrossmixDirector(
             if (custom != null) "Preparing Mix It transition…" else "Listening to this song and the next one…",
             quietWhileMixing = true,
         )
+        val outgoingIndex = outgoing.currentMediaItemIndex
+        fun samePair() = !live || stillDjPair(outgoing, item, outgoingIndex, next, nextIndex)
+        if (!samePair()) return
         var lookaheadTrack: Pair<MediaItem, Boolean>? = null
         // If a nearby chained custom transition needs a third track, prepare only after the current pair.
         if (custom != null) {
@@ -949,6 +1015,7 @@ class CrossmixDirector(
                         settings = settings,
                         tasteBias = taste::biasFor,
                         history = if (settings.profile == CrossmixProfile.Original) emptyList() else rotation.snapshot(),
+                        requireAudibleOverlap = live,
                     )
                 }
             }
@@ -962,6 +1029,7 @@ class CrossmixDirector(
                 if (analyses.optionalPrefetchAllowed()) analyses.analyze(track, whole)
             }
         }
+        if (!samePair()) return
         // keep the listener's true speed and pitch across chained transitions instead of reading the first one's beat matched incoming speed as their base
         val base = if (live) host.baseParameters()
             else running?.base ?: userBaseParameters ?: host.baseParameters().also { userBaseParameters = it }
@@ -1007,7 +1075,11 @@ class CrossmixDirector(
         val firstMoveMs = plan.outMediaAt(min(plan.inStartBeat, 0f))
         // outgoing song adapts gently to Song 2's tempo over a few beats, before the next one is even prepared
         // Preserve the original tempo-ramp timing; early arming is for un-stretched outgoing decks.
-        val armLeadMs = if (abs(plan.outSpeed - 1f) > 0.0005f) ArmLeadMs
+        val armLeadMs = if (live && custom == null) {
+            // Source-media runway contracts at accelerated playback. Give the confirmed
+            // deck the existing upper preparation budget, even when matching tempo.
+            max(armLeadMsForDj(base.speed), host.preparationLeadMs(false)).coerceIn(ArmLeadMs, 30_000.0)
+        } else if (abs(plan.outSpeed - 1f) > 0.0005f) ArmLeadMs
             else host.preparationLeadMs(custom != null).coerceIn(ArmLeadMs, 30_000.0)
         val rampMs = if (abs(plan.outSpeed - 1f) > 0.0005f) ceil(abs(plan.outSpeed - 1f) / RampStep) * plan.outBeatMs else 0.0
         if (testJump) {
@@ -1054,7 +1126,8 @@ class CrossmixDirector(
                     if (!rampOutgoing(outgoing, item, plan, base, firstMoveMs - armLeadMs)) return
                 }
             }
-            prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, armLeadMs, hasCustom = custom != null)
+            if (samePair()) prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, armLeadMs,
+                hasCustom = custom != null, expectedNext = next, outgoingIndex = outgoingIndex)
         } finally {
             if (fmPlannedBoundary === fmBoundary) fmPlannedBoundary = null
             // called off at any point before the mix took this song over: it plays on at the listener's own speed
@@ -1065,7 +1138,7 @@ class CrossmixDirector(
     /** brings the outgoing song smoothly to the next one's tempo in small steps a beat apart, finishing by untilMs */
     private suspend fun rampOutgoing(outgoing: ExoPlayer, item: MediaItem, plan: CrossmixPlan, base: PlaybackParameters, untilMs: Double): Boolean {
         val ramp = SpeedRamp(outgoing, base).also { speedRamp = it }
-        val target = if (live && plan.mixIt == null) QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed).outgoing else (base.speed * plan.outSpeed).coerceIn(0.5f, 2f)
+        val target = if (live) QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed).outgoing else (base.speed * plan.outSpeed).coerceIn(0.5f, 2f)
         val beatsLeft = ((untilMs - outgoing.currentPosition) / plan.outBeatMs).toInt()
         val steps = min(ceil(abs(plan.outSpeed - 1f) / RampStep).toInt(), beatsLeft).coerceAtLeast(1)
         for (index in 0 until steps) {
@@ -1084,7 +1157,7 @@ class CrossmixDirector(
                 return false
             }
             val speed = if (index == steps - 1) target else base.speed + (target - base.speed) * (index + 1) / steps
-            outgoing.playbackParameters = PlaybackParameters(speed, base.pitch)
+            outgoing.playbackParameters = PlaybackParameters(if (live) QoreSessionTempo.absolute(speed) else speed, if (live) 1f else base.pitch)
             ramp.lastSet = speed
             if (index < steps - 1 && !waitForOutgoing(outgoing, item, outgoing.currentPosition + plan.outBeatMs)) return false
         }
@@ -1109,9 +1182,13 @@ class CrossmixDirector(
         firstMoveMs: Double,
         armLeadMs: Double,
         hasCustom: Boolean = false,
+        expectedNext: MediaItem,
+        outgoingIndex: Int,
     ) {
+        fun samePair() = if (live) stillDjPair(outgoing, item, outgoingIndex, expectedNext, nextIndex)
+            else stillCurrent(outgoing, item)
         val reachedArm = waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs).coerceAtLeast(0.0))
-        if (!reachedArm) return
+        if (!reachedArm || !samePair()) return
         host.crossmixBlocker(hasCustomTransition = hasCustom)?.let { report(it, quietWhileMixing = true); return }
         if (hasCustom) {
             if (outgoing.currentPosition > plan.outStartMs + CustomCatchUpMs) {
@@ -1129,7 +1206,7 @@ class CrossmixDirector(
         if (live && outProcessor?.openingRenderedFor(sessionId) == true) openingDone = true
         if (outProcessor == null || !outProcessor.canRender) {
             report("Formato no compatible con CrossMix", quietWhileMixing = true)
-            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         outProcessor.mixerSettings = mixerSettings
@@ -1154,21 +1231,24 @@ class CrossmixDirector(
         val drift = (inRate - effectivePlan.inSpeed / effectivePlan.outSpeed) * overlapMediaMs
         val initialDelayMs = (BaseDelayMs + max(0.0, drift)).coerceAtMost(400.0)
 
-        val parameters = PlaybackParameters(if (live && !hasCustom) QoreSessionTempo.matched(effectivePlan.outSpeed, effectivePlan.inSpeed).incoming else (base.speed * effectivePlan.inSpeed).coerceIn(0.25f, 4f), base.pitch)
+        val parameters = PlaybackParameters(if (live) QoreSessionTempo.absolute(QoreSessionTempo.matched(effectivePlan.outSpeed, effectivePlan.inSpeed).incoming)
+            else (base.speed * effectivePlan.inSpeed).coerceIn(0.25f, 4f), if (live) 1f else base.pitch)
         val incoming = runCatching {
             if (!hasCustom && plannedSegmentStartMs != null) {
                 host.createPerformanceIncoming(nextIndex, effectivePlan.inStartMs, parameters)
             } else host.createIncoming(nextIndex, effectivePlan.inStartMs, parameters)
+        }.onFailure {
+            if (live) android.util.Log.w(Tag, "DJ QORE: incoming deck creation rejected", it)
         }.getOrNull()
         if (incoming == null) {
             report("No se pudo preparar la siguiente pista para CrossMix", quietWhileMixing = true)
-            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         armed = incoming
         val inProcessor = host.processorFor(incoming) ?: run {
             giveUp(incoming)
-            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         inProcessor.mixerSettings = mixerSettings
@@ -1189,8 +1269,9 @@ class CrossmixDirector(
             incoming.prepare()
             while (true) {
                 val error = observedError ?: incoming.playerError
-                if (!stillCurrent(outgoing, item)) {
+                if (!samePair()) {
                     giveUp(incoming)
+                    if (live) report("DJ QORE · cambió el par reservado", quietWhileMixing = true)
                     return
                 }
                 val tooLate = outgoing.currentPosition > goDeadline
@@ -1214,7 +1295,13 @@ class CrossmixDirector(
                     delay(160)
                     continue
                 }
-                if (error != null || tooLate || inProcessor.unsupported) {
+                val readyPcm = incoming.playbackState == Player.STATE_READY && inProcessor.configured && !inProcessor.unsupported
+                // READY just inside the DJ launch margin may still make the exact
+                // overlap; never launch the stale rhythmic script after its cue.
+                val missedLaunch = if (live && !hasCustom && readyPcm)
+                    outgoing.currentPosition > effectiveFirstMoveMs - ArmOutBeforePlayMs
+                else tooLate
+                if (error != null || missedLaunch || inProcessor.unsupported) {
                     report(
                         when {
                             error != null -> "The next song failed to load: played through"
@@ -1228,7 +1315,7 @@ class CrossmixDirector(
                     if (!hasCustom && stillCurrent(outgoing, item)) host.onAutomaticMixUnavailable(outgoing, nextIndex)
                     return
                 }
-                if (incoming.playbackState == Player.STATE_READY && inProcessor.configured) break
+                if (readyPcm) break
                 // A paused transition need not poll at playback cadence.
                 delay(if (outgoing.isPlaying) 40L else 250L)
             }
@@ -1239,7 +1326,7 @@ class CrossmixDirector(
 
         // A paused deck may lose READY or its audio format before the scheduled hand-over.
         // Do not touch the outgoing effect or promote an unready automatic transition.
-        fun automaticLaunchBlocker() = if (hasCustom) null else AdaptiveCrossmixPolicy.launchBlocker(
+        fun automaticLaunchBlocker() = if (hasCustom && !live) null else AdaptiveCrossmixPolicy.launchBlocker(
             ready = incoming.playbackState == Player.STATE_READY,
             hasError = incoming.playerError != null,
             audioReady = inProcessor.configured && !inProcessor.canBypass(),
@@ -1250,7 +1337,7 @@ class CrossmixDirector(
         if (inProcessor.unsupported) {
             report("Formato de la siguiente pista no compatible con CrossMix", quietWhileMixing = true)
             giveUp(incoming)
-            if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
         android.util.Log.i(Tag, "next song ready: ${inProcessor.format}, this song ${outProcessor.format}")
@@ -1261,7 +1348,7 @@ class CrossmixDirector(
             // planned again once, without a stretch; a phone that still won't play it as asked just plays this one through
             if (trackSpeedRefused) {
                 report("El dispositivo no puede sincronizar esta velocidad", quietWhileMixing = true)
-                if (!hasCustom) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
                 return
             }
             trackSpeedRefused = true
@@ -1272,14 +1359,17 @@ class CrossmixDirector(
         }
 
         // wait until close to launch and actively playing before touching the processor or handing off a previous transition, which keeps it undisturbed up to the exact boundary
-        val estimatedPlayAt = computePlayAtMs(effectivePlan, initialDelayMs, startLatencyMs, base.speed, outProcessor.currentDelayMs)
-        if (!waitForOutgoing(outgoing, item, estimatedPlayAt - ArmOutBeforePlayMs, requirePlaying = true)) {
+        fun playAtMs() = if (live) computeDjPlayAtMs(effectivePlan, initialDelayMs, startLatencyMs,
+            outgoing.playbackParameters.speed, parameters.speed, outProcessor.currentDelayMs)
+        else computePlayAtMs(effectivePlan, initialDelayMs, startLatencyMs, base.speed, outProcessor.currentDelayMs)
+        val estimatedPlayAt = playAtMs()
+        if (!waitForOutgoing(outgoing, item, estimatedPlayAt - ArmOutBeforePlayMs, requirePlaying = true) || !samePair()) {
             return giveUp(incoming)
         }
         automaticLaunchBlocker()?.let { blocker ->
             report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
             giveUp(incoming)
-            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
 
@@ -1288,9 +1378,9 @@ class CrossmixDirector(
         if (prevSession != null) {
             handoffRunningForNext(prevSession, outgoing, effectivePlan, base)
         } else if (abs(effectivePlan.outSpeed - 1f) > 0.0005f) {
-            val targetSpeed = if (live && !hasCustom) QoreSessionTempo.matched(effectivePlan.outSpeed, effectivePlan.inSpeed).outgoing else (base.speed * effectivePlan.outSpeed).coerceIn(0.5f, 2f)
+            val targetSpeed = if (live) QoreSessionTempo.matched(effectivePlan.outSpeed, effectivePlan.inSpeed).outgoing else (base.speed * effectivePlan.outSpeed).coerceIn(0.5f, 2f)
             if (abs(outgoing.playbackParameters.speed - targetSpeed) > 0.0005f) {
-                outgoing.playbackParameters = PlaybackParameters(targetSpeed, base.pitch)
+                outgoing.playbackParameters = PlaybackParameters(if (live) QoreSessionTempo.absolute(targetSpeed) else targetSpeed, if (live) 1f else base.pitch)
             }
         }
 
@@ -1301,8 +1391,8 @@ class CrossmixDirector(
         )
 
         // start the next player early by its start latency and by the delay it begins with, compensated for any residual outgoing delay
-        val playAt = computePlayAtMs(effectivePlan, initialDelayMs, startLatencyMs, base.speed, outProcessor.currentDelayMs)
-        if (!waitForOutgoing(outgoing, item, playAt, precise = true, requirePlaying = true)) {
+        val playAt = playAtMs()
+        if (!waitForOutgoing(outgoing, item, playAt, precise = true, requirePlaying = true) || !samePair()) {
             // the song changed in the last moment: put everything back
             outProcessor.clear()
             return giveUp(incoming)
@@ -1314,7 +1404,7 @@ class CrossmixDirector(
             outProcessor.clear()
             report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
             giveUp(incoming)
-            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
             return
         }
 
@@ -1324,6 +1414,25 @@ class CrossmixDirector(
             inProcessor.setBeatLockDelay((initialDelayMs - lateMs).coerceAtLeast(0.0))
         }
 
+        if (live) {
+            // Keep the old deck in control until B actually starts. A newly armed
+            // READY deck can return to BUFFERING on play; the promoted pair listener
+            // would otherwise pause A before B can supply any audio.
+            incoming.play()
+            val started = withTimeoutOrNull(700L) {
+                while (samePair() && outgoing.isPlaying && incoming.playerError == null &&
+                    !incoming.isPlaying) delay(20)
+                samePair() && outgoing.isPlaying && incoming.isPlaying &&
+                    incoming.playbackState == Player.STATE_READY && incoming.playerError == null
+            } == true
+            if (!started) {
+                outProcessor.clear()
+                giveUp(incoming)
+                report("DJ QORE · entrada sin reproducción; conservando pista actual", quietWhileMixing = true)
+                if (!hasCustom && samePair()) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                return
+            }
+        }
         armed = null
         plannedSegmentStartMs = null
         val settings = host.settings()
@@ -1331,6 +1440,7 @@ class CrossmixDirector(
             effectivePlan, outgoing, incoming, outProcessor, inProcessor, base, automatic = !hasCustom,
             performance = !hasCustom && settings.profile == CrossmixProfile.Performance,
             rotate = !hasCustom && settings.style == null && settings.profile != CrossmixProfile.Original,
+            djOwned = live,
         )
         if (session.performance && live) {
             immediate = false
@@ -1350,7 +1460,7 @@ class CrossmixDirector(
 
         host.promote(incoming, outgoing)
         if (session.performance) host.onPerformanceStart(incoming)
-        incoming.play()
+        if (!session.djOwned) incoming.play()
         host.onMixingChanged(true)
         report("Mixing · ${effectivePlan.displayLabel}")
         session.lastSetSpeed = incoming.playbackParameters.speed
@@ -1376,11 +1486,12 @@ class CrossmixDirector(
             prev.outProcessor.fadeOutNow()
             retireOutgoing(prev.outgoing)
         }
-        val targetSpeed = (base.speed * nextPlan.outSpeed).coerceIn(0.5f, 2f)
+        val targetSpeed = if (live) QoreSessionTempo.absolute(QoreSessionTempo.matched(nextPlan.outSpeed, nextPlan.inSpeed).outgoing)
+            else (base.speed * nextPlan.outSpeed).coerceIn(0.5f, 2f)
         if (abs(nextOutgoing.playbackParameters.speed - targetSpeed) > 0.0005f ||
             abs(nextOutgoing.playbackParameters.pitch - base.pitch) > 0.0005f
         ) {
-            nextOutgoing.playbackParameters = PlaybackParameters(targetSpeed, base.pitch)
+            nextOutgoing.playbackParameters = PlaybackParameters(targetSpeed, if (live) 1f else base.pitch)
         }
     }
 
@@ -1481,7 +1592,7 @@ class CrossmixDirector(
             }
             val step = gap.coerceIn(-SpeedStep, SpeedStep)
             val nextSpeed = current.speed + step
-            incoming.playbackParameters = PlaybackParameters(nextSpeed, base.pitch)
+            incoming.playbackParameters = PlaybackParameters(if (session.djOwned) QoreSessionTempo.absolute(nextSpeed) else nextSpeed, base.pitch)
             session.lastSetSpeed = nextSpeed
             // two bars between steps
             delay((8 * session.plan.inMediaPerBeat / max(0.25f, nextSpeed)).toLong().coerceIn(1_000L, 8_000L))
@@ -1563,14 +1674,31 @@ class CrossmixDirector(
             }
             // READY and pre-rendered PCM alone do not imply playback. Require actual
             // movement into the effect window on an unmuted, playing deck.
-            if (session.pair != null) followPerformance(session)
+            if (session.pair != null) {
+                followPerformance(session)
+                if (!session.overlapObserved && outgoing.isPlaying && incoming.isPlaying &&
+                    outgoing.volume > 0f && incoming.volume > 0f &&
+                    outgoing.currentPosition < outgoing.duration &&
+                    outgoing.currentPosition >= plan.outStartMs &&
+                    outgoing.currentPosition <= plan.outMediaAt(plan.effectiveLengthBeats) &&
+                    session.outProcessor.firstDryOverlapBeat.isFinite() &&
+                    session.inProcessor.firstDryOverlapBeat.isFinite() &&
+                    outgoing.currentPosition >= plan.outMediaAt(session.outProcessor.firstDryOverlapBeat) &&
+                    incoming.currentPosition >= plan.inMediaAt(session.inProcessor.firstDryOverlapBeat)) {
+                    session.overlapObserved = true
+                    recordHistory("overlap:both_pcm")
+                }
+            }
             if ((session.rotate || session.pair != null) && !session.recorded &&
                 (if (session.pair != null) {
-                    fun evidence(fx: CrossmixTransitionAudioProcessor): Boolean = fx.layerTelemetry().let {
-                        it.wet.peak > .001f || it.beat.peak > .001f || it.drop.peak > .001f
-                    }
-                    (outgoing.isPlaying && outgoing.volume > 0f && evidence(session.outProcessor)) ||
-                        (incoming.isPlaying && incoming.volume > 0f && evidence(session.inProcessor))
+                    fun evidence(fx: CrossmixTransitionAudioProcessor): Boolean = fx.firstEffectBeat.isFinite() &&
+                        (fx.renderedEffect || fx.layerTelemetry().let {
+                            it.wet.peak > .001f || it.beat.peak > .001f || it.drop.peak > .001f
+                        })
+                    (outgoing.isPlaying && outgoing.volume > 0f && evidence(session.outProcessor) &&
+                        outgoing.currentPosition - session.outProcessor.currentDelayMs >= plan.outMediaAt(session.outProcessor.firstEffectBeat)) ||
+                        (incoming.isPlaying && incoming.volume > 0f && evidence(session.inProcessor) &&
+                            incoming.currentPosition - session.inProcessor.currentDelayMs >= plan.inMediaAt(session.inProcessor.firstEffectBeat))
                 } else ((outgoing.isPlaying && outgoing.volume > 0f &&
                     outgoing.currentPosition - session.outProcessor.currentDelayMs >= plan.outMediaAt(session.outProcessor.firstEffectBeat)) ||
                  (incoming.isPlaying && incoming.volume > 0f &&
@@ -1592,7 +1720,7 @@ class CrossmixDirector(
             val matched = QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed).incoming
             if (abs(session.lastSetSpeed - matched) > .0005f &&
                 abs(session.incoming.playbackParameters.speed - session.lastSetSpeed) < SpeedRefusedTolerance) {
-                session.incoming.playbackParameters = PlaybackParameters(matched, session.base.pitch)
+                session.incoming.playbackParameters = PlaybackParameters(matched, if (session.djOwned) 1f else session.base.pitch)
                 session.lastSetSpeed = matched
             }
         }
@@ -1628,7 +1756,9 @@ class CrossmixDirector(
                 if (host.currentPlayer === incoming && incoming.playerError == null &&
                     incoming.playbackState == Player.STATE_READY) host.onPerformanceHandoff(incoming)
             }
-            report("Mixed with ${plan.displayLabel}")
+            report(if (session.djOwned && !session.overlapObserved && session.pair != null)
+                "DJ QORE · transición sin evidencia PCM de ambos decks"
+            else "Mixed with ${plan.displayLabel}")
             finishSession(session)
             // Even while relaxTempo eases speed/delay back, allow planning the next track now
             if (running === session) schedule()
@@ -1697,10 +1827,22 @@ class CrossmixDirector(
             recentDropIds = recentDropIds.toList(),
             sessionSeed = sessionId.toInt(),
             sessionBaseEnabled = live,
+            protectCreativeSpeech = live,
         )
 
     private fun stillCurrent(player: ExoPlayer, item: MediaItem): Boolean =
         host.currentPlayer === player && player.currentMediaItem?.mediaId == item.mediaId
+
+    private fun stillDjPair(player: ExoPlayer, item: MediaItem, outgoingIndex: Int,
+                            next: MediaItem, nextIndex: Int): Boolean {
+        if (!stillCurrent(player, item) || player.currentMediaItemIndex != outgoingIndex ||
+            host.nextIndex() != nextIndex || nextIndex !in 0 until player.mediaItemCount) return false
+        val current = player.currentMediaItem ?: return false
+        val queued = player.getMediaItemAt(nextIndex)
+        fun sameSource(a: MediaItem, b: MediaItem): Boolean =
+            a.mediaId == b.mediaId && analyses.rhythmSourceKey(a) == analyses.rhythmSourceKey(b)
+        return sameSource(current, item) && sameSource(queued, next)
+    }
 
     // waits until the outgoing song reaches the target on its own clock so pauses just wait longer, false if the song changed meanwhile, precise polls the last stretch every couple of ms
     private suspend fun waitForOutgoing(
@@ -1781,6 +1923,7 @@ class CrossmixDirector(
             recentDropIds: Collection<String> = emptyList(),
             sessionSeed: Int = 0,
             sessionBaseEnabled: Boolean = false,
+            protectCreativeSpeech: Boolean = false,
         ): CrossmixTransitionAudioProcessor.Script {
             val allowDrop = if (contextualDrop) {
                 CrossmixDjDrops.shouldTriggerContextual(
@@ -1803,7 +1946,8 @@ class CrossmixDirector(
                 energy = plan.energy,
                 vocalSafe = plan.vocalSafe,
                 beatMatched = plan.beatMatched,
-                dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null && allowDrop)
+                dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null && allowDrop &&
+                    (!protectCreativeSpeech || !speechBusy && !vocalBusy))
                     CrossmixDjDrops.selectWeightedPreset(null, recentDropIds, plan.energy, vocalBusy).id else null,
                 dropGain = if (softDrop) .65f else 1f,
                 voicePresence = if (vocalBusy) "present" else "unknown",
@@ -1870,6 +2014,14 @@ class CrossmixDirector(
             val maxPreRollBeats = (availPreRollMs / plan.outBeatMs).toFloat()
             return plan.withMaxPreRollBeats(maxPreRollBeats)
         }
+
+        internal fun armLeadMsForDj(baseSpeed: Float): Double =
+            (18_000.0 * QoreSessionTempo.absolute(baseSpeed)).coerceAtMost(30_000.0)
+
+        internal fun computeDjPlayAtMs(plan: CrossmixPlan, delayMs: Double, startLatencyMs: Double,
+                                       outgoingSpeed: Float, incomingSpeed: Float, outgoingDelayMs: Double): Double =
+            plan.outMediaAt(plan.inStartBeat) + outgoingDelayMs -
+                delayMs * outgoingSpeed / incomingSpeed.coerceAtLeast(.25f) - startLatencyMs * outgoingSpeed
 
         /** Outgoing media position at which the incoming player calls play(). */
         fun computePlayAtMs(

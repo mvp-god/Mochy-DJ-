@@ -262,6 +262,20 @@ internal class CrossmixDjBrain {
             } else preferred
         }
 
+        /** A single independent creative phrase during a song. Never request a
+         * quantized roll without a measured local grid, or repeat the last/planned family. */
+        fun idleCreativeStyle(energy: Float, gridReliable: Boolean, last: MergeFxFamily?,
+                              planned: MergeFxFamily?, seed: Int): CrossmixStyle? {
+            if (!energy.isFinite() || energy < .45f) return null
+            val candidates = listOf(CrossmixStyle.FilterSweep, CrossmixStyle.EchoOut,
+                CrossmixStyle.Backspin, CrossmixStyle.LoopRoll).filter {
+                (it != CrossmixStyle.LoopRoll || gridReliable) &&
+                    MergeFxFamily.of(it) != last && MergeFxFamily.of(it) != planned &&
+                    (energy >= .63f || it == CrossmixStyle.FilterSweep || it == CrossmixStyle.EchoOut)
+            }
+            return candidates.getOrNull(Math.floorMod(seed, candidates.size.coerceAtLeast(1)))
+        }
+
         private fun deterministicJitter(seed: Int, style: CrossmixStyle): Float {
             val mixed = (seed xor (style.ordinal * 1_103_515_245)) * 16_807
             return (mixed ushr 24) / 1024f

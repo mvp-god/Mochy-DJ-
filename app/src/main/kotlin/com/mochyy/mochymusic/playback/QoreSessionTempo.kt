@@ -4,6 +4,12 @@ package com.mochyy.mochymusic.playback
 internal object QoreSessionTempo {
     const val Base = 1.05f
     const val Max = 1.60f
+    /** Absolute deck speed, also for user-crafted DJ Mix It ratios. */
+    fun absolute(speed: Float): Float =
+        speed.takeIf { it.isFinite() && it > 0f }?.coerceIn(.25f, Max) ?: Base
+
+    fun custom(ratio: Float): Float = absolute(Base * ratio)
+
     data class PairSpeed(val outgoing: Float, val incoming: Float)
     fun matched(outRatio: Float, inRatio: Float, factor: Float = 1f, targetPeak: Float = 1f): PairSpeed {
         val safeOut = outRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
@@ -14,7 +20,7 @@ internal object QoreSessionTempo {
         val progress = if (peak > 1f && factor.isFinite()) ((factor - 1f) / (peak - 1f)).coerceIn(0f, 1f) else 0f
         val end = maxOf(start, peak / high).coerceAtMost(Max / high)
         val scale = start + (end - start) * progress
-        return PairSpeed(safeOut * scale, safeIn * scale)
+        return PairSpeed(minOf(Max, safeOut * scale), minOf(Max, safeIn * scale))
     }
     fun eligiblePhrase(positionMs: Long, durationMs: Long, anchorMs: Long, beatMs: Float, pulses: Int, boundaryMs: Long?): Boolean {
         if (!beatMs.isFinite() || beatMs !in 200f..1500f || pulses !in 32..64 || anchorMs < positionMs) return false

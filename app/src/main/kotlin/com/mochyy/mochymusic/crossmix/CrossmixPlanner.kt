@@ -132,6 +132,15 @@ object CrossmixPlanner {
         settings: CrossmixSettings = CrossmixSettings.Default,
         history: List<CrossmixStyle> = emptyList(),
         tasteBias: (MergeFxFamily) -> Float = { 0f },
+    ): CrossmixPlan = plan(outgoing, incoming, settings, history, tasteBias, requireAudibleOverlap = false)
+
+    fun plan(
+        outgoing: CrossmixTrackInput,
+        incoming: CrossmixTrackInput,
+        settings: CrossmixSettings,
+        history: List<CrossmixStyle>,
+        tasteBias: (MergeFxFamily) -> Float,
+        requireAudibleOverlap: Boolean,
     ): CrossmixPlan {
         val out = outgoing.analysis
         val inc = incoming.analysis
@@ -144,11 +153,23 @@ object CrossmixPlanner {
         // Retain the measured silence bounds and cue. Unlocked recipes count elapsed
         // time in sixteen equal slices, with no rhythmic accent or speed request.
         fun noPlan(): CrossmixPlan {
-            val fallback = if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, settings)
+            val fallback = if (settings.alwaysMix || requireAudibleOverlap) forcedBlend(outgoing, incoming, naturalEnd, if (requireAudibleOverlap) null else out, settings)
                 else smoothFade(outgoing, incoming, naturalEnd, settings)
             if (live) {
                 val energy = out?.vibe?.energy ?: 0.5f
                 val delta = (inc?.vibe?.energy ?: 0.5f) - energy
+                // Unknown grid: no invented beat, loop or percussion. Use a continuous
+                // filter/wash on the existing non-quantized time window.
+                if (requireAudibleOverlap) {
+                    val choices = listOf(CrossmixStyle.FilterSweep, CrossmixStyle.ReverbWash,
+                        CrossmixStyle.SilkBlend)
+                    val style = choices.firstOrNull { MergeFxFamily.of(it) != families.lastOrNull() }
+                        ?: CrossmixStyle.SilkBlend
+                    return fallback.copy(style = style, energy = energy, vocalSafe = true,
+                        measuredOutBpm = out?.takeIf { it.isBeatReliable }?.bpm,
+                        measuredInBpm = inc?.takeIf { it.isBeatReliable }?.bpm,
+                        fallbackReason = "non_quantized_overlap")
+                }
                 val options = buildMap {
                     put(CrossmixStyle.AtmosphericDrop, if (energy < CalmEnergy) 2f else 1f)
                     put(CrossmixStyle.SignatureEchoDrop, 1f)
@@ -183,6 +204,7 @@ object CrossmixPlanner {
                     },
                 )
             }
+            if (requireAudibleOverlap) return fallback
             // Same sixteen-beat window, swap and speed. Never guess a tempo or add a hit.
             return if (settings.profile != CrossmixProfile.Original && settings.style == null &&
                 history.lastOrNull() == fallback.style
@@ -226,6 +248,7 @@ object CrossmixPlanner {
         // every way this style could play between these two songs; a style the listener picked by hand is never scored out
         fun consider(style: CrossmixStyle, picked: Boolean) {
             if (style.needsBeatMatch && tempo == null) return
+            if (requireAudibleOverlap && !style.blendsBoth) return
             // always mix keeps to the styles where both songs really play together; a style picked by hand still wins
             if (settings.alwaysMix && !picked && !style.blendsBoth) return
             var styleFit = styleFit(style, out, inc, tempo != null, keyDistance, outLines, naturalEnd, vocalPair, djPro = live)
