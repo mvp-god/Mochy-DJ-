@@ -7,8 +7,16 @@ internal object FmLyraReliability {
     const val SongStartWindowMs = 12_000L
     const val GreetingPreparationMs = 20_000L
     const val GreetingExtensionMs = 20_000L
+    // Clock starts when the real incoming deck is released after overlap, not
+    // when it was promoted at a non-zero source timestamp.
+    const val ReleaseWindowMs = 8_000L
+    fun safeHandoffWindow(nowMs: Long, releasedAtMs: Long): Boolean =
+        releasedAtMs >= 0L && nowMs - releasedAtMs in 0L..ReleaseWindowMs
     fun arrivalWindow(sameEntry: Boolean, now: Long, until: Long): Boolean =
         sameEntry && until > 0L && now in (until - ArrivalWindowMs)..until
+
+    fun clockMayPreemptUnheard(priority: Boolean, ageMs: Long): Boolean =
+        !priority || ageMs >= 30_000L
 
     const val ClockPreferenceMs = 8_000L
     const val SignalDeadlineMs = 4_000L

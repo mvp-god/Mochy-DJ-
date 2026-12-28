@@ -17,7 +17,8 @@ internal data class FmWeather(val city: String, val time: Long, val fetched: Lon
 internal data class WeatherFields(val temp: Boolean = true, val rain: Boolean = true, val humidity: Boolean = false, val wind: Boolean = false)
 internal data class NewsFeed(val url: String, val hosts: Set<String>, val name: String, val tech: Boolean)
 internal data class FmNews(val title: String, val link: String, val date: Long, val feed: NewsFeed)
-internal data class Bulletin(val kind: BulletinKind, val text: String, val source: String, val expires: Long, val key: String, val link: String? = null)
+internal data class Bulletin(val kind: BulletinKind, val text: String, val source: String, val expires: Long, val key: String,
+                             val link: String? = null, val evidence: Set<String> = emptySet())
 
 internal object FmBulletinRules {
     const val Region = "Huaraz, Áncash"

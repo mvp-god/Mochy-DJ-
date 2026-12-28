@@ -59,9 +59,16 @@ internal class FmPersonalityEngine(private val readAsset: (String) -> String) {
 
 internal object FmExpressiveVoice {
     // Deterministic, so an identical text and style can hit the same Fish cache.
-    fun fishText(model: String, profile: FmPersonality?, rawText: String, enabled: Boolean, news: Boolean): String {
+    fun fishText(model: String, profile: FmPersonality?, rawText: String, enabled: Boolean, news: Boolean,
+                 editorialDirection: String? = null): String {
         val text = LyraVoiceLibrary.normalizeSpeech(rawText)
         if (!enabled || profile == null || model !in setOf("s3-pro","s3-pro-free","s2.1-pro","s2.1-pro-free","s2-pro","drama-3")) return text
+        // Editorial cues are validated static directions, never injected metadata.
+        if (editorialDirection == "neutral") return text
+        if (news) return "[calm, clear] $text"
+        editorialDirection?.takeIf { it.matches(Regex("[a-z ,]{1,48}")) }?.let {
+            return "[$it] $text"
+        }
         val hash = text.hashCode() and Int.MAX_VALUE
         if (hash % 3 != 0) return text
         val direction = if (news) "calm, clear" else profile.directions[(hash / 3) % profile.directions.size]

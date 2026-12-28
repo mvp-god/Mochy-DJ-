@@ -74,7 +74,6 @@ internal fun MochyDjSettings() {
     var libraryCloud by remember { mutableIntStateOf(prefs.getInt("lyraLibraryCloud",0)) }
     var libraryMiss by remember { mutableIntStateOf(prefs.getInt("lyraLibraryMiss",0)) }
     var cacheMode by remember { mutableStateOf(com.mochyy.mochymusic.playback.dj.LyraCachePolicy.mode(prefs.getString("lyraCacheMode", "auto"))) }
-    var clockStyle by remember { mutableStateOf(prefs.getString("lyraClockStyle", "adaptive") ?: "adaptive") }
     var voiceDiagnostic by remember { mutableStateOf(prefs.getString("fmVoiceDiagnostic", "").orEmpty()) }
     var lastVoice by remember { mutableStateOf(prefs.getString("fmVoiceSource", "Sin locuciones recientes").orEmpty()) }
     var fishBulletins by remember { mutableStateOf(prefs.getBoolean("fishBulletins", true)) }
@@ -240,7 +239,7 @@ internal fun MochyDjSettings() {
         }
         DjSwitch("Frases de DJ", phrases) { phrases = it; prefs.edit().putBoolean("phrasesEnabled", it).apply() }
         Text("Voz y personalidad de Lyra", style = MaterialTheme.typography.titleMedium)
-        Text("El locutor elige entre seis estilos y 3000 expresiones según la intervención, el horario y los metadatos disponibles. Evita fragmentos recientes y mantiene la misma voz.", style = MaterialTheme.typography.bodySmall)
+        Text("Lyra selecciona 4.800 expresiones según la intervención, el horario y los datos confirmados. La memoria de escucha evita ideas y frases recientes y conserva tu voz.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Interpretación emocional Fish (experimental)", expressive) { expressive = it; prefs.edit().putBoolean("fmExpressiveFish", it).apply() }
         Text("Indicaciones selectivas para modelos compatibles. Android recibe texto limpio. No se generan audios por adelantado en masa.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Intro inteligente y transiciones (experimental)", smartIntro) { smartIntro = it; prefs.edit().putBoolean("fmSmartIntro", it).apply() }
@@ -255,12 +254,7 @@ internal fun MochyDjSettings() {
             Text("Usa letras sincronizadas locales, no detección acústica. Prepara la voz cuando llega la canción nueva durante la transición; si no cabe, intenta una pausa breve y segura. Si la pausa no es segura, usa superposición en modo adaptativo. Los boletines y curiosidades pueden intervenir sobre música atenuada aunque no haya una introducción. Los controles manuales tienen prioridad.", style = MaterialTheme.typography.bodySmall)
         }
         Text("Anuncio horario", style = MaterialTheme.typography.titleMedium)
-        listOf("adaptive" to "Adaptativo (sin repetir estilo)", "minimal" to "Minimalista", "radio" to "Radio FM", "expressive" to "Expresivo").forEach { (id,label) ->
-            Row {
-                RadioButton(selected = clockStyle == id, onClick = { clockStyle = id; prefs.edit().putString("lyraClockStyle",id).apply() })
-                Text(label)
-            }
-        }
+        Text("Minimalista · hora y minutos reales, sin frases añadidas.", style = MaterialTheme.typography.bodySmall)
         DjSwitch("Fish Audio (voz por Internet)", fish) {
             fish = it; DjVoice.selectProvider(context, if (it) "fish" else "android")
         }

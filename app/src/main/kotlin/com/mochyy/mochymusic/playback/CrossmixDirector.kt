@@ -87,6 +87,9 @@ class CrossmixDirector(
         fun onPerformancePlan() = Unit
         fun onPerformanceStart(incoming: ExoPlayer) = Unit
         fun onPerformanceHandoff(incoming: ExoPlayer) = Unit
+        // Voice timing only: normal CrossMix can promote tracks at a nonzero cue point.
+        fun onLyraHandoffStart(incoming: ExoPlayer) = Unit
+        fun onLyraHandoffRelease(incoming: ExoPlayer) = Unit
         fun onMixingChanged(mixing: Boolean)
         /** what Crossmix is doing now, in a line, for the settings screen */
         fun speechBusy(): Boolean = false
@@ -1460,6 +1463,7 @@ class CrossmixDirector(
 
         host.promote(incoming, outgoing)
         if (session.performance) host.onPerformanceStart(incoming)
+        else host.onLyraHandoffStart(incoming)
         if (!session.djOwned) incoming.play()
         host.onMixingChanged(true)
         report("Mixing · ${effectivePlan.displayLabel}")
@@ -1755,6 +1759,9 @@ class CrossmixDirector(
                 session.awaitingEffects = false
                 if (host.currentPlayer === incoming && incoming.playerError == null &&
                     incoming.playbackState == Player.STATE_READY) host.onPerformanceHandoff(incoming)
+            } else {
+                if (host.currentPlayer === session.incoming && session.incoming.playerError == null &&
+                    session.incoming.playbackState == Player.STATE_READY) host.onLyraHandoffRelease(session.incoming)
             }
             report(if (session.djOwned && !session.overlapObserved && session.pair != null)
                 "DJ QORE · transición sin evidencia PCM de ambos decks"

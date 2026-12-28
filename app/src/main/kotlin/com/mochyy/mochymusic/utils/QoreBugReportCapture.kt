@@ -88,6 +88,10 @@ internal suspend fun captureQoreBugReport(
             resampledTo = stream?.resampledTo,
             lyraStatus = QoreBugReport.lyraStatus(prefs.getString("automaticStatus", null)),
             lyraReason = QoreBugReport.lyraReason(prefs.getString("automaticStatus", null)),
+            lyraEvents = QoreBugReport.lyraEvents(prefs.getString("fmRecentEventsV1", null)),
+            lyraEditorialProgress = listOf("song","temporal","greeting","context","fact","weather")
+                .mapNotNull { category -> prefs.getString("lyraProgress_$category",null)?.let { category to it } }
+                .toMap(),
             nativeAnalysis = com.mochyy.mochymusic.crossmix.QoreNativeAnalysisDiagnostics.snapshot(),
             optionalAudioPrefetch = PlaybackWorkBudget.current(app).audioPrefetch,
             display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),

@@ -254,6 +254,7 @@ internal object DjVoice {
     suspend fun stageUpcoming(
         context: Context, message: String, personality: FmPersonality,
         expected: StagePreferences, allowCloud: Boolean, timeoutMs: Long, isClock: Boolean = false,
+        editorialDirection: String? = null, freshEditorial: Boolean = false,
     ): StageResult {
         val targetStage = if (isClock) clockStaged else staged
         return withContext(Dispatchers.IO) {
@@ -269,14 +270,18 @@ internal object DjVoice {
                 if (!LyraCachePolicy.reuse(expected.cacheMode, online)) return@withContext StageResult.CACHE_MISS
                 val model = expected.model ?: return@withContext StageResult.CACHE_MISS
                 val voice = expected.voice.takeIf(String::isNotBlank) ?: return@withContext StageResult.CACHE_MISS
-                val spoken = FmExpressiveVoice.fishText(model, personality, message, expected.expressive, false)
+                val spoken = FmExpressiveVoice.fishText(model, personality, message, expected.expressive, false, editorialDirection)
                 val cacheKey = FishCachePolicy.key(model, voice, spoken)
                 val store = cache(context)
-                store.readForStage(cacheKey)?.let {
-                    targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
-                    return@withContext StageResult.READY
+                val preferFresh = freshEditorial && allowCloud && online && expected.cacheMode == "auto" &&
+                    FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)
+                if (!preferFresh) {
+                    store.readForStage(cacheKey)?.let {
+                        targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
+                        return@withContext StageResult.READY
+                    }
+                    if (store.contains(cacheKey)) return@withContext StageResult.CACHE_HIT
                 }
-                if (store.contains(cacheKey)) return@withContext StageResult.CACHE_HIT
                 if (foregroundStream?.active == true) return@withContext StageResult.BUSY
                 val priorityBudget = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.priorityVoiceStageAllowed(context)
                 val dataSaver = com.mochyy.mochymusic.utils.DataSaver.isActive(context)
@@ -347,7 +352,8 @@ internal object DjVoice {
         libraryDetail: String? = null, greetingFragment: String? = null,
         cacheEligible: (String) -> Boolean = { true },
         cacheCompatible: (String) -> Boolean = { true },
-        cacheRank: (String) -> Int = { 0 }, exactPresentation: Boolean = false, cacheOnly: Boolean = false): PreparedDjSpeech {
+        cacheRank: (String) -> Int = { 0 }, exactPresentation: Boolean = false, cacheOnly: Boolean = false,
+        editorialDirection: String? = null, freshEditorial: Boolean = false): PreparedDjSpeech {
         resetVoiceMetrics(context)
         if (provider != "fish") {
             if (provider != "android" || !androidSelected(context)) throw SpeechOutputFailure("Android TTS no autorizado")
@@ -371,7 +377,7 @@ internal object DjVoice {
             val model = identity.model
             if (model != null && identity.voice.isNotBlank() &&
                 LyraCachePolicy.reuse(identity.cacheMode, connected(context))) {
-                val spoken = FmExpressiveVoice.fishText(model, personality, message, identity.expressive, news)
+                val spoken = FmExpressiveVoice.fishText(model, personality, message, identity.expressive, news, editorialDirection)
                 val key = FishCachePolicy.key(model, identity.voice, spoken)
                 val anticipated = clockStaged.takeClip(key, SystemClock.elapsedRealtime())
                     ?: staged.takeClip(key, SystemClock.elapsedRealtime())
@@ -425,9 +431,15 @@ internal object DjVoice {
                     val store = cache(context)
                     val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
                     val online = connected(context)
-                    val reuseCache = !ignoreCache && LyraCachePolicy.reuse(mode, online)
+                    val reuseStage = !ignoreCache && LyraCachePolicy.reuse(mode, online)
+                    // New editorial voice normally uses new synthesis; still take a staged
+                    // exact same-event recording and exact persistent cache when offline,
+                    // on a provider backoff, or after a bounded stage failure.
+                    val preferFresh = freshEditorial && mode == "auto" && online && !cacheOnly && key(context, "fish").isNotBlank() &&
+                        FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)
+                    val reuseCache = reuseStage && !preferFresh
                     val expressive = pref.getBoolean("fmExpressiveFish", true)
-                    fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news)
+                    fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news, editorialDirection)
                     val scopeKey = subject?.let { LyraVoiceLibrary.scope(model,id,personality?.id,it) }
                     val fishMessage = spoken(message)
                     val cloudReady = LyraCachePolicy.cloud(mode,online) &&
@@ -456,7 +468,7 @@ internal object DjVoice {
                     }
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
                     val nowElapsed = SystemClock.elapsedRealtime()
-                    val anticipated = if (reuseCache) (clockStaged.takeClip(fullKey, nowElapsed) ?: staged.takeClip(fullKey, nowElapsed)) else null
+                    val anticipated = if (reuseStage) (clockStaged.takeClip(fullKey, nowElapsed) ?: staged.takeClip(fullKey, nowElapsed)) else null
                     val stagedFile=anticipated?.bytes?.let { bytes ->
                         val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
                         try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
@@ -537,7 +549,7 @@ internal object DjVoice {
                     val collectParts = !ignoreCache && libraryDetail != null && general != null && cloudReady &&
                         (mode == "collect" || (reuseCache && reusablePrefix))
                     val rawParts = when {
-                        exactPresentation -> listOf(message)
+                        exactPresentation || freshEditorial -> listOf(message)
                         collectParts -> listOf(general!!,libraryDetail!!)
                         reuse -> parts
                         else -> listOf(message)

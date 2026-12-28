@@ -54,6 +54,8 @@ internal data class QoreReportSnapshot(
     val resampledTo: Int? = null,
     val lyraStatus: QoreReportLyraStatus? = null,
     val lyraReason: QoreReportLyraReason? = null,
+    val lyraEvents: List<String>? = null,
+    val lyraEditorialProgress: Map<String, String>? = null,
     val nativeAnalysis: com.mochyy.mochymusic.crossmix.QoreNativeAnalysisSnapshot? = null,
     val optionalAudioPrefetch: Boolean? = null,
     val display: com.mochyy.mochymusic.ui.theme.QoreDisplaySnapshot? = null,
@@ -100,6 +102,12 @@ internal enum class QoreReportLyraReason {
 }
 
 internal object QoreBugReport {
+    fun lyraEvents(raw: String?): List<String>? = raw?.takeLast(2048)?.split(';')?.takeLast(16)?.filter {
+        it in setOf("SONG_WINDOW_MISSED", "SONG_RETRY_EXHAUSTED", "HANDOFF_RELEASE",
+            "CLOCK_SLOT_EXPIRED", "CLOCK_DEADLINE", "SONG_PREP_TIMEOUT", "CLOCK_PREP_TIMEOUT",
+            "GREETING_PREP_TIMEOUT", "SONG_FAILED", "CLOCK_FAILED", "GREETING_FAILED",
+            "OTHER_FAILED", "BLOCK_TRANSITION", "BLOCK_AUDIO_FOCUS", "BLOCK_STRICT_INTRO", "BLOCK_ROUTE", "BLOCK_INTRO_ENDED", "EDITORIAL_ASSET_FAILED", "EDITORIAL_RESERVATION_CHANGED", "SONG_STAGE_LATE", "CLOCK_STAGE_LATE", "SONG_AUDIBLE", "CLOCK_AUDIBLE", "GREETING_AUDIBLE", "OTHER_AUDIBLE")
+    }
     // Report only a bounded list of fixed provider labels, never private text, URLs or timestamps.
     fun audibleVoices(raw: String?): List<QoreAudibleVoice>? = raw?.takeLast(4096)?.split(';')?.takeLast(32)?.mapNotNull { entry ->
         val match = Regex("[0-9]+:(fish-cloud|fish-cache|android-explicit|unknown)").matchEntire(entry) ?: return@mapNotNull null
@@ -279,6 +287,12 @@ internal object QoreBugReport {
         }
         appendLine("Last phase: ${snapshot.lyraStatus?.name ?: "Unavailable"}")
         appendLine("Lyra wait/operation reason: ${snapshot.lyraReason?.name ?: "Unavailable"}")
+        appendLine("Recent Lyra events: ${snapshot.lyraEvents?.joinToString(", ") ?: "Unavailable"}")
+        snapshot.lyraEditorialProgress?.toSortedMap()?.forEach { (category, progress) ->
+            if (category in setOf("song","temporal","greeting","context","fact","weather") &&
+                progress.matches(Regex("[0-9]{1,4}/[0-9]{1,4};pending=[0-9]{1,4};remaining=[0-9]{1,4}")))
+                appendLine("Lyra editorial $category: $progress")
+        }
         appendLine("Last song announcement decision to audible (ms): ${value(snapshot.lastAnnouncementLatencyMs?.takeIf { it >= 0L })}")
         appendLine("Last song announcement music position (ms): ${value(snapshot.lastAnnouncementPositionMs?.takeIf { it >= 0L })}")
         appendLine("Voice HTTP status: ${value(snapshot.fishHttpStatus?.takeIf { it in 100..599 })}")

@@ -1484,7 +1484,7 @@ class MusicService :
             playerInitialized.value && player === deck && !fmCallActive && (hasAudioFocus || mixWithOtherApps) &&
                 castConnectionHandler?.isCasting?.value != true && audioPass.status.value is AudioPass.Status.Off && audioOutputs.mixer.value?.bitPerfect != true &&
                 !isMuted.value && baseMusicVolume() > 0f && !transport.isFading && !isCrossfading &&
-                !(crossmixDirectorInit && crossmixDirector.isTransitioning) &&
+                !(crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) &&
                 (!::sleepTimer.isInitialized || !sleepTimer.isActive)
         }, masterGain = { fmMasterGain() }, transitionBoundaryMs = { deck ->
             if (crossmixDirectorInit) crossmixDirector.fmBoundaryFor(deck) else null
@@ -1494,6 +1494,21 @@ class MusicService :
                 // version, do not infer silence in that alternate stream from the original.
                 deck.currentMediaItem?.takeIf { crossmixAnalysisInit && playingStreams[it.mediaId] == null }?.let {
                     crossmixAnalysisRepository.quietWindow(it, start, end)
+                }
+            }, editorialEvidence = { item ->
+                buildSet {
+                    if (currentSong.value?.takeIf { it.id == item.mediaId }?.song?.liked == true)
+                        add("favorita_confirmada")
+                    // Source-aware cached analysis only. Unknown evidence, alternate
+                    // streams and brief/silent samples never assert an energy level.
+                    if (crossmixAnalysisInit && playingStreams[item.mediaId] == null) {
+                        crossmixAnalysisRepository.cached(item)?.takeIf {
+                            it.analyzedMs >= 20_000 && it.isBeatReliable
+                        }?.vibe?.energy?.takeIf { it.isFinite() }?.let { energy ->
+                            if (energy >= .72f) add("energia_alta")
+                            else if (energy <= .28f) add("energia_baja")
+                        }
+                    }
                 }
             }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
@@ -1520,7 +1535,7 @@ class MusicService :
                         val deck = player
                         val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
                         confirmLyraUpcoming(deck, entry)
-                        val voiceBlock = blocked ?: if (crossmixDirectorInit && crossmixDirector.isTransitioning) {
+                        val voiceBlock = blocked ?: if (crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) {
                             "Esperando transición"
                         } else null
                         radioDj?.tick(deck, entry, voiceBlock)
@@ -2492,7 +2507,7 @@ class MusicService :
     private fun reconcileFmVolume() {
         if (!playerInitialized.value || !::playerVolume.isInitialized) return
         val fm = radioDj?.musicMultiplier ?: 1f
-        val mixing = crossmixDirectorInit && crossmixDirector.isTransitioning
+        val mixing = crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked
         if (castConnectionHandler?.isCasting?.value == true || audioPass.status.value !is AudioPass.Status.Off ||
             audioOutputs.mixer.value?.bitPerfect == true) {
             fmVolumeRecovery.clear()
@@ -7669,6 +7684,14 @@ class MusicService :
         }
 
         override fun onPerformanceHandoff(incoming: ExoPlayer) {
+            if (incoming === player) radioDj?.onPerformanceHandoff(fmPlaybackEntry.key(incoming.currentMediaItem?.mediaId))
+        }
+
+        override fun onLyraHandoffStart(incoming: ExoPlayer) {
+            if (incoming === player) radioDj?.onPerformanceStart(fmPlaybackEntry.key(incoming.currentMediaItem?.mediaId))
+        }
+
+        override fun onLyraHandoffRelease(incoming: ExoPlayer) {
             if (incoming === player) radioDj?.onPerformanceHandoff(fmPlaybackEntry.key(incoming.currentMediaItem?.mediaId))
         }
 

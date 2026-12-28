@@ -83,8 +83,19 @@ internal class FmBulletinCoordinator(private val app: Context, private val prefs
     }
     fun candidates(now: Long,wall: Long): List<Bulletin> {
         val w = if (enabled(BulletinKind.WEATHER) && ws.pending(now)) weather?.let { v ->
-            FmBulletinRules.weather(v,fields(),wall)?.let { Bulletin(BulletinKind.WEATHER,it,"Open-Meteo",
-                minOf(v.time+FmBulletinRules.WeatherAge,v.fetched+FmBulletinRules.CacheAge),weatherKey) }
+            val selectedFields = fields()
+            FmBulletinRules.weather(v,selectedFields,wall)?.let {
+                val evidence = buildSet {
+                    add("clima_verificado")
+                    if (selectedFields.temp && v.temp.isFinite() && v.temp in -80.0..60.0) add("temperatura_disponible")
+                    if (selectedFields.wind && v.wind?.let { n -> n.isFinite() && n in 0.0..200.0 } == true) add("viento_reportado")
+                    if (selectedFields.rain && (v.code?.let { it in setOf(51,53,55,56,57,61,63,65,66,67,80,81,82) } == true ||
+                            v.rain?.let { it in 1..100 } == true)) add("lluvia_reportada")
+                    // Weather condition codes are not official alerts.
+                }
+                Bulletin(BulletinKind.WEATHER,it,"Open-Meteo",
+                    minOf(v.time+FmBulletinRules.WeatherAge,v.fetched+FmBulletinRules.CacheAge),weatherKey, evidence = evidence)
+            }
         } else null
         val n = if (enabled(BulletinKind.NEWS) && ns.pending(now) && FmBulletinRules.fresh(newsFetched,wall,FmBulletinRules.CacheAge)) {
             val selected = cats()
