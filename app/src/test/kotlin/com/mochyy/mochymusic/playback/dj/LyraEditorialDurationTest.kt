@@ -96,26 +96,29 @@ class LyraEditorialDurationTest {
         val expectedBytes = payload.toByteArray(Charsets.UTF_8).size
 
         // Cancelled before send => 0 bytes dispatched, event not consumed
-        ledger.recordCancelledBeforeSend()
+        val cancelled = checkNotNull(ledger.reserve("song:e1->m2", "id1"))
+        ledger.recordAborted(cancelled)
         assertEquals(0L, ledger.snapshot().dispatchedUtf8Bytes)
         assertEquals(1L, ledger.snapshot().cancelledBeforeSendCount)
-        assertTrue(ledger.canDispatchEvent("song:e1->m2"))
+        val t1 = checkNotNull(ledger.reserve("song:e1->m2", "id1"))
 
         // First real send => UTF-8 bytes recorded, duplicate event blocked
-        val t1 = ledger.recordDispatched("song:e1->m2", payload)
-        assertFalse(ledger.canDispatchEvent("song:e1->m2"))
+        ledger.recordDispatched(t1, payload)
+        assertTrue(ledger.reserve("song:e1->m2", "id1") == null)
         assertEquals(1L, ledger.snapshot().duplicateBlockedCount)
         assertEquals(expectedBytes.toLong(), ledger.snapshot().dispatchedUtf8Bytes)
         ledger.recordReady(t1)
         ledger.recordAudible(t1)
 
         // Second event: ready then discarded (obsolete track skipped before onset)
-        val t2 = ledger.recordDispatched("song:e2->m3", "Son las 4 en punto.")
+        val t2 = checkNotNull(ledger.reserve("song:e2->m3", "id2"))
+        ledger.recordDispatched(t2, "Son las 4 en punto.")
         ledger.recordReady(t2)
         ledger.recordAborted(t2)
 
         // Third event: cancelled after send (mid-flight HTTP cancellation)
-        val t3 = ledger.recordDispatched("song:e3->m4", "Buenas noches.")
+        val t3 = checkNotNull(ledger.reserve("song:e3->m4", "id3"))
+        ledger.recordDispatched(t3, "Buenas noches.")
         ledger.recordAborted(t3)
 
         val snap = ledger.snapshot()

@@ -172,12 +172,13 @@ fun DriveYouTubeVideo(
                     }
                     return@collectLatest
                 }
-                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
+                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes || session.loadedRecoveryCount == count) return@collectLatest
                 delay(VideoRecoveryPolicy.retryBackoffMs(count))
                 val failedUrls = streamUrls(streams)
                 val refreshed = freshStreams()
                 if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
-                if (refreshed != null && !VideoRecoveryPolicy.isSameDeadSource(failedUrls, streamUrls(refreshed))) {
+                if (refreshed != null && (!session.requiresNewSource ||
+                        !VideoRecoveryPolicy.isSameDeadSource(failedUrls, streamUrls(refreshed)))) {
                     load(refreshed, retry = true)
                 } else if (refreshed != null) {
                     // Identical dead CDN URL returned after invalidation: exhaust immediately instead of looping 26 reloads.

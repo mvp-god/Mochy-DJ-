@@ -105,7 +105,9 @@ internal object VideoRecoveryPolicy {
                 else -> if (httpStatusCode in 400..499) ErrorDisposition.TERMINAL else ErrorDisposition.RECOVERABLE_NETWORK
             }
         }
-        return ErrorDisposition.RECOVERABLE_NETWORK
+        // Unknown, permission, cleartext and out-of-range errors are not recoverable
+        // by refreshing a URL over and over. Retry only known transient I/O errors.
+        return if (errorCode in 2000..2002) ErrorDisposition.RECOVERABLE_NETWORK else ErrorDisposition.TERMINAL
     }
 
     /** Healthy same-key independent video reattachment must not rebuild MediaSource or reset playback. */
@@ -118,6 +120,10 @@ internal object VideoRecoveryPolicy {
         retry: Boolean,
     ): Boolean = sameVisualKey && hasPlayer && reusableState && !hasPlayerError && sameSource && !retry
 
+    /** A recovered first frame alone must not erase the consecutive failure budget. */
+    fun failuresAfterFirstFrame(failures: Int, verifyingRecovery: Boolean): Int =
+        if (verifyingRecovery) failures else 0
+
     /** Verifies frames or playback clock actually advance after a recovery reload. */
     fun progressedAfterRecovery(
         positionBeforeMs: Long,
@@ -127,9 +133,10 @@ internal object VideoRecoveryPolicy {
     ): Boolean {
         if (framesRenderedDelta > 0) return true
         if (positionAfterMs > positionBeforeMs + 40L) return true
-        if (durationMs > 0L && positionBeforeMs >= durationMs - 1_500L && positionAfterMs in 0L until positionBeforeMs) {
-            return true
-        }
+        if (durationMs > 0L && positionBeforeMs in (durationMs - 1_500L).coerceAtLeast(0L) until durationMs &&
+            positionAfterMs in 0L..PostRecoveryProgressWindowMs &&
+            durationMs - positionBeforeMs + positionAfterMs > 40L &&
+            positionAfterMs < positionBeforeMs) return true
         return false
     }
 

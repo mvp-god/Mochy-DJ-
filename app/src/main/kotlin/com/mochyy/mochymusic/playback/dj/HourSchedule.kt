@@ -44,6 +44,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         previousNow = now
         lastWall = wall
         if (clock) {
+            if (!previousIntent && dueSlot?.let { wall - it !in 0 until LateSlotGraceMs } == true) clearDue()
             if (nextSlot != slot) {
                 // A backwards clock correction is not a new announcement.
                 if (keepPending && previousIntent && slot != null && nextSlot != null && nextSlot > slot!! &&
@@ -76,12 +77,15 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         }
         previousPlaying = playing
         previousIntent = keepPending
-        if (!keepPending || dueAt?.let { now - it >= pendingWindowMs } == true) clearDue()
+        // Brief route/focus/queue handoffs may temporarily withdraw listening intent
+        // AFTER a clock slot became due. Preserve its original age and retry budget.
+        if (dueAt?.let { now - it >= pendingWindowMs } == true ||
+            !keepPending && (!clock || dueSlot?.let { wall - it in 0 until LateSlotGraceMs } != true)) clearDue()
         return pending(now)
     }
 
-    fun pendingClockSlot(): Long? = dueSlot
-    fun pending(now: Long): Boolean = dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
+    fun pendingClockSlot(): Long? = dueSlot.takeIf { previousIntent }
+    fun pending(now: Long): Boolean = previousIntent && dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
     fun pendingAge(now: Long): Long = dueAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
     fun consumed() = clearDue()
     fun failed(now: Long, providerRetryAt: Long? = null) { failures++; retryAt = maxOf(now + 5000L, providerRetryAt ?: 0L); if (failures >= 3) clearDue() }

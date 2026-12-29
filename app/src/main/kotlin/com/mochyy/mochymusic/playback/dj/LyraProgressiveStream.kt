@@ -75,7 +75,15 @@ internal object LyraProgressiveStreamPolicy {
 /** Exact official endpoint; existing OkHttp dependency; no redirects or silent POST retries. */
 internal class FishVoiceHttpFailure(val status: Int, val retryAfter: String?) : IOException("Fish HTTP $status")
 internal object FishVoiceTransport {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private class DispatchCallback(val sent: () -> Unit)
+    private val client = OkHttpClient.Builder()
+        .eventListenerFactory {
+            object : okhttp3.EventListener() {
+                override fun requestBodyEnd(call: Call, byteCount: Long) {
+                    call.request().tag(DispatchCallback::class.java)?.sent?.invoke()
+                }
+            }
+        }.followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).connectTimeout(5, TimeUnit.SECONDS).build()
     private val explicit = client.newBuilder().readTimeout(36, TimeUnit.SECONDS).callTimeout(50, TimeUnit.SECONDS).build()
     private val normal = client.newBuilder()
@@ -84,10 +92,10 @@ internal object FishVoiceTransport {
     private val optional = client.newBuilder()
         .readTimeout(FmSessionSyncPolicy.FishOptionalReadTimeoutSec, TimeUnit.SECONDS)
         .callTimeout(FmSessionSyncPolicy.FishOptionalCallTimeoutSec, TimeUnit.SECONDS).build()
-    fun call(model: String, voice: String, text: String, secret: String, opening: Boolean, speculative: Boolean = false): Call {
+    fun call(model: String, voice: String, text: String, secret: String, opening: Boolean, speculative: Boolean = false, onDispatched: () -> Unit = {}): Call {
         val payload = JSONObject().put("text", text).put("reference_id", voice).put("format", "mp3")
             .put("latency", LyraProgressiveStreamPolicy.latency(model))
-        val request = Request.Builder().url("https://api.fish.audio/v1/tts")
+        val request = Request.Builder().tag(DispatchCallback::class.java, DispatchCallback(onDispatched)).url("https://api.fish.audio/v1/tts")
             .header("Authorization", "Bearer $secret").header("Accept", "audio/mpeg")
             .header("model", model).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         return (if (speculative) optional else if (opening) explicit else normal).newCall(request)
@@ -116,6 +124,7 @@ internal class ProgressiveFishStream(
     private val opening: Boolean,
     private val onComplete: (File) -> Unit,
     private val onHttpError: (status: Int, retryAfter: String?, timeout: Boolean) -> Unit,
+    private val onDispatched: () -> Unit = {},
 ) : Closeable {
     private val lock = ReentrantLock()
     private val dataAvailable = lock.newCondition()
@@ -144,9 +153,11 @@ internal class ProgressiveFishStream(
     fun start() {
         writerJob = ioScope.launch {
             try {
-                val network = FishVoiceTransport.call(model, voice, message, secret, opening)
+                val network = FishVoiceTransport.call(model, voice, message, secret, opening, onDispatched = onDispatched)
                 call = network
                 if (closed.get()) network.cancel()
+                ensureActive()
+                if (closed.get()) return@launch
                 requestedAt = SystemClock.elapsedRealtime()
                 network.execute().use { response ->
                     httpStatus = response.code

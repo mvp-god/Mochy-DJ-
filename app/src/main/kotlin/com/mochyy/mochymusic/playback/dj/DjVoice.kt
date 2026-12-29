@@ -237,6 +237,8 @@ internal object DjVoice {
      * Staged bytes stay in memory until the corresponding voice event owns them. */
     private val stagedTokens = LinkedHashMap<String, Long>()
     private val clockStagedTokens = LinkedHashMap<String, Long>()
+    private var songStageEpoch = -1L
+    private var clockStageEpoch = -1L
     @Synchronized private fun rememberStagedToken(isClock: Boolean, key: String, token: Long) {
         if (token <= 0L) return
         val map = if (isClock) clockStagedTokens else stagedTokens
@@ -246,21 +248,49 @@ internal object DjVoice {
             map.remove(first)?.let { LyraFishDispatchPolicy.ledger.recordAborted(it) }
         }
     }
-    @Synchronized private fun takeStagedToken(key: String): Long =
-        clockStagedTokens.remove(key) ?: stagedTokens.remove(key) ?: 0L
     @Synchronized private fun abortStagedTokens(isClock: Boolean) {
         val map = if (isClock) clockStagedTokens else stagedTokens
         map.values.forEach { LyraFishDispatchPolicy.ledger.recordAborted(it) }
         map.clear()
     }
 
-    fun clearStage(includeClock: Boolean = false) {
+    @Synchronized private fun beginStage(isClock: Boolean): Long {
+        abortStagedTokens(isClock)
+        return if (isClock) clockStaged.begin().also { clockStageEpoch = it }
+            else staged.begin().also { songStageEpoch = it }
+    }
+
+    @Synchronized private fun publishStage(isClock: Boolean, epoch: Long, key: String, bytes: ByteArray,
+                                           cloudToken: Long = 0L): Boolean {
+        if (epoch != (if (isClock) clockStageEpoch else songStageEpoch) ||
+            bytes.size !in 4..FmCachedStage.MaxBytes) return false
+        val stage = if (isClock) clockStaged else staged
+        stage.put(key, bytes, SystemClock.elapsedRealtime(), cloud = cloudToken > 0L, token = epoch)
+        if (cloudToken > 0L) rememberStagedToken(isClock, key, cloudToken)
+        return true
+    }
+
+    @Synchronized private fun takeStage(key: String, now: Long): Pair<FmCachedStage.Clip, Long>? {
+        val clockClip = clockStaged.takeClip(key, now)
+        if (clockClip != null) return clockClip to (clockStagedTokens.remove(key) ?: 0L)
+        val songClip = staged.takeClip(key, now)
+        if (songClip != null) return songClip to (stagedTokens.remove(key) ?: 0L)
+        // A missing exact clip may have expired or been invalidated; do not leave
+        // an orphan READY reservation blocking a legitimate foreground request.
+        clockStagedTokens.remove(key)?.let(LyraFishDispatchPolicy.ledger::recordAborted)
+        stagedTokens.remove(key)?.let(LyraFishDispatchPolicy.ledger::recordAborted)
+        return null
+    }
+
+    @Synchronized fun clearStage(includeClock: Boolean = false) {
         abortStagedTokens(isClock = false)
+        songStageEpoch = -1L
         staged.clear()
         if (includeClock) clearClockStage()
     }
-    fun clearClockStage() {
+    @Synchronized fun clearClockStage() {
         abortStagedTokens(isClock = true)
+        clockStageEpoch = -1L
         clockStaged.clear()
     }
 
@@ -280,11 +310,10 @@ internal object DjVoice {
         editorialDirection: String? = null, freshEditorial: Boolean = false,
         eventDispatchKey: String? = null, onNetworkDispatched: () -> Unit = {},
     ): StageResult {
-        val targetStage = if (isClock) clockStaged else staged
         return withContext(Dispatchers.IO) {
             if (foregroundWaiters.get() > 0 || foregroundStream?.active == true || !fishMutex.tryLock())
                 return@withContext StageResult.BUSY
-            val token = targetStage.begin()
+            val token = beginStage(isClock)
             try {
                 val pref = prefs(context)
                 fun matches() = provider(context) == "fish" && pref.getBoolean("enabled", false) &&
@@ -301,8 +330,7 @@ internal object DjVoice {
                 // whenever editorially eligible; editorial rotation already gated eligibility upstream.
                 if (LyraFishDispatchPolicy.mayReuseExactIdentityCache(expected.cacheMode, online, ignoreCache = false)) {
                     store.readForStage(cacheKey)?.let {
-                        targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
-                        return@withContext StageResult.READY
+                        return@withContext if (publishStage(isClock, token, cacheKey, it)) StageResult.READY else StageResult.CACHE_MISS
                     }
                     if (store.contains(cacheKey)) return@withContext StageResult.CACHE_HIT
                 }
@@ -316,16 +344,17 @@ internal object DjVoice {
                     return@withContext StageResult.CACHE_MISS
                 val secret = key(context, "fish")
                 if (secret.isBlank()) return@withContext StageResult.CACHE_MISS
-                if (!LyraFishDispatchPolicy.ledger.canDispatchEvent(eventDispatchKey))
-                    return@withContext StageResult.REQUEST_FAILED
+                val dispatchToken = LyraFishDispatchPolicy.ledger.reserve(eventDispatchKey, cacheKey)
+                    ?: return@withContext StageResult.REQUEST_FAILED
                 var file: File? = null
-                var dispatchToken = 0L
                 try {
                     withTimeout(timeoutMs) {
-                        onNetworkDispatched()
-                        dispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, spoken)
                         file = requestFish(context, model, voice, spoken, secret, opening = true, speculative = true,
-                            diagnosticsPrefix = if (isClock) "fmClockStage" else "fmSongStage")
+                            diagnosticsPrefix = if (isClock) "fmClockStage" else "fmSongStage",
+                            onDispatched = {
+                                LyraFishDispatchPolicy.ledger.recordDispatched(dispatchToken, spoken)
+                                onNetworkDispatched()
+                            })
                         val clip = checkNotNull(file)
                         currentCoroutineContext().ensureActive()
                         if (!matches() || clip.length() !in 4L..FmCachedStage.MaxBytes.toLong() || !containsMp3Frame(clip)) {
@@ -333,9 +362,11 @@ internal object DjVoice {
                             return@withTimeout StageResult.REQUEST_FAILED
                         }
                         LyraFishDispatchPolicy.ledger.recordReady(dispatchToken)
-                        targetStage.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
-                        rememberStagedToken(isClock, cacheKey, dispatchToken)
-                        StageResult.READY
+                        if (publishStage(isClock, token, cacheKey, clip.readBytes(), dispatchToken)) StageResult.READY
+                        else {
+                            LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
+                            StageResult.REQUEST_FAILED
+                        }
                     }
                 } catch (_: TimeoutCancellationException) {
                     LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
@@ -400,7 +431,8 @@ internal object DjVoice {
         val clips = mutableListOf<File>()
         val usedKeys = linkedSetOf<String>()
         var activeStream: ProgressiveFishStream? = null
-        var activeDispatchToken = 0L
+        val dispatchTokens = linkedMapOf<File, Long>()
+        val reservedTokens = mutableSetOf<Long>()
         var delivered = false
         var actualText = message
         fun count(name: String) {
@@ -417,9 +449,9 @@ internal object DjVoice {
                 LyraCachePolicy.reuse(identity.cacheMode, connected(context))) {
                 val spoken = FmExpressiveVoice.fishText(model, personality, message, identity.expressive, news, editorialDirection)
                 val key = FishCachePolicy.key(model, identity.voice, spoken)
-                val anticipated = clockStaged.takeClip(key, SystemClock.elapsedRealtime())
-                    ?: staged.takeClip(key, SystemClock.elapsedRealtime())
-                if (anticipated != null) {
+                val stagedResult = takeStage(key, SystemClock.elapsedRealtime())
+                if (stagedResult != null) {
+                    val (anticipated, stagedToken) = stagedResult
                     var created: File? = null
                     val file = try {
                         withContext(Dispatchers.IO) {
@@ -443,18 +475,19 @@ internal object DjVoice {
                         }
                     } catch (error: Throwable) {
                         created?.delete()
+                        LyraFishDispatchPolicy.ledger.recordAborted(stagedToken)
                         throw error
                     }
                     if (stagePreferences(context) != identity || provider(context) != "fish" ||
                         !pref.getBoolean("enabled", false)) {
                         removeTemporary(context, file)
+                        LyraFishDispatchPolicy.ledger.recordAborted(stagedToken)
                         throw SpeechOutputFailure("Configuración de voz modificada")
                     }
-                    val stagedToken = takeStagedToken(key)
                     val source = if (anticipated.cloud) "Fish Audio · anticipada" else "Fish · caché anticipada"
                     count(if (anticipated.cloud) "lyraLibraryCloud" else "lyraLibraryHits")
                     diagnostic(context, "$source · preparado")
-                    return PreparedDjSpeech(listOf(file), source, setOf(key), message, dispatchToken = stagedToken)
+                    return PreparedDjSpeech(listOf(file), source, setOf(key), message, dispatchToken = stagedToken, dispatchTokens = if (stagedToken > 0L) mapOf(file to stagedToken) else emptyMap())
                 }
             }
         }
@@ -504,21 +537,26 @@ internal object DjVoice {
                     }
                     val fullKey = FishCachePolicy.key(model, id, fishMessage)
                     val nowElapsed = SystemClock.elapsedRealtime()
-                    val anticipated = if (reuseStage) (clockStaged.takeClip(fullKey, nowElapsed) ?: staged.takeClip(fullKey, nowElapsed)) else null
+                    val stagedResult = if (reuseStage) takeStage(fullKey, nowElapsed) else null
+                    val anticipated = stagedResult?.first
+                    val stagedToken = stagedResult?.second ?: 0L
+                    if (stagedToken > 0L) reservedTokens += stagedToken
                     val stagedFile=anticipated?.bytes?.let { bytes ->
                         val file=File.createTempFile("dj-api-", ".mp3",context.cacheDir)
                         try { file.writeBytes(bytes); file } catch(e: Exception) { file.delete(); null }
                     }
                     val fullHit = stagedFile ?: if (reuseCache) store.hit(fullKey, context.cacheDir) else null
                     if (fullHit != null) {
+                        if (stagedFile == null && stagedToken > 0L) LyraFishDispatchPolicy.ledger.recordAborted(stagedToken)
                         clips += fullHit
                         usedKeys += fullKey
-                        if (stagedFile != null) activeDispatchToken = takeStagedToken(fullKey)
+                        if (stagedFile != null && stagedToken > 0L) dispatchTokens[fullHit] = stagedToken
                         val prefetchedCloud = stagedFile != null && anticipated?.cloud == true
                         if (prefetchedCloud) runCatching { store.put(fullKey, fullHit) }
                         store.rememberVoice(fullKey, scopeKey, message); store.rememberIdentity(fullKey,model,id)
                         return@withLock if (prefetchedCloud) "Fish Audio · anticipada" else if(stagedFile!=null) "Fish · caché anticipada" else "Fish · caché"
                     }
+                    if (stagedToken > 0L) LyraFishDispatchPolicy.ledger.recordAborted(stagedToken)
                     if (reuseCache && !exactPresentation) {
                         // Choose an unused compatible alternative before older audio.
                         // A known wrong time-band or unsafe scope is never eligible.
@@ -592,7 +630,7 @@ internal object DjVoice {
                         else -> listOf(message)
                     }
                     actualText = rawParts.joinToString(" ")
-                    for (rawPart in rawParts) {
+                    for ((partIndex, rawPart) in rawParts.withIndex()) {
                         val part = spoken(rawPart)
                         currentCoroutineContext().ensureActive()
                         val hash = FishCachePolicy.key(model, id, part)
@@ -608,8 +646,10 @@ internal object DjVoice {
                         val secret = key(context, "fish")
                         if (secret.isBlank()) throw FishUnavailable("falta la clave API")
                         if (foregroundStream?.active == true) throw FishUnavailable("otra locución de Fish en curso")
-                        if (!LyraFishDispatchPolicy.ledger.canDispatchEvent(eventDispatchKey))
-                            throw FishUnavailable("solicitud ya despachada para este evento")
+                        val dispatchToken = LyraFishDispatchPolicy.ledger.reserve(eventDispatchKey, hash, partIndex)
+                            ?: throw FishUnavailable("solicitud duplicada o límite de reintento del evento")
+                        reservedTokens += dispatchToken
+                        val dispatched = { LyraFishDispatchPolicy.ledger.recordDispatched(dispatchToken, part) }
                         if (LyraProgressiveStreamPolicy.shouldUseProgressive("fish", rawParts.size == 1, hasCacheHit = false, hasStagedHit = false)) {
                             resetVoiceMetrics(context)
                             val streamFile = File.createTempFile("dj-stream-", ".mp3", context.cacheDir)
@@ -620,6 +660,7 @@ internal object DjVoice {
                                 message = part,
                                 secret = secret,
                                 opening = opening,
+                                onDispatched = dispatched,
                                 onComplete = { completed ->
                                     runCatching {
                                         if (DjVoice.model(pref) == model && pref.getString("fish_voice", "").orEmpty().trim() == id) {
@@ -638,14 +679,12 @@ internal object DjVoice {
                             try {
                                 activeStream = stream
                                 foregroundStream = stream
-                                activeDispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, part)
                                 stream.start()
                                 stream.awaitStartThreshold()
-                                LyraFishDispatchPolicy.ledger.recordReady(activeDispatchToken)
+                                LyraFishDispatchPolicy.ledger.recordReady(dispatchToken)
                                 recordStreamMetrics(context, stream)
                             } catch (e: Throwable) {
-                                LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
-                                activeDispatchToken = 0L
+                                LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                                 recordStreamMetrics(context, stream)
                                 if (e is java.net.SocketTimeoutException)
                                     retryAt = maxOf(retryAt, SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
@@ -655,29 +694,28 @@ internal object DjVoice {
                                 throw e
                             }
                             clips += streamFile
+                            dispatchTokens[streamFile] = dispatchToken
                             usedKeys += hash
                             requested = true
                             continue
                         }
-                        activeDispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, part)
                         val file = try {
-                            requestFish(context, model, id, part, secret, opening).also {
-                                LyraFishDispatchPolicy.ledger.recordReady(activeDispatchToken)
+                            requestFish(context, model, id, part, secret, opening, onDispatched = dispatched).also {
+                                LyraFishDispatchPolicy.ledger.recordReady(dispatchToken)
                             }
                         } catch (e: CancellationException) {
-                            LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
-                            activeDispatchToken = 0L
+                            LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                             throw e
                         }
                         catch (e: Exception) {
-                            LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
-                            activeDispatchToken = 0L
+                            LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                             val http = e as? FishVoiceHttpFailure
                             retryAt = SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(http?.status ?: 0, http?.retryAfter,
                                  System.currentTimeMillis(), opening, e is java.net.SocketTimeoutException)
                             throw e
                         }
                         clips += file
+                        dispatchTokens[file] = dispatchToken
                         usedKeys += hash
                         currentCoroutineContext().ensureActive()
                         runCatching { store.put(hash, file); store.rememberVoice(hash,partScope,rawPart); store.rememberIdentity(hash,model,id) }
@@ -689,9 +727,8 @@ internal object DjVoice {
             delivered = true
             count(if (source.startsWith("Fish Audio")) "lyraLibraryCloud" else "lyraLibraryHits")
             diagnostic(context, "$source · preparado")
-            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText, activeStream, activeDispatchToken)
+            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText, activeStream, dispatchTokens.values.firstOrNull() ?: 0L, dispatchTokens.toMap())
         } catch (e: CancellationException) {
-            if (!delivered) LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
             throw e
         }
         catch (error: Exception) {
@@ -711,6 +748,7 @@ internal object DjVoice {
         } finally {
             foregroundWaiters.decrementAndGet()
             if (!delivered) {
+                reservedTokens.forEach(LyraFishDispatchPolicy.ledger::recordAborted)
                 runCatching { activeStream?.close() }
                 clips.forEach { removeTemporary(context, it) }
             }
@@ -719,9 +757,9 @@ internal object DjVoice {
 
     /** Only official HTTPS endpoint; no credential redirects or automatic retries. */
     private suspend fun requestFish(context: Context, model: String, voice: String, message: String, secret: String,
-        opening: Boolean, speculative: Boolean = false, diagnosticsPrefix: String? = null): File {
+        opening: Boolean, speculative: Boolean = false, diagnosticsPrefix: String? = null, onDispatched: () -> Unit = {}): File {
         val output = File.createTempFile("dj-api-", ".mp3", context.cacheDir)
-        val call = FishVoiceTransport.call(model, voice, message, secret, opening, speculative)
+        val call = FishVoiceTransport.call(model, voice, message, secret, opening, speculative, onDispatched)
         if (!speculative) resetVoiceMetrics(context)
         try {
             coroutineScope {
@@ -733,6 +771,7 @@ internal object DjVoice {
                     if (!speculative) prefs(context).edit().putLong("fmVoiceRequestAtElapsed", started).apply()
                     diagnosticsPrefix?.let { prefs(context).edit().putLong("${it}RequestedAt", started)
                         .remove("${it}FirstByteMs").remove("${it}CompleteMs").apply() }
+                    currentCoroutineContext().ensureActive()
                     call.execute().use { response ->
                         if (!speculative) prefs(context).edit().putInt("fmVoiceHttpStatus", response.code).apply()
                         FishVoiceTransport.validate(response)
@@ -806,7 +845,8 @@ internal object DjVoice {
                         masterGain: () -> Float = { 1f }, timeOpening: Boolean = false,
                         onReady: (Long?) -> Unit = {}, confirmSignalPosition: Boolean = false,
                         progressiveStream: ProgressiveFishStream? = null, preview: Boolean = false,
-                        bindOutput: (androidx.media3.exoplayer.ExoPlayer?) -> Unit = {}) =
+                        bindOutput: (androidx.media3.exoplayer.ExoPlayer?) -> Unit = {},
+                        dispatchTokens: Map<File, Long> = emptyMap()) =
         withContext(Dispatchers.Main) {
             if (preview) {
                 if (!playbackMutex.tryLock()) throw SpeechOutputFailure("Lyra está reproduciendo otra locución")
@@ -853,10 +893,7 @@ internal object DjVoice {
                     true
                 } ?: false
                 if (!ready) throw SpeechOutputFailure("decodificador de voz sin respuesta")
-                if (timeOpening && files.size == 1) {
-                    val rate = LyraEditorial.playbackRate(player.duration, speed(context))
-                    player.playbackParameters = androidx.media3.common.PlaybackParameters(rate, 1f)
-                }
+                // Preserve the user-selected speech rate; editorial duration never accelerates audio.
                 // Reuse the decoder timeline instead of opening a second native metadata retriever.
                 val timeline = player.currentTimeline
                 val window = androidx.media3.common.Timeline.Window()
@@ -896,7 +933,14 @@ internal object DjVoice {
                             player.currentPosition, player.isPlaying)
                         val signalReached = !confirmSignalPosition || files.size != 1 ||
                             FmLyraReliability.signalReached(limiter.firstSignalPositionMs, player.currentPosition)
+                        val now = SystemClock.elapsedRealtime()
+                        if (advancing && signalReached && voiceVolume > 0.001f &&
+                            (limiter.positionedLevel(player.currentPosition) ?: limiter.recentLevel(now))?.let { it > 0.001f } == true) {
+                            files.getOrNull(player.currentMediaItemIndex)?.let { dispatchTokens[it] }
+                                ?.let(LyraFishDispatchPolicy.ledger::recordAudible)
+                        }
                         if (!announced && signalReached && FmLyraReliability.voiceStarted(advancing, limiter.hasSignal, voiceVolume)) {
+                            if (files.size == 1) dispatchTokens[files.first()]?.let(LyraFishDispatchPolicy.ledger::recordAudible)
                             announced = true
                             audibleAt = SystemClock.elapsedRealtime()
                             val origin = progressiveStream?.requestedAt?.takeIf { it >= 0L }
@@ -910,7 +954,6 @@ internal object DjVoice {
                             } else null
                             onStart(remaining)
                         }
-                        val now = SystemClock.elapsedRealtime()
                         visualToken?.let { token ->
                             // Lazy playlist windows can acquire their durations after initial preparation.
                             val latestTimeline = player.currentTimeline
@@ -957,6 +1000,7 @@ internal object DjVoice {
             }
             } finally {
                 progressiveStream?.close()
+                dispatchTokens.values.forEach(LyraFishDispatchPolicy.ledger::recordAborted)
                 playbackMutex.unlock()
             }
         }
@@ -996,8 +1040,9 @@ internal object DjVoice {
         resetVoiceMetrics(context)
         val prepared = prepare(context, provider, message, opening = true, ignoreCache = true, exactPresentation = true)
         try {
-            playAll(context, prepared.files, onStart = { recordAudibleProvider(context, prepared.source) }, progressiveStream = prepared.progressiveStream, preview = true)
+            playAll(context, prepared.files, onStart = { recordAudibleProvider(context, prepared.source) }, progressiveStream = prepared.progressiveStream, preview = true, dispatchTokens = prepared.dispatchTokens)
         } finally {
+            prepared.dispatchTokens.values.forEach(LyraFishDispatchPolicy.ledger::recordAborted)
             runCatching { prepared.progressiveStream?.close() }
             prepared.files.forEach { removeTemporary(context, it) }
         }

@@ -289,4 +289,23 @@ class VideoRecoveryPolicyTest {
         assertTrue(VideoRecoveryPolicy.isSameDeadSource(setOf("https://cdn/a"), setOf("https://cdn/a")))
         assertFalse(VideoRecoveryPolicy.isSameDeadSource(setOf("https://cdn/a"), setOf("https://cdn/b")))
     }
+
+    @Test fun stationaryRetryFramesCannotResetTheBoundedFailureBudget() {
+        var failures = 1
+        repeat(VideoRecoveryPolicy.MaxRefreshes) {
+            failures = VideoRecoveryPolicy.failuresAfterFirstFrame(failures, verifyingRecovery = true)
+            assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(1000L, 1000L, 0, 60_000L))
+            failures = VideoRecoveryPolicy.nextFailure(failures)
+        }
+        assertTrue(VideoRecoveryPolicy.exhausted(failures))
+        assertEquals(0, VideoRecoveryPolicy.failuresAfterFirstFrame(failures, verifyingRecovery = false))
+    }
+
+    @Test fun unrelatedErrorsAndTinyBackwardPositionsAreNotRecovery() {
+        for (code in listOf(1000, 2006, 2007, 2008, 5001)) {
+            assertEquals(VideoRecoveryPolicy.ErrorDisposition.TERMINAL, VideoRecoveryPolicy.classifyError(code))
+        }
+        assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(59_900L, 59_800L, 0, 60_000L))
+        assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(59_995L, 10L, 0, 60_000L))
+    }
 }

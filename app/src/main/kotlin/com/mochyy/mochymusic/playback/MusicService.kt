@@ -947,8 +947,11 @@ class MusicService :
         val tempoChanged = QoreSessionTempo.boost != clean.tempoBoost
         QoreSessionTempo.boost = clean.tempoBoost
         djMixerSettings.value = clean
-        if (tempoChanged && djLive.value.enabled && playerInitialized.value) applySessionTempo(force = true)
         if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(clean)
+        if (tempoChanged && djLive.value.enabled && playerInitialized.value) {
+            if (crossmixDirectorInit) crossmixDirector.onTempoModeChanged()
+            else applySessionTempo(force = true)
+        }
         if (persist) {
             scope.launch {
                 dataStore.edit { prefs ->

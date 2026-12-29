@@ -66,4 +66,46 @@ class HourScheduleRecoveryTest {
         assertTrue(s.tick(now, wall, true, true, interval, true, true))
         assertEquals(HourSchedule.clockSlot(wall, interval), s.pendingClockSlot())
     }
+
+    @Test fun dueSlotSurvivesShortHandoffWithoutResettingRetry() {
+        val s = HourSchedule()
+        s.tick(0L, nextSlot - 1000L, true, true, interval, true)
+        assertTrue(s.tick(1000L, nextSlot, true, true, interval, true))
+        s.failed(1000L)
+        assertFalse(s.tick(2000L, nextSlot + 1000L, false, true, interval, true, false))
+        assertNull(s.pendingClockSlot())
+        assertFalse(s.tick(4000L, nextSlot + 3000L, true, true, interval, true))
+        assertTrue(s.tick(6000L, nextSlot + 5000L, true, true, interval, true))
+        assertEquals(nextSlot, s.pendingClockSlot())
+        s.consumed()
+        assertFalse(s.tick(7000L, nextSlot + 6000L, true, true, interval, true))
+    }
+
+    @Test fun fourHoursWithFortyEightSlotsHandoffsAndRetry() {
+        val s = HourSchedule()
+        val heard = mutableSetOf<Long>()
+        val origin = nextSlot - 1000L
+        val failed = mutableSetOf<Long>()
+        for (second in 0L..14_400L) {
+            val now = second * 1000L
+            val wall = origin + now
+            val number = (wall - nextSlot).floorDiv(300_000L)
+            val age = (wall - nextSlot).mod(300_000L)
+            // Model transient handoffs at the boundary or shortly after a valid slot,
+            // plus intermittent transport failures with legitimate retries.
+            val interrupted = number >= 0L && when (number % 3L) {
+                0L -> age in 0L..3000L
+                1L -> age in 1000L..4000L
+                else -> false
+            }
+            if (!s.tick(now, wall, !interrupted, true, interval, true, !interrupted)) continue
+            val due = requireNotNull(s.pendingClockSlot())
+            if (number % 4L == 1L && failed.add(due)) s.failed(now)
+            else {
+                assertTrue("Duplicate clock slot $due", heard.add(due))
+                s.consumed()
+            }
+        }
+        assertEquals(48, heard.size)
+    }
 }

@@ -83,11 +83,11 @@ internal object LyraFishDispatchPolicy {
     )
 
     class DispatchLedger(private val maxActiveEvents: Int = 64) {
-        private enum class State { DISPATCHED, READY, AUDIBLE, DISCARDED, CANCELLED_AFTER_SEND }
-
+        private enum class State { RESERVED, DISPATCHED, READY, AUDIBLE, DISCARDED, CANCELLED_BEFORE_SEND, CANCELLED_AFTER_SEND }
+        private data class Attempt(val event: String, val identity: String, val part: Int,
+            var state: State = State.RESERVED, var sent: Boolean = false)
         private var nextToken = 0L
-        private val dispatchedEvents = ArrayDeque<String>()
-        private val states = LinkedHashMap<Long, State>()
+        private val states = LinkedHashMap<Long, Attempt>()
         private var dispatchedRequests = 0L
         private var dispatchedUtf8Bytes = 0L
         private var lastDispatchedUtf8Bytes = 0
@@ -98,73 +98,90 @@ internal object LyraFishDispatchPolicy {
         private var cancelledAfterSendCount = 0L
         private var duplicateBlockedCount = 0L
 
+        private fun State.active() = this == State.RESERVED || this == State.DISPATCHED || this == State.READY
+        private fun digest(raw: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+        /** Reserve a logical event/part atomically; a sent failure permits one actual retry. */
         @Synchronized
-        fun canDispatchEvent(eventKey: String?): Boolean {
-            if (eventKey.isNullOrBlank()) return true
-            if (eventKey in dispatchedEvents) {
+        fun reserve(eventKey: String?, finalIdentity: String, partIndex: Int = 0): Long? {
+            require(partIndex >= 0 && finalIdentity.isNotBlank())
+            val identity = digest(finalIdentity)
+            val event = if (eventKey.isNullOrBlank()) "preview:${nextToken + 1}" else digest(eventKey)
+            val prior = states.values.filter { it.event == event && (it.part == partIndex || it.identity == identity) }
+            if (prior.any { it.state.active() || it.state == State.AUDIBLE } || prior.count { it.sent } >= 2) {
                 duplicateBlockedCount++
-                return false
+                return null
             }
-            return true
-        }
-
-        @Synchronized
-        fun recordCancelledBeforeSend() {
-            cancelledBeforeSendCount++
-        }
-
-        @Synchronized
-        fun recordDispatched(eventKey: String?, spokenPayload: String): Long {
-            if (!eventKey.isNullOrBlank() && eventKey !in dispatchedEvents) {
-                dispatchedEvents.addLast(eventKey)
-                while (dispatchedEvents.size > maxActiveEvents) dispatchedEvents.removeFirst()
+            // Keep event history together; never evict an in-flight/ready reservation.
+            val knownEvents = states.values.map { it.event }.distinct()
+            if (event !in knownEvents && knownEvents.size >= maxActiveEvents) {
+                val evict = knownEvents.firstOrNull { candidate -> states.values.none { it.event == candidate && it.state.active() } }
+                    ?: return null
+                states.entries.removeAll { it.value.event == evict }
             }
-            val utf8 = spokenPayload.toByteArray(Charsets.UTF_8).size
+            // A cancelled unsent attempt needs no further dedup history. Keep a bounded
+            // tail for late transport completion callbacks rather than growing without limit.
+            if (states.size >= maxActiveEvents * 8) {
+                val evict = states.entries.firstOrNull { it.value.state == State.CANCELLED_BEFORE_SEND }
+                    ?: return null
+                states.remove(evict.key)
+            }
             val token = ++nextToken
+            states[token] = Attempt(event, identity, partIndex)
+            return token
+        }
+
+        /** Called by the transport only after the JSON request body has been written. */
+        @Synchronized
+        fun recordDispatched(token: Long, spokenPayload: String) {
+            val attempt = states[token] ?: return
+            if (attempt.sent) return
+            attempt.sent = true
+            val utf8 = spokenPayload.toByteArray(Charsets.UTF_8).size
             dispatchedRequests++
             dispatchedUtf8Bytes += utf8
             lastDispatchedUtf8Bytes = utf8
-            states[token] = State.DISPATCHED
-            while (states.size > maxActiveEvents * 2) {
-                val eldest = states.keys.firstOrNull() ?: break
-                states.remove(eldest)
-            }
-            return token
+            if (attempt.state == State.CANCELLED_BEFORE_SEND) {
+                cancelledBeforeSendCount--
+                cancelledAfterSendCount++
+                attempt.state = State.CANCELLED_AFTER_SEND
+            } else if (attempt.state == State.RESERVED) attempt.state = State.DISPATCHED
         }
 
         @Synchronized
         fun recordReady(token: Long) {
-            if (token <= 0L) return
-            if (states[token] == State.DISPATCHED) {
-                states[token] = State.READY
+            val attempt = states[token] ?: return
+            if (attempt.state == State.DISPATCHED) {
+                attempt.state = State.READY
                 readyCount++
             }
         }
 
         @Synchronized
         fun recordAudible(token: Long) {
-            if (token <= 0L) return
-            val current = states[token]
-            if (current == State.DISPATCHED || current == State.READY) {
-                if (current == State.DISPATCHED) readyCount++
-                states[token] = State.AUDIBLE
+            val attempt = states[token] ?: return
+            if (attempt.state == State.DISPATCHED || attempt.state == State.READY) {
+                if (attempt.state == State.DISPATCHED) readyCount++
+                attempt.state = State.AUDIBLE
                 audibleCount++
             }
         }
 
         @Synchronized
         fun recordAborted(token: Long) {
-            if (token <= 0L) {
-                cancelledBeforeSendCount++
-                return
-            }
-            when (states[token]) {
+            val attempt = states[token] ?: return
+            when (attempt.state) {
+                State.RESERVED -> {
+                    attempt.state = State.CANCELLED_BEFORE_SEND
+                    cancelledBeforeSendCount++
+                }
                 State.DISPATCHED -> {
-                    states[token] = State.CANCELLED_AFTER_SEND
+                    attempt.state = State.CANCELLED_AFTER_SEND
                     cancelledAfterSendCount++
                 }
                 State.READY -> {
-                    states[token] = State.DISCARDED
+                    attempt.state = State.DISCARDED
                     discardedCount++
                 }
                 else -> Unit
@@ -187,7 +204,6 @@ internal object LyraFishDispatchPolicy {
         @Synchronized
         fun resetForTest() {
             nextToken = 0L
-            dispatchedEvents.clear()
             states.clear()
             dispatchedRequests = 0L
             dispatchedUtf8Bytes = 0L

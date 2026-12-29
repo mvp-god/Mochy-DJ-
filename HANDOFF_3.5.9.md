@@ -48,3 +48,10 @@ Remote checkpoint 9702c051dd4c84415b9b6bac55930221e1686502 verified before work.
 - Local PASS: python3 scripts/validate_lyra_bank_359.py --base ../audit359/base_lyra.tsv (both 3.5.8 banks also validated).
 - With two-word artist/title and 28 combined metadata characters: song/temporal median 8 words, p95 10; estimated median 3.47 s, <=4 s 94.2% song / 91.9% temporal. Greeting median 5.40 s, p95 6.47 s; these are text estimates, not recorded audio.
 - JVM/Android full suite NOT RUN, no Fish API calls. Release NOT launched. A/B1 audit and B2/B3 pending integration.
+
+## Codex continuation — A/B1 and Fish dispatch audit
+Editorial checkpoint published: 01213d19f64f7f7ed567db680a665dc193b6b6a3.
+- CrossmixDirector/MusicService: live tempo enforcement on both decks and retiring deck; replan/settle, real PCM drop window vocal guard and cancellation. HourSchedule: preserve eligible pending clock slots and bounded retry across interruption. Four-hour independent reference simulation (Python, not Android): 48/48 unique five-minute slots, 12 simulated retries. Existing synthetic 44.1/48 kHz PCM tests retained, not executed here.
+- VideoRecoveryPolicy/YouTubeVideoSession/YouTubeVideoSurface: evidence of frame/position progress, bounded pertinent retries, stale callback rejection, no duplicate recovery on resume. Audio independent.
+- DjVoice/FishVoiceCache/LyraFishDispatchPolicy/LyraProgressiveStream/RadioDj: atomic per-event final identity/part reservation, stage/foreground dedup, bounded retry, cancellation before/after real transport send, requestBodyEnd UTF-8 spoken-byte accounting (not provider billing), stage epoch, no auto editorial speed-up. Part audibility based on playback/PCM evidence, not acoustic measurement. No Fish API calls.
+- New JVM cases in HourScheduleRecoveryTest, VideoRecoveryPolicyTest and LyraFishDispatchPolicyTest. Local static inspection only; full Kotlin/Gradle and all new JVM tests NOT RUN. No physical verification. No release launched.

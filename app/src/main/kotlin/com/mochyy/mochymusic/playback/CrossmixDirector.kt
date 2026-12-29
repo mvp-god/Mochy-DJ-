@@ -175,6 +175,30 @@ class CrossmixDirector(
         }
     }
 
+    /** Tempo changes are transport policy, unlike ordinary live bus trim changes.
+     * Replan an unstarted pair and clamp BOTH active/retiring decks immediately.
+     */
+    fun onTempoModeChanged() {
+        if (!live) return
+        val base = PlaybackParameters(QoreSessionTempo.Base, 1f)
+        val session = running
+        cancelPending(clearCurrentProcessor = session == null)
+        userBaseParameters = base
+        if (session != null && session.djOwned) {
+            session.base = base
+            session.tempoModeChanged = true // the previous pair's planned tempo no longer applies
+            session.incoming.playbackParameters = base
+            session.lastSetSpeed = base.speed
+            if (!session.released) {
+                session.outgoing.playbackParameters = base
+                session.lastSetOutSpeed = base.speed
+            }
+        }
+        retiringPlayers.forEach { it.playbackParameters = base }
+        host.currentPlayer.playbackParameters = base
+        if (session == null) schedule()
+    }
+
     fun suspendLiveLayers() {
         if (!live) return
         sessionBase?.audible = false
@@ -185,6 +209,7 @@ class CrossmixDirector(
             if (it.openingRenderedFor(sessionId)) openingDone = true
             it.cancelIdleBeat()
             it.cancelOpening()
+            it.cancelAutomaticFx()
         }
     }
 
@@ -400,14 +425,18 @@ class CrossmixDirector(
                 nextIsDropTurn = nextIdlePrefersDrop,
             )
         val energy = cached.energyAround(earliest + 2_500L, 5_000L)
-        fun checkWindow(durationMs: Long): Boolean {
+        fun checkWindow(durationMs: Long, effectStartMs: Long): Boolean {
             val winSec = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.windowSeconds(durationMs)
-            if (earliest + winSec * 1_000L + 1_000L >= boundary) {
+            val endMs = effectStartMs + winSec * 1_000L + 1_000L
+            if (endMs >= boundary) {
                 dropWaitReason = "boundary_reserved"
                 return false
             }
-            val from = (earliest / 1000L).toInt()
-            val to = from + winSec
+            // Drops begin at the next PCM buffer, not the future beat anchor.
+            // Include both the audible/playback cursor and render cursor up to the
+            // effect end, rather than approving only a later quiet window.
+            val from = (minOf(position, pcmPosition) / 1000L).toInt()
+            val to = (endMs / 1000L).toInt()
             val verdict = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.evaluate(
                 cached.vocal, from, to, energy, missedLayerStreak
             )
@@ -422,17 +451,17 @@ class CrossmixDirector(
             val family = if (!openingDone) CrossmixDjDrops.Family.SHORT else null
             val exclude = if (!openingDone) recentDropIds.toList() + listOfNotNull(lastOpeningPresetId) else recentDropIds
             val preset = CrossmixDjDrops.selectWeightedPreset(family, exclude, energy, missedLayerStreak > 0)
-            if (!checkWindow(preset.durationMs.toLong())) return false
+            if (!checkWindow(preset.durationMs.toLong(), maxOf(position, pcmPosition))) return false
             dropEligibleCount++
             val token = if (!openingDone) sessionId else Long.MIN_VALUE + ++clipToken
-            fx.scheduleOpening(token, presetId = preset.id, intensity = intensity)
+            if (!fx.scheduleOpening(token, presetId = preset.id, intensity = intensity)) return false
             dropArmedCount++
             return true
         }
         fun tryScheduleFx(): Boolean {
             if (!fxAllowed) return false
             val fxDurationMs = ((grid?.periodMs ?: 600.0) * 4.0).toLong().coerceIn(1_800L, 5_000L)
-            if (!checkWindow(fxDurationMs)) return false
+            if (!checkWindow(fxDurationMs, anchor)) return false
             val style = CrossmixDjBrain.idleCreativeStyle(
                 energy = energy,
                 gridReliable = grid != null,
@@ -807,7 +836,7 @@ class CrossmixDirector(
         val incoming: ExoPlayer,
         val outProcessor: CrossmixTransitionAudioProcessor,
         val inProcessor: CrossmixTransitionAudioProcessor,
-        val base: PlaybackParameters,
+        var base: PlaybackParameters,
         val automatic: Boolean,
         val performance: Boolean,
         val rotate: Boolean,
@@ -816,6 +845,7 @@ class CrossmixDirector(
         val jobs = ArrayList<Job>()
         var pair: DjTransitionPlan? = null
         var tempoRefused = false
+        var tempoModeChanged = false
         var peakAccepted = 0f
         var dropRecorded = false
         var recorded = false
@@ -905,6 +935,7 @@ class CrossmixDirector(
         if (live) {
             host.processorFor(host.currentPlayer)?.cancelOpening()
             host.processorFor(host.currentPlayer)?.cancelIdleBeat()
+            host.processorFor(host.currentPlayer)?.cancelAutomaticFx()
             baseItem = null
         }
         if (running != null) abortRunning("seek") else { cancelPending(); schedule() }
@@ -1667,7 +1698,6 @@ class CrossmixDirector(
     /** back to the listener's own tempo in steps too small to hear, once the renderer is idle */
     private suspend fun relaxTempo(session: Running) {
         val incoming = session.incoming
-        val base = session.base
         // the renderer goes idle once its delay has eased back to nothing and can't take longer than this, but if it does step it out rather than hold up evry later transition
         val deadline = System.currentTimeMillis() + 90_000L
         while (scope.isActive && !session.inProcessor.idle) {
@@ -1681,6 +1711,7 @@ class CrossmixDirector(
         }
         while (scope.isActive) {
             val current = incoming.playbackParameters
+            val base = session.base
             // the listener changed the speed themselves: theirs wins
             if (abs(current.speed - session.lastSetSpeed) > 0.0005f) break
             val gap = base.speed - current.speed
@@ -1713,7 +1744,7 @@ class CrossmixDirector(
             else -> DjSessionPhase.BUILD
         }
         brain.transitionTo(phase)
-        if (!session.tempoRefused && plan.targetPeakTempo > 1f && a.isPlaying && b.isPlaying &&
+        if (!session.tempoRefused && !session.tempoModeChanged && plan.targetPeakTempo > 1f && a.isPlaying && b.isPlaying &&
             abs(b.playbackParameters.speed - session.lastSetSpeed) < SpeedRefusedTolerance &&
             abs(a.playbackParameters.speed - session.lastSetOutSpeed) < SpeedRefusedTolerance) {
             val target = QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed, plan.tempoFactorAt(beat), plan.targetPeakTempo)
@@ -1820,7 +1851,8 @@ class CrossmixDirector(
         if (session.pair != null) {
             brain.transitionTo(DjSessionPhase.SETTLE)
             if (session.recorded) lastPair = pairSnapshot(session)
-            val matched = QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed).incoming
+            val matched = if (session.tempoModeChanged) session.base.speed
+                else QoreSessionTempo.matched(plan.outSpeed, plan.inSpeed).incoming
             if (abs(session.lastSetSpeed - matched) > .0005f &&
                 abs(session.incoming.playbackParameters.speed - session.lastSetSpeed) < SpeedRefusedTolerance) {
                 session.incoming.playbackParameters = PlaybackParameters(matched, if (session.djOwned) 1f else session.base.pitch)
