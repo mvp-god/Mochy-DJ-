@@ -11,7 +11,7 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 ## Status table
 | Item | Status |
 |---|---|
-| A1 | not started |
+| A1 | partial: control-cycle phases isolated (checkpoint 2); deck ownership / replan audit pending |
 | A2 | partial: DJ tempo selector done (checkpoint 1); FX/drop presence not started |
 | A3 | not started |
 | A4 | not started |
@@ -24,3 +24,9 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 - Files: `playback/QoreSessionTempo.kt` (boost flag; OFF Base=Max=1.00 exact for absolute/custom/matched; ON ceiling 1.06), `crossmix/QoreDjMixerSettings.kt` (`tempoBoost`, default OFF), `constants/PreferenceKeys.kt` (`DjQoreTempoBoostKey`), `playback/MusicService.kt` (persist/restore + re-apply tempo live), `ui/component/QoreDjLiveControl.kt` (switch "Tempo DJ"), tests updated (QoreSessionTempoTest, QoreDjProSessionPolicyTest, QoreLiveFxRecoveryTest, QoreSessionSonicTest).
 - Tests: NOT RUN (no Gradle locally; CI only at release).
 - Next: A1 phase isolation in MusicService / CrossmixDirector.
+
+## Checkpoint 2 — A1 phase isolation + A2 window policy
+- `MusicService` control loop: each phase (lyra_upcoming, radio_dj, rhythm_observe, live_layers, dj_deck, dj_tempo, work_budget, fm_volume, reconcile_dj) runs in `isolatedControlPhase`; a failing phase no longer skips later ones (root cause: single shared try/catch). Failures counted in `controlPhaseFailures`.
+- `CrossmixDirector.tickLiveLayers`: wait reasons now explicit (`boundary_reserved`, `track_start`, `no_analysis`, `vocal_window`, `calm_track`); new `crossmix/QoreLiveWindowPolicy.kt` (strict thresholds, relaxed after a track with no intervention; calm / vocal-dominant never forced). Tests: `QoreLiveWindowPolicyTest`.
+- Tests: NOT RUN (CI only at release).
+- Next: A2 per-layer telemetry, A1 owner cleanup/replan audit, then A3.

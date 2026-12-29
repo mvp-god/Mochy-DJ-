@@ -983,6 +983,17 @@ class MusicService :
         if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(restored)
     }
 
+    /** Runs one phase of the shared control cycle; a failure is reported and never stops later phases. */
+    private inline fun isolatedControlPhase(name: String, block: () -> Unit) {
+        try { block() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            controlPhaseFailures++
+            radioDj?.reportFailure("$name:${e.javaClass.simpleName}")
+        }
+    }
+    @Volatile internal var controlPhaseFailures = 0
+
     private fun effectiveSessionParameters(): PlaybackParameters =
         if (djLive.value.enabled) PlaybackParameters(QoreSessionTempo.Base, 1f) else normalPlaybackParameters
 
@@ -1526,7 +1537,7 @@ class MusicService :
         radioDjJob = scope.launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 if (playerInitialized.value && ::playerVolume.isInitialized) {
-                    reconcileDjLive()
+                    isolatedControlPhase("reconcile_dj") { reconcileDjLive() }
                     val blocked = when {
                         lyraListening -> "Escuchando tu solicitud"
                         fmCallActive -> "Llamada activa"
@@ -1538,25 +1549,30 @@ class MusicService :
                         isCrossfading -> "Fundido de pistas"
                         else -> null
                     }
-                    try {
-                        val deck = player
-                        val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
-                        confirmLyraUpcoming(deck, entry)
-                        val voiceBlock = blocked ?: if (crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) {
-                            "Esperando transición"
-                        } else null
-                        radioDj?.tick(deck, entry, voiceBlock)
-                        observeQoreRhythm(deck)
+                    // 3.5.9 A1: every phase of the shared control cycle is isolated so one failing phase
+                    // (e.g. Lyra's RadioDj tick) can no longer skip the CrossMix / DJ QORE phases after it.
+                    val deck = player
+                    val entry = fmPlaybackEntry.key(deck.currentMediaItem?.mediaId)
+                    isolatedControlPhase("lyra_upcoming") { confirmLyraUpcoming(deck, entry) }
+                    val voiceBlock = blocked ?: if (crossmixDirectorInit && crossmixDirector.isFmTransitionBlocked) {
+                        "Esperando transición"
+                    } else null
+                    isolatedControlPhase("radio_dj") { radioDj?.tick(deck, entry, voiceBlock) }
+                    isolatedControlPhase("rhythm_observe") { observeQoreRhythm(deck) }
+                    isolatedControlPhase("live_layers") {
                         if (djLive.value.enabled && (blocked == null || blocked == "Fundido de pistas")) {
                             crossmixDirector.tickLiveLayers()
-                        }
-                        else if (crossmixDirectorInit) crossmixDirector.suspendLiveLayers()
-                        if (djLive.value.enabled) maintainConfirmedDjDeck()
-                        if (djLive.value.enabled) applySessionTempo()
+                        } else if (crossmixDirectorInit) crossmixDirector.suspendLiveLayers()
+                    }
+                    isolatedControlPhase("dj_deck") { if (djLive.value.enabled) maintainConfirmedDjDeck() }
+                    isolatedControlPhase("dj_tempo") { if (djLive.value.enabled) applySessionTempo() }
+                    isolatedControlPhase("work_budget") {
                         com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(
                             radioDj?.isBusyForNativeAnalysis() == true || lyraListening,
                             audible = radioDj?.isSpeechAudible() == true || lyraListening,
                         )
+                    }
+                    isolatedControlPhase("fm_volume") {
                         // A fade may temporarily own the player volume. Restore FM changes as soon as it releases ownership.
                         val fm = radioDj?.musicMultiplier ?: 1f
                         // The normal deck may retain a low player gain after a renderer handoff.
@@ -1564,12 +1580,6 @@ class MusicService :
                         if (com.mochyy.mochymusic.playback.dj.FmSpeechWindow.needsReconcile(
                                 fmVolumePending || fmVolumeRecovery.shouldCheck(), fm, deck.isPlaying,
                                 transport.isFading, isCrossfading, deck.volume, targetVolume())) reconcileFmVolume()
-                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { radioDj?.reportFailure(e.javaClass.simpleName)
-                        com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.setSpeechBusy(
-                            radioDj?.isBusyForNativeAnalysis() == true || lyraListening,
-                            audible = radioDj?.isSpeechAudible() == true || lyraListening,
-                        )
                     }
                     scheduleStudioEditionScan()
                 }

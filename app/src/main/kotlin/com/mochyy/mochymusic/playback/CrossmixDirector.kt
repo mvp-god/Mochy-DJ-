@@ -279,6 +279,9 @@ class CrossmixDirector(
     }
 
     /** The base follows the audible deck; opening and accent clips use the same mixer separately. */
+    private var missedLayerStreak = 0
+    private var layerTrackSeen = false
+
     fun tickLiveLayers() {
         if (!live) return
         val deck = host.currentPlayer
@@ -297,6 +300,8 @@ class CrossmixDirector(
             layerDeck = deck
             layerMedia = item
             layerIndex = deck.currentMediaItemIndex
+            if (layerTrackSeen) missedLayerStreak = if (idleInterventionUsed) 0 else (missedLayerStreak + 1).coerceAtMost(3)
+            layerTrackSeen = true
             idleInterventionUsed = false
             pendingIdleFx = null
             fx.cancelAutomaticFx()
@@ -348,16 +353,18 @@ class CrossmixDirector(
             if (fx.openingActive) fx.cancelOpening()
             return
         }
-        if (idleInterventionUsed || fx.openingActive || fx.idleBeatActive || earliest + 8_000L >= boundary ||
-            position < 12_000L || cached == null) return
-        // No guessed vocal state. A complete low-vocal window, including PCM
-        // pre-roll, is required; calm tracks reserve the transition alone.
+        if (idleInterventionUsed || fx.openingActive || fx.idleBeatActive) return
+        if (earliest + 8_000L >= boundary) { dropWaitReason = "boundary_reserved"; return }
+        if (position < 12_000L) { dropWaitReason = "track_start"; return }
+        if (cached == null) { dropWaitReason = "no_analysis"; return }
+        // No guessed vocal state. A complete low-vocal window, including PCM pre-roll, is required;
+        // calm tracks reserve the transition alone. After eligible tracks without any intervention the
+        // thresholds relax slightly (never for calm or vocal-dominant windows).
         val from = (earliest / 1000L).toInt()
         val to = ((earliest + 7_000L) / 1000L).toInt()
-        if (from < 0 || to !in cached.vocal.indices || from !in cached.vocal.indices ||
-            (from..to).any { !cached.vocal[it].isFinite() || cached.vocal[it] > .24f }) return
         val energy = cached.energyAround(earliest + 3000L, 6000L)
-        if (energy < .45f || !energy.isFinite()) return
+        val verdict = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.evaluate(cached.vocal, from, to, energy, missedLayerStreak)
+        if (!verdict.ok) { if (dropAllowed) dropWaitReason = verdict.reason; return }
         // Opening, Drops and continuous music FX share a single mid-song slot;
         // the second creative intervention stays reserved for the transition.
         if (!openingDone && dropAllowed) {
@@ -587,6 +594,8 @@ class CrossmixDirector(
             layerIndex = C.INDEX_UNSET
             pendingIdleFx = null
             idleInterventionUsed = false
+            layerTrackSeen = false
+            missedLayerStreak = 0
             userBaseParameters = null
             plannedPair = null
             plannedSegmentStartMs = null
