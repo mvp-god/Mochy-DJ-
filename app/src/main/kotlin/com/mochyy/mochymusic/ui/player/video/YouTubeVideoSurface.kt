@@ -149,8 +149,15 @@ fun DriveYouTubeVideo(
                 if (fresh != null) load(fresh, retry = false)
                 else session.requestRecovery(token, onlyIfNoFailure = true)
             }
+            fun streamUrls(v: VideoStreams): Set<String> =
+                (v.tracks.map { it.url } + v.sharpTracks.map { it.url }).toSet()
             // All recovery goes through this single owner (full screen and background).
-            snapshotFlow { session.failures to running }.collectLatest { (count, playing) ->
+            snapshotFlow { Triple(session.failures, running, session.terminalFailed) }.collectLatest { (count, playing, terminal) ->
+                if (terminal && session.ownsDriver(token)) {
+                    session.stopAfterRecovery(token)
+                    currentFailure?.invoke()
+                    return@collectLatest
+                }
                 if (!playing || !session.ownsDriver(token)) return@collectLatest
                 if (VideoRecoveryPolicy.exhausted(count)) {
                     if (VideoRecoveryPolicy.allowCooldownRetry(true, cooldownUsed)) {
@@ -167,10 +174,16 @@ fun DriveYouTubeVideo(
                 }
                 if (count !in 1..VideoRecoveryPolicy.MaxRefreshes) return@collectLatest
                 delay(VideoRecoveryPolicy.retryBackoffMs(count))
+                val failedUrls = streamUrls(streams)
                 val refreshed = freshStreams()
                 if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
-                if (refreshed != null) load(refreshed, retry = true)
-                else session.requestRecovery(token)
+                if (refreshed != null && !VideoRecoveryPolicy.isSameDeadSource(failedUrls, streamUrls(refreshed))) {
+                    load(refreshed, retry = true)
+                } else if (refreshed != null) {
+                    // Identical dead CDN URL returned after invalidation: exhaust immediately instead of looping 26 reloads.
+                    session.stopAfterRecovery(token)
+                    currentFailure?.invoke()
+                } else session.requestRecovery(token)
             }
         }
     }

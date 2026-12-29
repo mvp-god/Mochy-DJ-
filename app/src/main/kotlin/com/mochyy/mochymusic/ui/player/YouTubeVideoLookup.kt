@@ -62,6 +62,15 @@ object YouTubeVideoUrlCache {
     }
 
     @Synchronized
+    fun invalidateVideo(videoId: String) {
+        if (videoId.isBlank()) return
+        val it = map.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value.videoId == videoId) it.remove()
+        }
+    }
+
+    @Synchronized
     fun put(mediaId: String, video: OfficialMusicVideo) {
         if (mediaId.isBlank()) return
         map[mediaId] = video

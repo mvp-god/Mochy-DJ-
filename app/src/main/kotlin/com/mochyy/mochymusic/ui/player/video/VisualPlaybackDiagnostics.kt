@@ -28,6 +28,12 @@ internal data class VisualPlaybackSnapshot(
     val refreshSuccesses: Long = 0L,
     val recoveryExhaustions: Long = 0L,
     val refreshQuartiles: List<Long> = listOf(0L, 0L, 0L, 0L),
+    val terminalErrors: Long = 0L,
+    val lateCallbacksDiscarded: Long = 0L,
+    val verifiedRecoveries: Long = 0L,
+    val smartCanvasLoads: Long = 0L,
+    val smartCanvasCacheHits: Long = 0L,
+    val smartCanvasFallbacks: Long = 0L,
 )
 
 /** Fixed counters only: no media IDs, origins, URLs or persistent telemetry. */
@@ -57,6 +63,12 @@ internal object VisualPlaybackDiagnostics {
     private val refreshSuccesses = AtomicLong()
     private val recoveryExhaustions = AtomicLong()
     private val refreshQuartiles = Array(4) { AtomicLong() }
+    private val terminalErrors = AtomicLong()
+    private val lateCallbacksDiscarded = AtomicLong()
+    private val verifiedRecoveries = AtomicLong()
+    private val smartCanvasLoads = AtomicLong()
+    private val smartCanvasCacheHits = AtomicLong()
+    private val smartCanvasFallbacks = AtomicLong()
 
     fun expiredSource() { expiredSources.incrementAndGet() }
     fun recoveryExhausted() { recoveryExhaustions.incrementAndGet() }
@@ -101,6 +113,14 @@ internal object VisualPlaybackDiagnostics {
     fun canvasError() { canvasErrors.incrementAndGet() }
     fun canvasFallback() { canvasFallbacks.incrementAndGet() }
     fun canvasPolicySkip() { canvasPolicySkips.incrementAndGet() }
+    fun terminalError() { terminalErrors.incrementAndGet() }
+    fun lateCallbackDiscarded() { lateCallbacksDiscarded.incrementAndGet() }
+    fun verifiedRecovery() { verifiedRecoveries.incrementAndGet() }
+    fun smartCanvasLoad(cacheHit: Boolean = false) {
+        smartCanvasLoads.incrementAndGet()
+        if (cacheHit) smartCanvasCacheHits.incrementAndGet()
+    }
+    fun smartCanvasFallback() { smartCanvasFallbacks.incrementAndGet() }
 
     fun snapshot() = VisualPlaybackSnapshot(independent.get(), synced.get(), seeks.get(),
         retries.get(), restores.get(), errors.get(), manualFailures.get(),
@@ -108,5 +128,7 @@ internal object VisualPlaybackDiagnostics {
         decoderErrors.get(), networkErrors.get(), otherErrors.get(), qualityReloads.get(), watchdogRecoveries.get(),
         activeVideoPlayers.get(), droppedVideoFrames.get(), effectiveVideoLines.get(),
         expiredSources.get(), refreshAttempts.get(), refreshSuccesses.get(), recoveryExhaustions.get(),
-        refreshQuartiles.map { it.get() })
+        refreshQuartiles.map { it.get() },
+        terminalErrors.get(), lateCallbacksDiscarded.get(), verifiedRecoveries.get(),
+        smartCanvasLoads.get(), smartCanvasCacheHits.get(), smartCanvasFallbacks.get())
 }

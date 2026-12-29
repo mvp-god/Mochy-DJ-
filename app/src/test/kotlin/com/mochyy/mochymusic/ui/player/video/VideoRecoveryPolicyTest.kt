@@ -230,4 +230,63 @@ class VideoRecoveryPolicyTest {
         assertEquals(before.refreshQuartiles[2] + 1, after.refreshQuartiles[2])
         assertEquals(before.refreshQuartiles[3] + 1, after.refreshQuartiles[3])
     }
+
+    @Test fun classifyErrorDistinguishesRecoverableSourceRenewalStepDownAndTerminal() {
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.RECOVERABLE_NETWORK,
+            VideoRecoveryPolicy.classifyError(2001),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.RECOVERABLE_NETWORK,
+            VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 503),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.RENEW_SOURCE,
+            VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 403),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.RENEW_SOURCE,
+            VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 410),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.TERMINAL,
+            VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 404),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.TERMINAL,
+            VideoRecoveryPolicy.classifyError(3003),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.STEP_DOWN_OR_TERMINAL,
+            VideoRecoveryPolicy.classifyError(4003, canStepDown = true),
+        )
+        assertEquals(
+            VideoRecoveryPolicy.ErrorDisposition.TERMINAL,
+            VideoRecoveryPolicy.classifyError(4003, canStepDown = false),
+        )
+    }
+
+    @Test fun healthyIndependentReuseProgressVerificationAndLateCallbackGuard() {
+        assertTrue(VideoRecoveryPolicy.shouldReuseHealthyIndependent(
+            sameVisualKey = true, hasPlayer = true, reusableState = true, hasPlayerError = false, sameSource = true, retry = false))
+        assertFalse(VideoRecoveryPolicy.shouldReuseHealthyIndependent(
+            sameVisualKey = true, hasPlayer = true, reusableState = true, hasPlayerError = true, sameSource = true, retry = false))
+        assertFalse(VideoRecoveryPolicy.shouldReuseHealthyIndependent(
+            sameVisualKey = false, hasPlayer = true, reusableState = true, hasPlayerError = false, sameSource = true, retry = false))
+
+        assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_400L, 0, 120_000L))
+        assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_000L, 2, 120_000L))
+        assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(59_500L, 300L, 0, 60_000L))
+        assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_010L, 0, 120_000L))
+
+        val t1 = Any(); val t2 = Any()
+        assertTrue(VideoRecoveryPolicy.isCallbackCurrent(t1, t1, "songA", "songA", 3, 3, released = false))
+        assertFalse(VideoRecoveryPolicy.isCallbackCurrent(t1, t2, "songA", "songA", 3, 3, released = false))
+        assertFalse(VideoRecoveryPolicy.isCallbackCurrent(t1, t1, "songB", "songA", 3, 3, released = false))
+        assertFalse(VideoRecoveryPolicy.isCallbackCurrent(t1, t1, "songA", "songA", 4, 3, released = false))
+        assertFalse(VideoRecoveryPolicy.isCallbackCurrent(t1, t1, "songA", "songA", 3, 3, released = true))
+
+        assertTrue(VideoRecoveryPolicy.isSameDeadSource(setOf("https://cdn/a"), setOf("https://cdn/a")))
+        assertFalse(VideoRecoveryPolicy.isSameDeadSource(setOf("https://cdn/a"), setOf("https://cdn/b")))
+    }
 }

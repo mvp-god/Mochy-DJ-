@@ -10,8 +10,8 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 | A2 | implemented (checkpoint 5) |
 | A3 | implemented (checkpoint 5) |
 | A4 | implemented (checkpoint 5) |
-| B1 | in progress |
-| B2 | not started |
+| B1 | implemented (checkpoint 6) |
+| B2 | in progress |
 | B3 | not started |
 | Release | NOT launched (only after A and B complete) |
 
@@ -34,4 +34,11 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
   - `python3 scripts/validate_lyra_bank_358.py` -> PASS (4,800 unique IDs, normalized phrases, idea pairs, daypart distribution).
   - JVM JUnit4 (`K2JVMCompiler` 1.9.22 + `JUnitCore`): `QoreSessionTempoTest`, `QoreLiveWindowPolicyTest`, `HourScheduleRecoveryTest`, `DjExitLyraRecoveryTest`, `LyraEditorialBankTest`, `LyraEditorialDurationTest` -> **PASS (45 tests, 0 failures)**.
   - Full Android/Gradle suite (`:app:testArm64FossDebugUnitTest`): NOT RUN locally (no Gradle network access in VM; runs in GitHub Actions at release).
-- **Next concrete change**: Objective B1 (`YouTubeVideoSession`, `YouTubeVideoBackground`, `VideoRecoveryPolicy`, `VisualPlaybackCheckpoint`, `VisualPlaybackDiagnostics`) independent full-video continuity & bounded recovery.
+## Checkpoint 6 — Objective B1 complete
+- **B1 (`VideoRecoveryPolicy.kt`, `VisualPlaybackDiagnostics.kt`, `YouTubeVideoLookup.kt`, `YouTubeVideoSession.kt`, `YouTubeVideoSurface.kt`)**:
+  - Preserved independent 1.0x silent full-video clock (`0` audio-driven seeks), visual checkpoint saved before error transitions, and last frame retained on attached `SurfaceTexture` across recoverable hiccups.
+  - Added `VideoRecoveryPolicy.classifyError` distinguishing recoverable network errors, CDN URL renewal (`403`/`410` -> invalidates `YouTubeVideoUrlCache.invalidateVideo`), decoder downshift (`stepDown`), and terminal errors (`401`/`404`/`451`/unsupported container/DRM -> immediate clean fallback to Canvas/cover without reload loops).
+  - Guarded against reloading identical dead CDN URLs (`isSameDeadSource`), avoided restarting healthy independent loads (`shouldReuseHealthyIndependent`), discarded late callbacks from previous songs/epochs (`isCallbackCurrent`), and verified frame/position progress 1.8 s after recovery (`progressedAfterRecovery`).
+- **Tests executed locally (REAL results)**:
+  - JVM JUnit4: `VideoRecoveryPolicyTest` -> **PASS (28 tests, 0 failures)**.
+- **Next concrete change**: Objective B2 Smart Canvas 8-second auto mode (`SmartCanvasPolicy.kt`, `SignaturePlayerPolicy.kt`, `CanvasArtworkPlayer.kt`, `MorphingCover.kt`).

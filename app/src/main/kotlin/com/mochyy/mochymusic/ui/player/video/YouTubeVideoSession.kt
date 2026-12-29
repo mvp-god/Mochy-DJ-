@@ -105,6 +105,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         private set
     var recoveryExhausted by mutableStateOf(false)
         private set
+    var terminalFailed by mutableStateOf(false)
+        private set
 
     // the sizes this video comes in (1080 for 1080p), biggest first
     var sizes by mutableStateOf(emptyList<Int>())
@@ -152,6 +154,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var lastHardSeek = 0L
     private var lastSongTarget: Long? = null
     private var lastSyncSampleAt = 0L
+    private var lastGoodVisualPositionMs = 0L
+    private var currentWasRetry = false
+    private var renderedFrameCounter = 0
     // Commands posted by a closing player or stale resolver must not cross a handoff.
     @Volatile private var driverOwner: Any? = null
     private var playerDriver: Any? = null
@@ -196,8 +201,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun saveVisualPosition() {
         val key = visualKey ?: return
-        val p = player ?: return
-        independentCheckpoints.save(key, p.currentPosition)
+        val p = player
+        val pos = if (p != null && p.currentPosition > 0L) p.currentPosition else lastGoodVisualPositionMs
+        lastGoodVisualPositionMs = pos.coerceAtLeast(0L)
+        independentCheckpoints.save(key, lastGoodVisualPositionMs)
     }
 
     private fun applyIndependentPlayback(p: ExoPlayer) {
@@ -249,43 +256,110 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width <= 0 || videoSize.height <= 0) return
+            val token = playerDriver
+            val song = attemptSongId
+            val epoch = frameEpoch
+            if (!VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) {
+                VisualPlaybackDiagnostics.lateCallbackDiscarded()
+                return
+            }
             val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             val lines = streams?.let { s -> (s.tracks + s.sharpTracks).firstOrNull { it.width == videoSize.width && it.height == videoSize.height } }
                 ?.lines ?: videoLines(videoSize.width, videoSize.height)
             VisualPlaybackDiagnostics.resolution(lines)
             main.post {
-                aspect = ratio
-                playingLines = lines
+                if (VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) {
+                    aspect = ratio
+                    playingLines = lines
+                } else VisualPlaybackDiagnostics.lateCallbackDiscarded()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val token = playerDriver
+            val song = attemptSongId
+            val callbackEpoch = frameEpoch
+            if (!VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, callbackEpoch, released)) {
+                VisualPlaybackDiagnostics.lateCallbackDiscarded()
+                return
+            }
+            // Preserve the last good visual clock before any error transitions or reloads.
+            saveVisualPosition()
             val decoderError = isDecoderError(error)
+            val httpStatus = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
             VisualPlaybackDiagnostics.playerError(decoder = decoderError,
-                network = error.errorCode in 2001..2004)
+                network = error.errorCode in 2000..2004)
             // Keep the last frame on the same attached texture while recovery is bounded.
             invalidateFrame(keepVisible = owner != null)
-            // fresh links won't help a decoder that can't take this size, a smaller one usually plays
-            if (decoderError && stepDown()) return
-            val token = playerDriver
-            val epoch = frameEpoch
-            main.post { if (token != null && epoch == frameEpoch) requestRecovery(token) }
+            val newEpoch = frameEpoch
+            val canDownshift = decoderError && canStepDownNow()
+            val disposition = VideoRecoveryPolicy.classifyError(error.errorCode, httpStatus, canDownshift)
+            if (disposition == VideoRecoveryPolicy.ErrorDisposition.STEP_DOWN_OR_TERMINAL && stepDown()) return
+            if (disposition == VideoRecoveryPolicy.ErrorDisposition.TERMINAL ||
+                disposition == VideoRecoveryPolicy.ErrorDisposition.STEP_DOWN_OR_TERMINAL) {
+                VisualPlaybackDiagnostics.terminalError()
+                com.mochyy.mochymusic.ui.player.YouTubeVideoUrlCache.invalidateVideo(videoId)
+                main.post {
+                    if (token != null && VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, newEpoch, released)) {
+                        terminalFailed = true
+                        stopAfterRecovery(token)
+                    } else VisualPlaybackDiagnostics.lateCallbackDiscarded()
+                }
+                return
+            }
+            if (disposition == VideoRecoveryPolicy.ErrorDisposition.RENEW_SOURCE) {
+                com.mochyy.mochymusic.ui.player.YouTubeVideoUrlCache.invalidateVideo(videoId)
+            }
+            main.post {
+                if (token != null && VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, newEpoch, released)) {
+                    requestRecovery(token)
+                } else VisualPlaybackDiagnostics.lateCallbackDiscarded()
+            }
         }
     }
 
     private val frameWatch = object : AnalyticsListener {
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
             // A late callback for a removed texture or previous source is not a valid new frame.
-            if (output !== frameSurface || renderTimeMs < frameNotBeforeMs || released || driverOwner == null) return
+            if (output !== frameSurface || renderTimeMs < frameNotBeforeMs || released || driverOwner == null) {
+                VisualPlaybackDiagnostics.lateCallbackDiscarded()
+                return
+            }
             val epoch = frameEpoch
             val token = playerDriver ?: return
+            val song = attemptSongId
+            renderedFrameCounter++
+            val framesAtFirst = renderedFrameCounter
+            val posAtFirst = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            if (posAtFirst > 0L) lastGoodVisualPositionMs = posAtFirst
+            val verifyRetry = currentWasRetry
             endedRestartAttempted = false
             main.post {
-                if (epoch == frameEpoch && ownsDriver(token)) {
+                if (VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) {
                     frameDriver = token
                     hasFrame = true
                     failures = 0
-                }
+                } else VisualPlaybackDiagnostics.lateCallbackDiscarded()
+            }
+            if (verifyRetry) {
+                handler.postDelayed({
+                    if (!VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) return@postDelayed
+                    val p = player ?: return@postDelayed
+                    if (!p.playWhenReady || owner == null) return@postDelayed
+                    val posNow = p.currentPosition.coerceAtLeast(0L)
+                    if (posNow > 0L) lastGoodVisualPositionMs = posNow
+                    val duration = streams?.durationMs?.takeIf { it > 0L } ?: p.duration
+                    if (VideoRecoveryPolicy.progressedAfterRecovery(posAtFirst, posNow, renderedFrameCounter - framesAtFirst, duration)) {
+                        currentWasRetry = false
+                        VisualPlaybackDiagnostics.verifiedRecovery()
+                    } else {
+                        main.post {
+                            if (VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) {
+                                requestRecovery(token, watchdog = true)
+                            }
+                        }
+                    }
+                }, VideoRecoveryPolicy.PostRecoveryProgressWindowMs)
             }
         }
 
@@ -299,6 +373,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     // Called on the main thread by the driver/watchdog; the extra terminal count stops refreshes.
     internal fun resetRecoveryForVisibleSession() {
         recoveryExhausted = false
+        terminalFailed = false
         failures = 0
     }
 
@@ -356,21 +431,37 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             val sameVisual = visualKey != null && visualKey == previousKey
             val keyChanged = visualKey != previousKey
             if (keyChanged) saveVisualPosition()
-            val visualPosition = if (sameVisual && hadPlayer) p.currentPosition else
-                visualKey?.let(independentCheckpoints::position) ?: 0L
+            val livePos = p.currentPosition.coerceAtLeast(0L)
+            val visualPosition = when {
+                sameVisual && hadPlayer && livePos > 0L -> livePos.also { lastGoodVisualPositionMs = it }
+                sameVisual && lastGoodVisualPositionMs > 0L -> lastGoodVisualPositionMs
+                else -> (visualKey?.let(independentCheckpoints::position) ?: 0L).also { lastGoodVisualPositionMs = it }
+            }
             this.visualKey = visualKey
             independentPlaying = visualKey != null && playIndependent
             if (visualKey != null) applyIndependentPlayback(p)
             // Identical streams are reusable while healthy, but not after a playback error.
-            val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
+            val reusable = p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED && p.playerError == null
             val sameSource = this.streams?.let { old ->
                 old.tracks == streams.tracks && old.sharpTracks == streams.sharpTracks && old.headers == streams.headers
             } == true
-            if (!VideoRecoveryPolicy.needsReload(retry, newAttempt || !sameSource,
+            if (VideoRecoveryPolicy.shouldReuseHealthyIndependent(sameVisual, hadPlayer, reusable, p.playerError != null, sameSource, retry) ||
+                !VideoRecoveryPolicy.needsReload(retry, newAttempt || !sameSource,
                     reusable, newAttempt, hadFrame && p.playbackState == Player.STATE_READY)) {
                 this.streams = streams
+                if (p.playbackState == Player.STATE_READY && p.videoFormat != null && owner != null) {
+                    val epoch = frameEpoch
+                    val song = attemptSongId
+                    main.post {
+                        if (VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, epoch, released)) {
+                            frameDriver = token
+                            hasFrame = true
+                        }
+                    }
+                }
                 return@post
             }
+            currentWasRetry = retry
             VisualPlaybackDiagnostics.load(independent = visualKey != null, retry = retry,
                 restored = visualKey != null && visualPosition > 0L)
             this.streams = streams
@@ -460,7 +551,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
 
     private fun showOn(texture: SurfaceTexture) {
         if (owner === texture) return
-        invalidateFrame()
+        val healthySamePlayer = player?.let { it.playbackState == Player.STATE_READY && it.playerError == null } == true
+        invalidateFrame(keepVisible = healthySamePlayer && owner != null)
         owner = texture
         frameSurface = surfaces[texture]
         surfaces[texture]?.let { player?.setVideoSurface(it) }
@@ -514,6 +606,13 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+
+    private fun canStepDownNow(): Boolean {
+        val s = streams ?: return false
+        if (s.isExpired) return false
+        val playing = s.trackFor(capLines())?.lines ?: return false
+        return s.sizes.any { it in SmallestStepDown until playing }
+    }
 
     // one size down from what's playing, picked up where the picture was; false with nothing smaller to go to
     private fun stepDown(): Boolean {

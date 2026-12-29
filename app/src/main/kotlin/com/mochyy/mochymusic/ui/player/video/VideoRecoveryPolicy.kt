@@ -77,6 +77,77 @@ internal object VideoRecoveryPolicy {
         durationMs > 0L && targetMs < (durationMs - EndToleranceMs).coerceAtLeast(1L)
 
     fun nextFailure(current: Int): Int = (current + 1).coerceAtMost(MaxRefreshes + 1)
+
+    const val PostRecoveryProgressWindowMs = 1_800L
+
+    enum class ErrorDisposition {
+        RECOVERABLE_NETWORK,
+        RENEW_SOURCE,
+        STEP_DOWN_OR_TERMINAL,
+        TERMINAL,
+    }
+
+    /** Distinguishes transient network hiccups, expired CDN URLs, decoder downshifts, and terminal failures. */
+    fun classifyError(errorCode: Int, httpStatusCode: Int? = null, canStepDown: Boolean = false): ErrorDisposition {
+        // Decoder init/query/exceeds/unsupported (Media3 4001..4005)
+        if (errorCode in 4001..4005) {
+            return if (canStepDown) ErrorDisposition.STEP_DOWN_OR_TERMINAL else ErrorDisposition.TERMINAL
+        }
+        // Container/manifest parsing unsupported or malformed (3001..3004) or DRM (6000..6008)
+        if (errorCode in 3001..3004 || errorCode in 6000..6008) return ErrorDisposition.TERMINAL
+        // Invalid content type (2003) or file not found (2005)
+        if (errorCode == 2003 || errorCode == 2005) return ErrorDisposition.TERMINAL
+        if (httpStatusCode != null || errorCode == 2004) {
+            return when (httpStatusCode) {
+                403, 410, null -> ErrorDisposition.RENEW_SOURCE
+                400, 401, 404, 451 -> ErrorDisposition.TERMINAL
+                408, 429, in 500..599 -> ErrorDisposition.RECOVERABLE_NETWORK
+                else -> if (httpStatusCode in 400..499) ErrorDisposition.TERMINAL else ErrorDisposition.RECOVERABLE_NETWORK
+            }
+        }
+        return ErrorDisposition.RECOVERABLE_NETWORK
+    }
+
+    /** Healthy same-key independent video reattachment must not rebuild MediaSource or reset playback. */
+    fun shouldReuseHealthyIndependent(
+        sameVisualKey: Boolean,
+        hasPlayer: Boolean,
+        reusableState: Boolean,
+        hasPlayerError: Boolean,
+        sameSource: Boolean,
+        retry: Boolean,
+    ): Boolean = sameVisualKey && hasPlayer && reusableState && !hasPlayerError && sameSource && !retry
+
+    /** Verifies frames or playback clock actually advance after a recovery reload. */
+    fun progressedAfterRecovery(
+        positionBeforeMs: Long,
+        positionAfterMs: Long,
+        framesRenderedDelta: Int,
+        durationMs: Long,
+    ): Boolean {
+        if (framesRenderedDelta > 0) return true
+        if (positionAfterMs > positionBeforeMs + 40L) return true
+        if (durationMs > 0L && positionBeforeMs >= durationMs - 1_500L && positionAfterMs in 0L until positionBeforeMs) {
+            return true
+        }
+        return false
+    }
+
+    /** Rejects late callbacks from another song, superseded driver lease, or stale load epoch. */
+    fun isCallbackCurrent(
+        activeToken: Any?,
+        callbackToken: Any?,
+        activeSongId: String?,
+        callbackSongId: String?,
+        activeEpoch: Int,
+        callbackEpoch: Int,
+        released: Boolean,
+    ): Boolean = !released && activeToken != null && activeToken === callbackToken &&
+        activeSongId != null && activeSongId == callbackSongId && activeEpoch == callbackEpoch
+
+    /** Detects when a stream refresh returned the exact same broken CDN URLs. */
+    fun isSameDeadSource(previousUrls: Set<String>, candidateUrls: Set<String>): Boolean =
+        previousUrls.isNotEmpty() && previousUrls == candidateUrls
 }
 
 /** A delayed match may be accepted at startup, a user seek/pause, or when close enough
