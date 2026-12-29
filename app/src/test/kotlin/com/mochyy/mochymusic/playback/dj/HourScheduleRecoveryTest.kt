@@ -2,7 +2,6 @@ package com.mochyy.mochymusic.playback.dj
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,7 +62,8 @@ class HourScheduleRecoveryTest {
         // Wall-clock jumps are treated as clock changes (reset), so nothing is queued.
         assertNull(s.pendingClockSlot())
         now += 1000; wall += 1000
-        assertFalse(s.tick(now, wall, true, true, interval, true, true))
-        assertNotNull(HourSchedule.intervals.firstOrNull { it == 5 })
+        // Only the freshly crossed slot can be recovered (single event, never the four earlier ones).
+        assertTrue(s.tick(now, wall, true, true, interval, true, true))
+        assertEquals(HourSchedule.clockSlot(wall, interval), s.pendingClockSlot())
     }
 }
