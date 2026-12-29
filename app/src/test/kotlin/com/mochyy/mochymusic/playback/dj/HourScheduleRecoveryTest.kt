@@ -31,7 +31,7 @@ class HourScheduleRecoveryTest {
         now += 1000; wall += 1000
         s.tick(now, wall, true, true, interval, true, true)
         now += 2000; wall += 2000 // crosses boundary with no intent
-        assertFalse(s.tick(now, wall, false, true, interval, true, false))
+        assertFalse(s.tick(now, wall, false, true, interval, true, false, recoverTransientGap = true))
         assertNull(s.pendingClockSlot())
         now += 4000; wall += 4000 // intent back 5 s after the boundary
         assertTrue(s.tick(now, wall, true, true, interval, true, true))
@@ -44,7 +44,7 @@ class HourScheduleRecoveryTest {
         var wall = nextSlot - 2_000L
         s.tick(now, wall, true, true, interval, true, true)
         now += 2500; wall += 2500
-        s.tick(now, wall, false, true, interval, true, false)
+        s.tick(now, wall, false, true, interval, true, false, recoverTransientGap = true)
         now += HourSchedule.LateSlotGraceMs + 5_000L; wall += HourSchedule.LateSlotGraceMs + 5_000L
         assertFalse(s.tick(now, wall, true, true, interval, true, true))
         assertNull(s.pendingClockSlot())
@@ -54,10 +54,10 @@ class HourScheduleRecoveryTest {
         val s = HourSchedule(240_000L)
         var now = 0L
         var wall = nextSlot - 1_000L
-        s.tick(now, wall, true, true, interval, true, false)
+        s.tick(now, wall, true, true, interval, true, false, recoverTransientGap = true)
         repeat(4) {
             now += interval * 60_000L; wall += interval * 60_000L
-            s.tick(now, wall, true, true, interval, true, false)
+            s.tick(now, wall, true, true, interval, true, false, recoverTransientGap = true)
         }
         // Wall-clock jumps are treated as clock changes (reset), so nothing is queued.
         assertNull(s.pendingClockSlot())
@@ -72,13 +72,23 @@ class HourScheduleRecoveryTest {
         s.tick(0L, nextSlot - 1000L, true, true, interval, true)
         assertTrue(s.tick(1000L, nextSlot, true, true, interval, true))
         s.failed(1000L)
-        assertFalse(s.tick(2000L, nextSlot + 1000L, false, true, interval, true, false))
+        assertFalse(s.tick(2000L, nextSlot + 1000L, false, true, interval, true, false, recoverTransientGap = true))
         assertNull(s.pendingClockSlot())
         assertFalse(s.tick(4000L, nextSlot + 3000L, true, true, interval, true))
         assertTrue(s.tick(6000L, nextSlot + 5000L, true, true, interval, true))
         assertEquals(nextSlot, s.pendingClockSlot())
         s.consumed()
         assertFalse(s.tick(7000L, nextSlot + 6000L, true, true, interval, true))
+    }
+
+    @Test fun realPauseAfterTransientGapCancelsRecovery() {
+        val s = HourSchedule()
+        s.tick(0L, nextSlot - 1000L, true, true, interval, true)
+        assertFalse(s.tick(1000L, nextSlot, false, true, interval, true, false, recoverTransientGap = true))
+        s.cancelForUserPause()
+        assertFalse(s.tick(2000L, nextSlot + 1000L, false, true, interval, true, false))
+        assertFalse(s.tick(3000L, nextSlot + 2000L, true, true, interval, true))
+        assertNull(s.pendingClockSlot())
     }
 
     @Test fun fourHoursWithFortyEightSlotsHandoffsAndRetry() {
@@ -98,7 +108,7 @@ class HourScheduleRecoveryTest {
                 1L -> age in 1000L..4000L
                 else -> false
             }
-            if (!s.tick(now, wall, !interrupted, true, interval, true, !interrupted)) continue
+            if (!s.tick(now, wall, !interrupted, true, interval, true, !interrupted, recoverTransientGap = interrupted)) continue
             val due = requireNotNull(s.pendingClockSlot())
             if (number % 4L == 1L && failed.add(due)) s.failed(now)
             else {

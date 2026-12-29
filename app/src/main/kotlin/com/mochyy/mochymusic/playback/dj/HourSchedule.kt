@@ -8,6 +8,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     private var previousNow: Long? = null
     private var previousPlaying = false
     private var previousIntent = false
+    private var previousTransientGap = false
     private var slot: Long? = null
     private var zone: String? = null
     private var lastWall: Long? = null
@@ -19,7 +20,9 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     /** 3.5.9: a slot boundary crossed while listening intent was briefly absent; recovered inside [LateSlotGraceMs]. */
     private var missedSlot: Long? = null
 
-    fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean, keepPending: Boolean = playing): Boolean {
+    fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean, keepPending: Boolean = playing, recoverTransientGap: Boolean = false): Boolean {
+        // Only a positively identified handoff can recover a slot after lost intent.
+        // A real user pause is the default and cancels pending/missed slots.
         if (!enabled) { reset(); return false }
         val interval = minutes.takeIf { it in intervals } ?: 30
         val newConfig = interval to clock
@@ -38,12 +41,14 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
             previousNow = now
             previousPlaying = playing
             previousIntent = keepPending
+            previousTransientGap = !keepPending && recoverTransientGap
             return false
         }
         val delta = previousNow?.let { (now - it).coerceIn(0L, 2000L) } ?: 0L
         previousNow = now
         lastWall = wall
         if (clock) {
+            if (!keepPending && !recoverTransientGap) { clearDue(); missedSlot = null }
             if (!previousIntent && dueSlot?.let { wall - it !in 0 until LateSlotGraceMs } == true) clearDue()
             if (nextSlot != slot) {
                 // A backwards clock correction is not a new announcement.
@@ -51,7 +56,8 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
                     wall - nextSlot < 60_000L) {
                     clearDue()
                     markDue(now - (wall - nextSlot), nextSlot)
-                } else if (slot != null && nextSlot != null && nextSlot > slot!!) {
+                } else if ((recoverTransientGap || (keepPending && previousTransientGap)) &&
+                    slot != null && nextSlot != null && nextSlot > slot!!) {
                     missedSlot = nextSlot
                 }
                 slot = nextSlot
@@ -77,10 +83,11 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         }
         previousPlaying = playing
         previousIntent = keepPending
+        previousTransientGap = !keepPending && recoverTransientGap
         // Brief route/focus/queue handoffs may temporarily withdraw listening intent
         // AFTER a clock slot became due. Preserve its original age and retry budget.
         if (dueAt?.let { now - it >= pendingWindowMs } == true ||
-            !keepPending && (!clock || dueSlot?.let { wall - it in 0 until LateSlotGraceMs } != true)) clearDue()
+            !keepPending && (!recoverTransientGap || !clock || dueSlot?.let { wall - it in 0 until LateSlotGraceMs } != true)) clearDue()
         return pending(now)
     }
 
@@ -88,6 +95,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     fun pending(now: Long): Boolean = previousIntent && dueAt?.let { now - it in 0 until pendingWindowMs && now >= retryAt && failures < 3 } == true
     fun pendingAge(now: Long): Long = dueAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
     fun consumed() = clearDue()
+    fun cancelForUserPause() { clearDue(); missedSlot = null; previousIntent = false; previousTransientGap = false }
     fun failed(now: Long, providerRetryAt: Long? = null) { failures++; retryAt = maxOf(now + 5000L, providerRetryAt ?: 0L); if (failures >= 3) clearDue() }
     fun deferUntil(until: Long) { if (dueAt != null) retryAt = maxOf(retryAt, until) }
     private fun markDue(now: Long, wallSlot: Long? = null) {
@@ -96,7 +104,7 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         dueAt = now; dueSlot = wallSlot; retryAt = now; failures = 0
     }
     private fun clearDue() { dueAt = null; dueSlot = null; retryAt = 0L; failures = 0 }
-    fun reset() { missedSlot = null; config = null; previousNow = null; previousPlaying = false; previousIntent = false; slot = null; zone = null; lastWall = null; elapsed = 0; clearDue() }
+    fun reset() { missedSlot = null; config = null; previousNow = null; previousPlaying = false; previousIntent = false; previousTransientGap = false; slot = null; zone = null; lastWall = null; elapsed = 0; clearDue() }
 
     companion object {
         val intervals = listOf(5, 10, 15, 20, 30, 60)

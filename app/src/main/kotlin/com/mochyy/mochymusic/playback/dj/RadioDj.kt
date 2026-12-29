@@ -386,6 +386,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var explicitResume: String? = null
 
     fun userPaused(entry: String?) {
+        hours.cancelForUserPause()
         explicitPause = entry?.let { it to SystemClock.elapsedRealtime() }
         explicitPauseDay = if (entry != null) Calendar.getInstance().get(Calendar.DAY_OF_YEAR) else -1
         explicitResume = null
@@ -799,7 +800,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             FmSmartScheduler.PlaybackChange.NONE -> Unit
         }
         val hourPending = hours.tick(now, clockWall, enabled && player?.isPlaying == true,
-            clockEnabled, clockInterval, clockAligned, keepPending = enabled && playbackSession)
+            clockEnabled, clockInterval, clockAligned, keepPending = enabled && playbackSession,
+            recoverTransientGap = enabled && !playbackSession && key != null && explicitPause == null &&
+                player?.playWhenReady == true &&
+                (isTransition || transportBlock == "Fundido de pistas"))
         val dueClockSlot = hours.pendingClockSlot()
         if (dueClockSlot != null && !LyraTimeSync.isSlotValidForDjClock(dueClockSlot, clockWall)) {
             hours.consumed()
