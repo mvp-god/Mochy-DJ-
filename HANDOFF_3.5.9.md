@@ -42,3 +42,9 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 - **Tests executed locally (REAL results)**:
   - JVM JUnit4: `VideoRecoveryPolicyTest` -> **PASS (28 tests, 0 failures)**.
 - **Next concrete change**: Objective B2 Smart Canvas 8-second auto mode (`SmartCanvasPolicy.kt`, `SignaturePlayerPolicy.kt`, `CanvasArtworkPlayer.kt`, `MorphingCover.kt`).
+
+## Codex continuation — editorial checkpoint
+Remote checkpoint 9702c051dd4c84415b9b6bac55930221e1686502 verified before work. Refined song/temporal and greeting phrasing in the active TSV without changing any of the 4800 editorial metadata records; context/fact/weather unchanged from official base. Added scripts/validate_lyra_bank_359.py.
+- Local PASS: python3 scripts/validate_lyra_bank_359.py --base ../audit359/base_lyra.tsv (both 3.5.8 banks also validated).
+- With two-word artist/title and 28 combined metadata characters: song/temporal median 8 words, p95 10; estimated median 3.47 s, <=4 s 94.2% song / 91.9% temporal. Greeting median 5.40 s, p95 6.47 s; these are text estimates, not recorded audio.
+- JVM/Android full suite NOT RUN, no Fish API calls. Release NOT launched. A/B1 audit and B2/B3 pending integration.
