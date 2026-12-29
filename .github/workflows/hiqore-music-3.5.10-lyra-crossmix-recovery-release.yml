@@ -148,7 +148,7 @@ jobs:
       - name: Validate active Lyra Voice Intelligence 2.0 bank
         run: |
           python3 scripts/validate_lyra_bank_358.py
-          python3 scripts/validate_lyra_bank_359.py
+          python3 scripts/validate_lyra_bank_3510.py
       - name: Preserve original 11 WAV drops and independent base
         run: |
           python3 - <<'PY'
