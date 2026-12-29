@@ -58,6 +58,17 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val (smart, setSmart) = rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
     val (high, setHigh) = rememberPreference(SmartCanvasHighQualityKey, defaultValue = false)
+    val (durationSecStored, setDurationSec) = rememberPreference(
+        com.mochyy.mochymusic.ui.player.SmartCanvasDurationSecondsKey,
+        defaultValue = 8,
+    )
+    val durationOption = SmartCanvasPolicy.DurationOption.fromSeconds(durationSecStored)
+    val requestedMs = durationOption.ms
+    val (backdropStored, setBackdropStored) = rememberPreference(
+        com.mochyy.mochymusic.ui.player.SignatureBackdropModeKey,
+        com.mochyy.mochymusic.ui.player.SignatureBackdropMode.AUTO.name,
+    )
+    val backdropMode = com.mochyy.mochymusic.ui.player.SignatureBackdropMode.stored(backdropStored)
     val keep by rememberPreference(KeepCanvasesKey, defaultValue = true)
     val appearance = com.mochyy.mochymusic.ui.theme.LocalQoreAppearance.current
     val saving = rememberDataSaverActive()
@@ -94,7 +105,7 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
             CanvasVideoCache.fullyCached(context, source.url, source.mime)
         }
     }
-    val preview = source?.takeIf { permitted && cached && !failed && smart }
+    val preview = source?.takeIf { permitted && cached && !failed && smart && backdropMode.wantsCanvas }
     DisposableEffect(preview) {
         SmartCanvasPreview.active = preview != null
         onDispose { SmartCanvasPreview.active = false }
@@ -105,13 +116,46 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
             Text(stringResource(R.string.smart_canvas_title), color = Color.White,
                 fontFamily = InterFontFamily, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            QualityRow(title = stringResource(R.string.smart_canvas_automatic),
-                description = stringResource(R.string.smart_canvas_automatic_description),
-                selected = smart, onClick = { setSmart(true) })
+            QualityRow(
+                title = stringResource(R.string.smart_canvas_no_video),
+                description = stringResource(R.string.smart_canvas_no_video_description),
+                selected = backdropMode == com.mochyy.mochymusic.ui.player.SignatureBackdropMode.COVER,
+                onClick = { setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.COVER.name) },
+            )
             Spacer(Modifier.height(8.dp))
-            QualityRow(title = stringResource(R.string.smart_canvas_original),
+            SmartCanvasPolicy.DurationOption.entries.forEach { opt ->
+                QualityRow(
+                    title = stringResource(R.string.smart_canvas_duration_option, opt.seconds),
+                    description = stringResource(R.string.smart_canvas_automatic_description),
+                    selected = backdropMode.wantsCanvas && smart && durationOption == opt,
+                    onClick = {
+                        if (!backdropMode.wantsCanvas) {
+                            setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
+                        }
+                        setSmart(true)
+                        setDurationSec(opt.seconds)
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            QualityRow(
+                title = stringResource(R.string.smart_canvas_original),
                 description = stringResource(R.string.smart_canvas_original_description),
-                selected = !smart, onClick = { setSmart(false) })
+                selected = backdropMode.wantsCanvas && !smart,
+                onClick = {
+                    if (!backdropMode.wantsCanvas) {
+                        setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
+                    }
+                    setSmart(false)
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            QualityRow(
+                title = stringResource(R.string.smart_canvas_full_video),
+                description = stringResource(R.string.smart_canvas_full_video_description),
+                selected = backdropMode == com.mochyy.mochymusic.ui.player.SignatureBackdropMode.VIDEO,
+                onClick = { setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.VIDEO.name) },
+            )
             Spacer(Modifier.height(8.dp))
             QualityRow(title = stringResource(R.string.smart_canvas_high),
                 description = stringResource(R.string.smart_canvas_high_description),
@@ -119,15 +163,16 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
             if (preview == null) {
                 Text(stringResource(R.string.smart_canvas_unavailable), color = Color.White)
             } else {
-                val max = (preview.durationMs - SmartCanvasPolicy.DurationMs).coerceAtLeast(0L)
-                val initial = remember(preview, SmartCanvasStore.revision) {
-                    SmartCanvasStore.load(context, preview)?.startMs
-                        ?: SmartCanvasPreview.automaticClip?.takeIf { it.first == preview }?.second?.startMs
+                val effectiveLen = minOf(requestedMs, preview.durationMs)
+                val max = (preview.durationMs - effectiveLen).coerceAtLeast(0L)
+                val initial = remember(preview, requestedMs, SmartCanvasStore.revision) {
+                    SmartCanvasStore.load(context, preview, requestedMs)?.startMs
+                        ?: SmartCanvasPreview.automaticClip?.takeIf { it.first == preview }?.second?.startMs?.coerceIn(0L, max)
                         ?: (preview.durationMs * .30).toLong().coerceIn(0L, max)
                 }
-                var slider by remember(preview, initial) { mutableFloatStateOf(initial.toFloat()) }
-                var previewStart by remember(preview, initial) { mutableLongStateOf(initial) }
-                val range = SmartCanvasPolicy.clip(preview.durationMs, previewStart)!!
+                var slider by remember(preview, requestedMs, initial) { mutableFloatStateOf(initial.toFloat()) }
+                var previewStart by remember(preview, requestedMs, initial) { mutableLongStateOf(initial) }
+                val range = SmartCanvasPolicy.clip(preview.durationMs, previewStart, requestedMs)!!
                 Text(stringResource(R.string.smart_canvas_manual), color = Color.White)
                 Box(Modifier.fillMaxWidth().height(140.dp)) {
                     val primary = preview.url.takeIf { canvasMimeType(it) == preview.mime }
@@ -136,12 +181,12 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
                         previewStartMs = range.startMs, previewEndMs = range.endMs,
                         onFailure = { failed = true })
                 }
-                val displayed = SmartCanvasPolicy.clip(preview.durationMs, slider.toLong())!!
+                val displayed = SmartCanvasPolicy.clip(preview.durationMs, slider.toLong(), requestedMs)!!
                 Text(stringResource(R.string.smart_canvas_range, displayed.startMs / 1000.0, displayed.endMs / 1000.0),
                     color = Color.White)
                 if (max > 0) Slider(value = slider, onValueChange = { slider = it },
                     onValueChangeFinished = { previewStart = slider.toLong() }, valueRange = 0f..max.toFloat())
-                Button(onClick = { SmartCanvasStore.save(context, preview, slider.toLong()); close() }) {
+                Button(onClick = { SmartCanvasStore.save(context, preview, slider.toLong(), requestedMs); close() }) {
                     Text(stringResource(R.string.smart_canvas_save))
                 }
             }

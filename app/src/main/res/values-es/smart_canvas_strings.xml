@@ -11,4 +11,9 @@
     <string name="smart_canvas_reset">Restablecer automático</string>
     <string name="smart_canvas_high">Permitir 1080p cuando el rendimiento lo permita</string>
     <string name="smart_canvas_high_description">720p en los demás casos; Canvas original como alternativa.</string>
+    <string name="smart_canvas_duration_option">Canvas inteligente · %1$d segundos</string>
+    <string name="smart_canvas_no_video">Sin video (carátula)</string>
+    <string name="smart_canvas_no_video_description">Muestra la carátula estática sin video de fondo.</string>
+    <string name="smart_canvas_full_video">Video completo</string>
+    <string name="smart_canvas_full_video_description">Fondo de video independiente y silencioso sin alterar el audio.</string>
 </resources>

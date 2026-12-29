@@ -11,4 +11,9 @@
     <string name="smart_canvas_reset">Reset to automatic</string>
     <string name="smart_canvas_high">Allow 1080p when performance permits</string>
     <string name="smart_canvas_high_description">720p otherwise; original Canvas is the fallback.</string>
+    <string name="smart_canvas_duration_option">Smart Canvas · %1$d seconds</string>
+    <string name="smart_canvas_no_video">No video (cover art)</string>
+    <string name="smart_canvas_no_video_description">Show static album artwork without visual video.</string>
+    <string name="smart_canvas_full_video">Full video</string>
+    <string name="smart_canvas_full_video_description">Independent silent video background without altering song playback.</string>
 </resources>

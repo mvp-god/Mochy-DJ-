@@ -149,11 +149,13 @@ fun CanvasArtworkPlayer(
     val currentFailure by rememberUpdatedState(onFailure)
     val smartEnabled by rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
     val smartHighQuality by rememberPreference(SmartCanvasHighQualityKey, defaultValue = false)
+    val smartDurationSeconds by rememberPreference(SmartCanvasDurationSecondsKey, defaultValue = 8)
+    val smartDurationMs = SmartCanvasPolicy.DurationOption.fromSeconds(smartDurationSeconds).ms
     val preview = previewStartMs != null && previewEndMs != null
     val smart = smartTrackId != null && smartEnabled && !preview
     var measuredSource by remember(attempts, attemptIndex, smartTrackId) { mutableStateOf<SmartCanvasSource?>(null) }
-    var autoClip by remember(attempts, attemptIndex, smartTrackId) { mutableStateOf<SmartCanvasPolicy.Clip?>(null) }
-    var clipFailed by remember(attempts, attemptIndex, smartTrackId, smart, previewStartMs, previewEndMs, SmartCanvasStore.revision) { mutableStateOf(false) }
+    var autoClip by remember(attempts, attemptIndex, smartTrackId, smartDurationMs) { mutableStateOf<SmartCanvasPolicy.Clip?>(null) }
+    var clipFailed by remember(attempts, attemptIndex, smartTrackId, smart, smartDurationMs, previewStartMs, previewEndMs, SmartCanvasStore.revision) { mutableStateOf(false) }
     val keepCanvases by rememberPreference(KeepCanvasesKey, defaultValue = true)
     fun constrainedNow(): Boolean {
         val pressure = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.pressure(context)
@@ -167,7 +169,9 @@ fun CanvasArtworkPlayer(
     }
     val highQualityAllowed = smartHighQuality && !constrained && !constrainedNow()
     val source = measuredSource
-    val manual = remember(source, SmartCanvasStore.revision) { source?.let { SmartCanvasStore.load(context, it) } }
+    val manual = remember(source, smartDurationMs, SmartCanvasStore.revision) {
+        source?.let { SmartCanvasStore.load(context, it, smartDurationMs) }
+    }
     val clip = when {
         clipFailed || !keepCanvases -> null
         preview -> SmartCanvasPolicy.Clip(previewStartMs!!, previewEndMs!!)
@@ -407,7 +411,7 @@ fun CanvasArtworkPlayer(
                     measuredSource = current
                     SmartCanvasPreview.source = current
                     if (smart && autoClip == null && !clipFailed) {
-                        autoClip = SmartCanvasPolicy.automatic(snapshot.durationMs, evidence)
+                        autoClip = SmartCanvasPolicy.automatic(snapshot.durationMs, evidence, smartDurationMs)
                         autoClip?.let { SmartCanvasPreview.automaticClip = current to it }
                     }
                 }
