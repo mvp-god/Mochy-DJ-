@@ -34,3 +34,7 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 ## Checkpoint 3 — A3 clock slot recovery
 - `playback/dj/HourSchedule.kt`: a boundary crossed while listening intent was briefly absent is recovered within `LateSlotGraceMs` (20 s) only if still the current slot (never stale/wrong hour, never accumulates). Test: `HourScheduleRecoveryTest`.
 - Tests: NOT RUN. Next: greeting recovery after leaving DJ QORE (`RadioDj` NEW_SESSION/restoreNormalVoice), then A4 TSV.
+
+## Checkpoint 4 — A3 DJ exit recovery
+- `DjAnnouncementGate.restoreAfterDj`, `FmIntelligence.restoreAfterDj`, called from `RadioDj.setDjLive(false)`: unheard announcement/greeting recovers a fresh retry budget; audible ones are never repeated. Test: `DjExitLyraRecoveryTest`. NOT RUN.
+- Next: A4 TSV rewrite (inspect `fm_personality/lyra_4800.tsv`), then A1 audit remainder, B1–B3.

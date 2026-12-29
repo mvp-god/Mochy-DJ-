@@ -42,6 +42,13 @@ internal class DjAnnouncementGate {
         resumeRetryUsed = true
         return true
     }
+    /** Leaving DJ QORE: an unheard announcement gets a fresh budget; an audible one is never repeated. */
+    fun restoreAfterDj() {
+        if (key == null || announced) return
+        attempts = 0
+        retryAt = 0L
+        resumeRetryUsed = false
+    }
     fun wasAnnounced() = announced
     fun exhausted() = attempts >= 3
 }

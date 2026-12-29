@@ -165,6 +165,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             explicitResume = null
             if (active) LyraSpeechRequests.consume(targetMediaId)
             restoreNormalVoice = !active
+            if (!active) { gate.restoreAfterDj(); intelligence.restoreAfterDj() }
             restoredEntry = null
             restoreUntil = 0L
             if (activeClock) cancelStaging()

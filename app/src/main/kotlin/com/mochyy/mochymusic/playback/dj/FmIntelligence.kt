@@ -28,6 +28,13 @@ internal class FmIntelligence(private val rotation: FmPhraseRotation = FmPhraseR
         greetingResumeRetryUsed = true
         return true
     }
+    /** Leaving DJ QORE: an unheard greeting gets a fresh budget; an audible one is never repeated. */
+    fun restoreAfterDj() {
+        if (greeted) return
+        greetingFailures = 0
+        greetingRetryAt = 0L
+        greetingResumeRetryUsed = false
+    }
     fun resetGreeting() {
         greeted = false
         greetingFailures = 0
