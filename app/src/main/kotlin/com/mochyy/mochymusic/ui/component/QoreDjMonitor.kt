@@ -68,6 +68,7 @@ data class DjQoreMonitorSnapshot(
     val dropLayerCounts: QoreDjLayerCounts? = null,
     val fxLayerCounts: QoreDjLayerCounts? = null,
     val beatLayerCounts: QoreDjLayerCounts? = null,
+    val pairDiagnostics: com.mochyy.mochymusic.crossmix.DjPairDiagnostics? = null,
 ) {
     private val mixing get() = phase in setOf(DjSessionPhase.BUILD, DjSessionPhase.RELEASE, DjSessionPhase.DROP, DjSessionPhase.TAIL, DjSessionPhase.SETTLE)
     private fun current(pair: DjQorePair?) = pair?.takeIf {
@@ -96,6 +97,7 @@ data class DjQoreMonitorSnapshot(
                 .append(" fx=").append(countsText(fxLayerCounts))
                 .append(" beat=").append(countsText(beatLayerCounts))
         }
+        pairDiagnostics?.let { append("; ").append(it.privateText()) }
         append("; last preview RMS/peak=").append(levelText(lastPreviewRms)).append("/").append(levelText(lastPreviewPeak))
         append("; blocked=").append(privateReason(blockedReason)).append("; analysis fallback=").append(privateReason(analysisReason))
         append("; history=").append(history.size.coerceIn(0, 16))
@@ -153,7 +155,7 @@ private fun privateReason(reason: String?): String = when (reason) {
     "outgoing_grid_unavailable", "incoming_grid_unavailable", "vocal_unknown", "vocals_unknown", "vocal_safety_unknown",
     "tempo_out_of_range", "incompatible_bpm", "no_safe_local_lock", "tempo_restricted", "tempo_refused", "vocal_or_unmeasured",
     "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF",
-    "boundary_reserved", "track_start", "no_analysis", "vocal_window", "calm_track",
+    "boundary_reserved", "transition_armed", "track_start", "no_analysis", "vocal_window", "calm_track",
     "base_free_running", "preparing_base", "audio_file_unavailable" -> reasonText(reason, false)
     else -> "Other"
 }

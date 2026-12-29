@@ -6542,22 +6542,32 @@ class MusicService :
             // Give the failed CrossMix coroutine time to disarm and restore its speed.
             delay(40)
             val host = CrossmixHost()
-            if (djLive.value.enabled && !crossmixDirector.finishDjTailForFallback(outgoing)) return@launch
-            fun samePair(): Boolean = player === outgoing &&
-                outgoing.currentMediaItem?.mediaId == previousId &&
-                outgoing.nextMediaItemIndex == index && index in 0 until outgoing.mediaItemCount &&
-                outgoing.getMediaItemAt(index).mediaId == nextId &&
-                host.crossmixBlocker(false) == null &&
-                host.customTransition(previousId, nextId) == null &&
-                !crossmixDirector.isArmingOrRunning && !transport.isFading &&
-                secondaryPlayer == null && outgoing.playWhenReady &&
-                audioPass.status.value is AudioPass.Status.Off &&
-                audioOutputs.mixer.value?.bitPerfect != true &&
+            if (djLive.value.enabled && !crossmixDirector.finishDjTailForFallback(outgoing)) {
+                crossmixDirector.recordFallbackOutcome(false, "dj_tail_active")
+                return@launch
+            }
+            fun skipReason(): String? = when {
+                player !== outgoing || outgoing.currentMediaItem?.mediaId != previousId ||
+                    host.nextIndex() != index || index !in 0 until outgoing.mediaItemCount ||
+                    outgoing.getMediaItemAt(index).mediaId != nextId -> "pair_changed"
+                host.crossmixBlocker(false) != null || host.customTransition(previousId, nextId) != null -> "route_or_custom_blocked"
+                crossmixDirector.isArmingOrRunning || transport.isFading || secondaryPlayer != null -> "director_busy"
+                !outgoing.playWhenReady -> "playback_paused"
+                audioPass.status.value !is AudioPass.Status.Off || audioOutputs.mixer.value?.bitPerfect == true -> "protected_route"
                 AdaptiveCrossmixPolicy.duration(outgoing.duration, outgoing.currentPosition,
-                    outgoing.playbackParameters.speed) != null
-            if (!samePair()) return@launch
+                    outgoing.playbackParameters.speed) == null -> "insufficient_runway"
+                else -> null
+            }
+            fun samePair(): Boolean = skipReason() == null
+            skipReason()?.let { reason ->
+                crossmixDirector.recordFallbackOutcome(false, reason)
+                return@launch
+            }
             val candidate = runCatching { host.createIncoming(index, 0L, outgoing.playbackParameters) }.getOrNull()
-                ?: return@launch
+                ?: run {
+                    crossmixDirector.recordFallbackOutcome(false, "fallback_deck_creation_failed")
+                    return@launch
+                }
             var promoted = false
             try {
                 candidate.volume = 0f
@@ -6568,12 +6578,17 @@ class MusicService :
                     samePair() && candidate.playbackState == Player.STATE_READY && candidate.playerError == null
                 } == true
                 if (!ready) {
+                    val reason = skipReason() ?: if (candidate.playerError != null) "fallback_load_error" else "fallback_not_ready"
+                    crossmixDirector.recordFallbackOutcome(false, reason)
                     if (samePair()) crossmixStatus.tryEmit("CrossMix · respaldo sin pista lista; reproducción normal")
                     return@launch
                 }
                 while (samePair() && candidate.playerError == null && AdaptiveCrossmixPolicy.remainingWallMs(outgoing.duration,
                     outgoing.currentPosition, outgoing.playbackParameters.speed) > AdaptiveCrossmixPolicy.MaxMs) delay(100)
-                if (!samePair() || !outgoing.isPlaying) return@launch
+                if (!samePair() || !outgoing.isPlaying) {
+                    crossmixDirector.recordFallbackOutcome(false, skipReason() ?: "outgoing_not_playing")
+                    return@launch
+                }
 
                 // READY at preparation time is not enough if the deck re-buffers later.
                 // Allow recovery only within the existing five-second overlap window,
@@ -6587,13 +6602,20 @@ class MusicService :
                         while (samePair() && launchBlocker() == AdaptiveCrossmixPolicy.LaunchBlocker.NOT_READY) delay(50)
                     }
                 }
-                if (!samePair() || !outgoing.isPlaying) return@launch
+                if (!samePair() || !outgoing.isPlaying) {
+                    crossmixDirector.recordFallbackOutcome(false, skipReason() ?: "outgoing_not_playing")
+                    return@launch
+                }
                 launchBlocker()?.let { blocker ->
+                    crossmixDirector.recordFallbackOutcome(false, "fallback_${blocker.name.lowercase()}")
                     crossmixStatus.tryEmit("CrossMix · respaldo: ${blocker.reason}; reproducción normal")
                     return@launch
                 }
                 val duration = AdaptiveCrossmixPolicy.duration(outgoing.duration,
-                    outgoing.currentPosition, outgoing.playbackParameters.speed) ?: return@launch
+                    outgoing.currentPosition, outgoing.playbackParameters.speed) ?: run {
+                    crossmixDirector.recordFallbackOutcome(false, "insufficient_runway")
+                    return@launch
+                }
                 val djFallback = djLive.value.enabled
                 if (djFallback) {
                     candidate.play()
@@ -6602,13 +6624,17 @@ class MusicService :
                             !candidate.isPlaying) delay(20)
                         samePair() && outgoing.isPlaying && candidate.isPlaying && candidate.playbackState == Player.STATE_READY
                     } == true
-                    if (!playing || !djLive.value.enabled) return@launch
+                    if (!playing || !djLive.value.enabled) {
+                        crossmixDirector.recordFallbackOutcome(false, "fallback_no_play")
+                        return@launch
+                    }
                 }
                 // Stop speech and release attenuation before the crossfade owns both gains.
                 radioDj?.cancelForTransport()
                 outgoing.volume = targetVolume()
                 secondaryPlayer = candidate
                 promoted = true
+                crossmixDirector.recordFallbackOutcome(true, "crossfade_fallback")
                 crossmixStatus.tryEmit("CrossMix · fundido automático de respaldo")
                 performCrossfadeSwap(duration)
                 if (!djFallback) candidate.play()

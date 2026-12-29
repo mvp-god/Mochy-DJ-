@@ -113,8 +113,21 @@ class CrossmixDirector(
     private var planningJob: Job? = null
     private var lookaheadAnalysisJob: Job? = null
     private var planningKey: String? = null
+    private val planningLedger = com.mochyy.mochymusic.crossmix.CrossmixPlanningLedger()
+    private var plannedFirstMoveMs: Long? = null
+    private var lastUnresolvedReason: String? = null
     private var fmPlannedBoundary: Pair<ExoPlayer, Long>? = null
     internal fun fmBoundaryFor(player: ExoPlayer): Long? = fmPlannedBoundary?.takeIf { it.first === player }?.second
+    internal fun recordFallbackOutcome(performed: Boolean, reasonCode: String?) {
+        planningLedger.fallbackResult(performed, reasonCode)
+    }
+    private fun handoffToFallback(outgoing: ExoPlayer, nextIndex: Int, reasonCode: String) {
+        if (live) {
+            planningLedger.fallback(reasonCode)
+            brain.transitionTo(DjSessionPhase.RECOVER, reasonCode)
+        }
+        host.onAutomaticMixUnavailable(outgoing, nextIndex)
+    }
     private var armed: ExoPlayer? = null
     private var running: Running? = null
     private val retiringJobs = HashSet<Job>()
@@ -395,12 +408,19 @@ class CrossmixDirector(
         }
         val cached = analyses.cached(item)
         val position = deck.currentPosition
+        val durationMs = deck.duration
+        if (durationMs <= 0L) return
         val pcmPosition = fx.nextMediaPositionMs ?: return
         val earliest = maxOf(position + 1200L, pcmPosition + 1000L)
-        val boundary = fmPlannedBoundary?.takeIf { it.first === deck }?.second
-            ?: (deck.duration - 30_000L)
+        val boundary = plannedFirstMoveMs?.let { (it - 6_000L).coerceAtLeast(0L) }
+            ?: fmPlannedBoundary?.takeIf { it.first === deck }?.second
+            ?: (durationMs - 16_000L).coerceAtLeast(0L)
         val dropAllowed = !mixerSettings.dropMuted && intensity > 0f
         dropWaitReason = if (dropAllowed) null else "layer_muted"
+        if (armed != null) {
+            dropWaitReason = "transition_armed"
+            return
+        }
         if (host.speechAudible()) {
             fx.cancelAutomaticFx()
             if (fx.openingActive) fx.cancelOpening()
@@ -557,7 +577,8 @@ class CrossmixDirector(
             previewBus = prevBus,
             dropLayerCounts = QoreDjLayerCounts(dropEligibleCount, dropArmedCount, dropAudibleCount),
             fxLayerCounts = QoreDjLayerCounts(fxEligibleCount, fxArmedCount, fxAudibleCount),
-            beatLayerCounts = QoreDjLayerCounts(beatEligibleCount, beatArmedCount, beatAudibleCount))
+            beatLayerCounts = QoreDjLayerCounts(beatEligibleCount, beatArmedCount, beatAudibleCount),
+            pairDiagnostics = planningLedger.snapshot())
     }
 
 
@@ -600,21 +621,22 @@ class CrossmixDirector(
 
         val now = android.os.SystemClock.elapsedRealtime()
         if (next != null && NativeAnalysisPolicy.rhythmHeadReady(analyses.cached(next))) nextRhythm.finished = true
+        val currentNeedsFastHead = current != null && !NativeAnalysisPolicy.rhythmHeadReady(analyses.cached(current))
         if (next != null && nextSource != null && nextRhythm.canStart(now) &&
             armed == null && host.nextRhythmAllowed(next) && analyses.canStartRhythmNow(next)) {
-            // B's short head must not queue behind a full A decode, but never preempt A
-            // for a next-track request that is currently blocked by cooldown or budget.
-            currentRhythm.task?.cancel()
-            currentRhythm.task = null
-            requestRhythm(nextRhythm, next, nextSource, wholeTrack = false)
+            // B's short head must not queue behind a full A decode, but never preempt A's own
+            // fast 20s head decode or a blocked next-track request (reduces interrupted decodes).
+            if (!currentNeedsFastHead) {
+                currentRhythm.task?.cancel()
+                currentRhythm.task = null
+                requestRhythm(nextRhythm, next, nextSource, wholeTrack = false)
+            }
         }
-        val prefixGrace = nextRhythm.source != null && !nextRhythm.finished &&
+        val prefixGrace = nextRhythm.source != null && !nextRhythm.finished && !currentNeedsFastHead &&
             next != null && analyses.remainingCooldownMs(next) == 0L && now - nextRhythm.confirmedAt < RhythmRetryDelayMs
         if (!prefixGrace && nextRhythm.task?.isActive != true && current != null && currentSource != null &&
             currentRhythm.canStart(now) && analyses.canStartRhythmNow(current)) {
-            val currentCached = analyses.cached(current)
-            val needFastHeadFirst = !NativeAnalysisPolicy.rhythmHeadReady(currentCached)
-            requestRhythm(currentRhythm, current, currentSource, wholeTrack = !needFastHeadFirst)
+            requestRhythm(currentRhythm, current, currentSource, wholeTrack = !currentNeedsFastHead)
         }
     }
 
@@ -710,6 +732,9 @@ class CrossmixDirector(
             userBaseParameters = null
             plannedPair = null
             plannedSegmentStartMs = null
+            plannedFirstMoveMs = null
+            lastUnresolvedReason = null
+            planningLedger.reset()
             openingDone = false
             beatWaitReason = null
             dropWaitReason = null
@@ -895,19 +920,46 @@ class CrossmixDirector(
         val key = "$pairKey@$nextIndex#${custom?.updatedAt ?: 0L}"
         // wait until playback actually starts so opening the app paused doesn't decode audio and fetch lyrics
         if (!player.isPlaying && !player.playWhenReady && !testJump && activeRunning == null) return
-        // decided already, planned or armed or found unmixable, so only a seek or a new song asks again, not every pause or buffering blip
-        if (key == planningKey) return
+        // decided already, planned or armed or found unmixable; if an earlier DJ attempt returned
+        // unresolved without promoting or falling back, retry with bounded backoff then fall back.
+        if (key == planningKey) {
+            if (live && custom == null && planningJob?.isActive != true && running == null && armed == null) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                when (planningLedger.decide(key, now)) {
+                    com.mochyy.mochymusic.crossmix.CrossmixPlanningLedger.Decision.RETRY -> {
+                        planningKey = null
+                    }
+                    com.mochyy.mochymusic.crossmix.CrossmixPlanningLedger.Decision.FALLBACK -> {
+                        report("DJ QORE · reintentos agotados; intentando fundido", quietWhileMixing = true)
+                        handoffToFallback(player, nextIndex, "planning_exhausted")
+                        return
+                    }
+                    com.mochyy.mochymusic.crossmix.CrossmixPlanningLedger.Decision.SKIP -> return
+                }
+            } else {
+                return
+            }
+        }
         cancelPending()
         if (live && custom == null) {
             brain.transitionTo(DjSessionPhase.SELECT)
             brain.transitionTo(DjSessionPhase.PREPARE)
+            planningLedger.begin(key, android.os.SystemClock.elapsedRealtime())
         }
+        lastUnresolvedReason = null
         planningKey = key
         val jump = testJump
         testJump = false
         planningJob = scope.launch {
             try {
                 prepareTransition(player, item, next, nextIndex, duration, jump, custom)
+                if (live && custom == null && planningKey == key && running == null && armed == null &&
+                    !planningLedger.isTerminalFor(key)
+                ) {
+                    val reason = lastUnresolvedReason ?: "early_return"
+                    planningLedger.unresolved(key, reason, android.os.SystemClock.elapsedRealtime())
+                    brain.transitionTo(DjSessionPhase.READY, reason)
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -921,7 +973,9 @@ class CrossmixDirector(
                     report("CrossMix no pudo preparar la transición; reproducción normal")
                     if (custom == null && nextIndex in 0 until player.mediaItemCount &&
                         host.nextIndex() == nextIndex && player.getMediaItemAt(nextIndex).mediaId == next.mediaId) {
-                        host.onAutomaticMixUnavailable(player, nextIndex)
+                        handoffToFallback(player, nextIndex, "prepare_exception")
+                    } else if (live) {
+                        brain.transitionTo(DjSessionPhase.RECOVER, "prepare_exception")
                     }
                 }
             }
@@ -970,6 +1024,7 @@ class CrossmixDirector(
         rhythmWatchJob?.cancel()
         nextRhythm.reset()
         currentRhythm.reset()
+        planningLedger.reset()
         cancelPending()
         running?.let { abortRunning("service released") }
         retiringJobs.toList().forEach { it.cancel() }
@@ -991,13 +1046,20 @@ class CrossmixDirector(
         planningEvidence = null
         fmPlannedBoundary = null
         plannedSegmentStartMs = null
+        plannedFirstMoveMs = null
+        lastUnresolvedReason = null
         restoreSpeed()
         armed?.let(::giveUp)
         // the outgoing side is only armed right before the hand over, so if a transition was called off after that the song plays on untouched
         if (clearCurrentProcessor && running == null && (!live || hadArmed)) {
             host.processorFor(host.currentPlayer)?.clear()
         }
-        if (running == null) userBaseParameters = null
+        if (running == null) {
+            userBaseParameters = null
+            if (live && brain.monitorState().phase in setOf(DjSessionPhase.SELECT, DjSessionPhase.PREPARE, DjSessionPhase.ARMED)) {
+                brain.transitionTo(DjSessionPhase.READY)
+            }
+        }
     }
 
     private suspend fun prepareTransition(
@@ -1114,9 +1176,10 @@ class CrossmixDirector(
                     )
                 }
             } else {
-                // an album that runs straight from one track into the next is alredy continuous, any mix would only break it so it plays gapless as recorded
+                // an album that runs straight from one track into the next is alredy continuous, any mix would only break it so it plays gapless as recorded;
+                // when DJ QORE is active, eligible same-album tracks must still be mixed rather than stalling in Preparing.
                 val album = host.albumOf(outgoing.currentMediaItemIndex)
-                if (album != null && album == host.albumOf(nextIndex) && outAnalysis != null && inAnalysis != null &&
+                if (!live && album != null && album == host.albumOf(nextIndex) && outAnalysis != null && inAnalysis != null &&
                     outAnalysis.complete && outAnalysis.trailingSilenceStartMs >= durationMs - SeamlessMs &&
                     inAnalysis.leadingSilenceEndMs <= SeamlessMs
                 ) {
@@ -1154,7 +1217,7 @@ class CrossmixDirector(
                 if (analyses.optionalPrefetchAllowed()) analyses.analyze(track, whole)
             }
         }
-        if (!samePair()) return
+        if (!samePair()) { lastUnresolvedReason = "pair_changed"; return }
         // keep the listener's true speed and pitch across chained transitions instead of reading the first one's beat matched incoming speed as their base
         val base = if (live) host.baseParameters()
             else running?.base ?: userBaseParameters ?: host.baseParameters().also { userBaseParameters = it }
@@ -1177,6 +1240,7 @@ class CrossmixDirector(
                 plannedPair = DjQorePair("$sessionId:${item.mediaId}→${next.mediaId}", sessionId, epoch,
                     plan.style, MergeFxFamily.of(plan.style), plan.beatMatched,
                     plan.targetPeakTempo.takeIf { it > 1f }, fallbackReason = plan.fallbackReason)
+                planningLedger.mark(com.mochyy.mochymusic.crossmix.DjPairStage.PLANNED, android.os.SystemClock.elapsedRealtime())
             }
             host.onPerformancePlan()
         }
@@ -1198,6 +1262,7 @@ class CrossmixDirector(
 
         // the earliest moment either side does anything, the outgoing effects strat at beat 0 and the next player may start a little before on a silent run up
         val firstMoveMs = plan.outMediaAt(min(plan.inStartBeat, 0f))
+        plannedFirstMoveMs = firstMoveMs.toLong().coerceAtLeast(0L)
         // outgoing song adapts gently to Song 2's tempo over a few beats, before the next one is even prepared
         // Preserve the original tempo-ramp timing; early arming is for un-stretched outgoing decks.
         val armLeadMs = if (live && custom == null) {
@@ -1226,7 +1291,7 @@ class CrossmixDirector(
             }
         } else if (outgoing.currentPosition > firstMoveMs - MinArmLeadMs) {
             report("Tiempo insuficiente para CrossMix; intentando fundido", quietWhileMixing = true)
-            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            handoffToFallback(outgoing, nextIndex, "insufficient_runway")
             return
         }
         val fmBoundary = outgoing to (firstMoveMs - armLeadMs).toLong().coerceAtLeast(0L)
@@ -1234,8 +1299,12 @@ class CrossmixDirector(
         try {
             if (rampMs > 0.0) {
                 val reachedRamp = waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs - rampMs).coerceAtLeast(0.0))
-                if (!reachedRamp) return
-                host.crossmixBlocker(hasCustomTransition = custom != null)?.let { report(it, quietWhileMixing = true); return }
+                if (!reachedRamp) { lastUnresolvedReason = "wait_interrupted"; return }
+                host.crossmixBlocker(hasCustomTransition = custom != null)?.let {
+                    lastUnresolvedReason = "crossmix_blocked"
+                    report(it, quietWhileMixing = true)
+                    return
+                }
                 // only ramp ahead of time once any previous transition's outgoing player is gone, and stop an earlier relax job first if it's stil idling
                 val prev = running?.takeIf { it.incoming === outgoing }
                 if (prev == null || prev.released) {
@@ -1248,7 +1317,10 @@ class CrossmixDirector(
                         else "Matching this song to the next one's tempo…",
                         quietWhileMixing = true,
                     )
-                    if (!rampOutgoing(outgoing, item, plan, base, firstMoveMs - armLeadMs)) return
+                    if (!rampOutgoing(outgoing, item, plan, base, firstMoveMs - armLeadMs)) {
+                        lastUnresolvedReason = "ramp_aborted"
+                        return
+                    }
                 }
             }
             if (samePair()) prepareAndStart(outgoing, item, nextIndex, plan, base, firstMoveMs, armLeadMs,
@@ -1313,8 +1385,12 @@ class CrossmixDirector(
         fun samePair() = if (live) stillDjPair(outgoing, item, outgoingIndex, expectedNext, nextIndex)
             else stillCurrent(outgoing, item)
         val reachedArm = waitForOutgoing(outgoing, item, (firstMoveMs - armLeadMs).coerceAtLeast(0.0))
-        if (!reachedArm || !samePair()) return
-        host.crossmixBlocker(hasCustomTransition = hasCustom)?.let { report(it, quietWhileMixing = true); return }
+        if (!reachedArm || !samePair()) { lastUnresolvedReason = if (!reachedArm) "wait_interrupted" else "pair_changed"; return }
+        host.crossmixBlocker(hasCustomTransition = hasCustom)?.let {
+            lastUnresolvedReason = "crossmix_blocked"
+            report(it, quietWhileMixing = true)
+            return
+        }
         if (hasCustom) {
             if (outgoing.currentPosition > plan.outStartMs + CustomCatchUpMs) {
                 report("Too close to the transition point to mix this one", quietWhileMixing = true)
@@ -1322,7 +1398,7 @@ class CrossmixDirector(
             }
         } else if (outgoing.currentPosition > firstMoveMs - MinArmLeadMs) {
             report("Tiempo insuficiente para CrossMix; intentando fundido", quietWhileMixing = true)
-            host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            handoffToFallback(outgoing, nextIndex, "insufficient_runway")
             return
         }
         report("Getting the next song ready for ${plan.displayLabel}…", quietWhileMixing = true)
@@ -1331,7 +1407,7 @@ class CrossmixDirector(
         if (live && outProcessor?.openingRenderedFor(sessionId) == true) openingDone = true
         if (outProcessor == null || !outProcessor.canRender) {
             report("Formato no compatible con CrossMix", quietWhileMixing = true)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "format_unsupported")
             return
         }
         outProcessor.mixerSettings = mixerSettings
@@ -1367,13 +1443,14 @@ class CrossmixDirector(
         }.getOrNull()
         if (incoming == null) {
             report("No se pudo preparar la siguiente pista para CrossMix", quietWhileMixing = true)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "deck_creation_failed")
             return
         }
         armed = incoming
+        if (live && !hasCustom) planningLedger.mark(com.mochyy.mochymusic.crossmix.DjPairStage.ARMED, android.os.SystemClock.elapsedRealtime())
         val inProcessor = host.processorFor(incoming) ?: run {
             giveUp(incoming)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "no_processor")
             return
         }
         inProcessor.mixerSettings = mixerSettings
@@ -1396,6 +1473,7 @@ class CrossmixDirector(
                 val error = observedError ?: incoming.playerError
                 if (!samePair()) {
                     giveUp(incoming)
+                    lastUnresolvedReason = "pair_changed"
                     if (live) report("DJ QORE · cambió el par reservado", quietWhileMixing = true)
                     return
                 }
@@ -1427,6 +1505,12 @@ class CrossmixDirector(
                     outgoing.currentPosition > effectiveFirstMoveMs - ArmOutBeforePlayMs
                 else tooLate
                 if (error != null || missedLaunch || inProcessor.unsupported) {
+                    val failReason = when {
+                        error != null -> "incoming_load_error"
+                        inProcessor.unsupported -> "format_unsupported"
+                        incoming.playbackState == Player.STATE_READY -> "incoming_missed_launch"
+                        else -> "incoming_not_ready"
+                    }
                     report(
                         when {
                             error != null -> "The next song failed to load: played through"
@@ -1437,10 +1521,13 @@ class CrossmixDirector(
                         quietWhileMixing = true,
                     )
                     giveUp(incoming)
-                    if (!hasCustom && stillCurrent(outgoing, item)) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                    if (!hasCustom && stillCurrent(outgoing, item)) handoffToFallback(outgoing, nextIndex, failReason)
                     return
                 }
-                if (readyPcm) break
+                if (readyPcm) {
+                    if (live && !hasCustom) planningLedger.deckReady(android.os.SystemClock.elapsedRealtime())
+                    break
+                }
                 // A paused transition need not poll at playback cadence.
                 delay(if (outgoing.isPlaying) 40L else 250L)
             }
@@ -1462,7 +1549,7 @@ class CrossmixDirector(
         if (inProcessor.unsupported) {
             report("Formato de la siguiente pista no compatible con CrossMix", quietWhileMixing = true)
             giveUp(incoming)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "format_unsupported")
             return
         }
         android.util.Log.i(Tag, "next song ready: ${inProcessor.format}, this song ${outProcessor.format}")
@@ -1473,7 +1560,7 @@ class CrossmixDirector(
             // planned again once, without a stretch; a phone that still won't play it as asked just plays this one through
             if (trackSpeedRefused) {
                 report("El dispositivo no puede sincronizar esta velocidad", quietWhileMixing = true)
-                if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "speed_refused")
                 return
             }
             trackSpeedRefused = true
@@ -1489,12 +1576,13 @@ class CrossmixDirector(
         else computePlayAtMs(effectivePlan, initialDelayMs, startLatencyMs, base.speed, outProcessor.currentDelayMs)
         val estimatedPlayAt = playAtMs()
         if (!waitForOutgoing(outgoing, item, estimatedPlayAt - ArmOutBeforePlayMs, requirePlaying = true) || !samePair()) {
+            lastUnresolvedReason = "wait_interrupted"
             return giveUp(incoming)
         }
         automaticLaunchBlocker()?.let { blocker ->
             report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
             giveUp(incoming)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "launch_${blocker.name.lowercase()}")
             return
         }
 
@@ -1520,6 +1608,7 @@ class CrossmixDirector(
         if (!waitForOutgoing(outgoing, item, playAt, precise = true, requirePlaying = true) || !samePair()) {
             // the song changed in the last moment: put everything back
             outProcessor.clear()
+            lastUnresolvedReason = "wait_interrupted"
             return giveUp(incoming)
         }
 
@@ -1529,7 +1618,7 @@ class CrossmixDirector(
             outProcessor.clear()
             report("CrossMix · ${blocker.reason}; intentando fundido", quietWhileMixing = true)
             giveUp(incoming)
-            if (!hasCustom && (!live || samePair())) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+            if (!hasCustom && (!live || samePair())) handoffToFallback(outgoing, nextIndex, "launch_${blocker.name.lowercase()}")
             return
         }
 
@@ -1554,12 +1643,13 @@ class CrossmixDirector(
                 outProcessor.clear()
                 giveUp(incoming)
                 report("DJ QORE · entrada sin reproducción; conservando pista actual", quietWhileMixing = true)
-                if (!hasCustom && samePair()) host.onAutomaticMixUnavailable(outgoing, nextIndex)
+                if (!hasCustom && samePair()) handoffToFallback(outgoing, nextIndex, "incoming_no_play")
                 return
             }
         }
         armed = null
         plannedSegmentStartMs = null
+        plannedFirstMoveMs = null
         val settings = host.settings()
         val session = Running(
             effectivePlan, outgoing, incoming, outProcessor, inProcessor, base, automatic = !hasCustom,
@@ -1580,6 +1670,7 @@ class CrossmixDirector(
             if (outProcessor.renderedDropId != null || session.plan.energy >= .38f) dropEligibleCount++
             sinceDrop++
         }
+        if (live && !hasCustom) planningLedger.completed()
         running = session
         // the mix owns the outgoing song now: it goes when the mix is over, at whatever speed it had
         speedRamp = null
@@ -1863,6 +1954,7 @@ class CrossmixDirector(
         delay(90)
         if (session.released) return
         session.released = true
+        if (session.djOwned) planningLedger.markRelease()
         if (live && running === session) updateSessionBase(session.incoming)
         host.release(outgoing)
         if (running === session) {
