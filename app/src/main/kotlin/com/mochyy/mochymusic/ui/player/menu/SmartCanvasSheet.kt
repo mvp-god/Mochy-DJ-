@@ -127,11 +127,9 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
                 QualityRow(
                     title = stringResource(R.string.smart_canvas_duration_option, opt.seconds),
                     description = stringResource(R.string.smart_canvas_automatic_description),
-                    selected = backdropMode.wantsCanvas && smart && durationOption == opt,
+                    selected = backdropMode == com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS && smart && durationOption == opt,
                     onClick = {
-                        if (!backdropMode.wantsCanvas) {
-                            setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
-                        }
+                        setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
                         setSmart(true)
                         setDurationSec(opt.seconds)
                     },
@@ -141,11 +139,9 @@ internal fun SmartCanvasSheet(trackId: String, onDismiss: () -> Unit) {
             QualityRow(
                 title = stringResource(R.string.smart_canvas_original),
                 description = stringResource(R.string.smart_canvas_original_description),
-                selected = backdropMode.wantsCanvas && !smart,
+                selected = backdropMode == com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS && !smart,
                 onClick = {
-                    if (!backdropMode.wantsCanvas) {
-                        setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
-                    }
+                    setBackdropStored(com.mochyy.mochymusic.ui.player.SignatureBackdropMode.CANVAS.name)
                     setSmart(false)
                 },
             )

@@ -98,22 +98,25 @@ fun DriveYouTubeVideo(
     val currentQuality by rememberUpdatedState(quality)
     val currentAutoCap by rememberUpdatedState(autoCap)
     val currentFailure by rememberUpdatedState(onExhausted)
-    val visualKey = if (independentVisual) VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision) else null
-    val token = remember(session, video.songId, video.selectionRevision, visualKey, fullScreen) { Any() }
+    val occurrence = VisualOccurrence.current(playerConnection.player)
+    val recoveryKey = VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision, occurrence)
+    val lease = remember(recoveryKey) { VisualOccurrence.leases.get(recoveryKey) }
+    val visualKey = recoveryKey.takeIf { independentVisual }
+    val token = remember(session, recoveryKey, visualKey, fullScreen) { Any() }
     DisposableEffect(token, started) {
         if (started) YouTubeVideoSessions.registerDriver(token, session, if (fullScreen) 1 else 0)
         onDispose { YouTubeVideoSessions.unregisterDriver(token) }
     }
     val active = YouTubeVideoSessions.activeDriver === token && started
     var streams by remember(token) { mutableStateOf(video.streams) }
-    var cooldownUsed by remember(token) { mutableStateOf(false) }
     val timeline = remember(token) { StableVideoTimeline() }
 
     fun target(songMs: Long): Long? {
         return timeline.target(songMs, streams.durationMs, positionAt, running, SystemClock.elapsedRealtime())
     }
 
-    suspend fun freshStreams(): VideoStreams? {
+    suspend fun freshStreams(confirmedInvalid: Boolean): VideoStreams? {
+        if (!session.ownsDriver(token) || !lease.claimRenewal(confirmedInvalid)) return null
         val audio = playerConnection.player
         VisualPlaybackDiagnostics.refreshAttempt(audio.currentPosition, audio.duration)
         val result = withTimeoutOrNull(VideoRecoveryPolicy.LookupTimeoutMs) {
@@ -122,16 +125,17 @@ fun DriveYouTubeVideo(
         if (result != null && session.ownsDriver(token)) {
             VisualPlaybackDiagnostics.refreshSuccess()
             YouTubeVideoUrlCache.refresh(session.videoId, result)
+            com.mochyy.mochymusic.ui.player.rememberRenewedVisualSource(recoveryKey, result)
         }
         return result?.takeIf { session.ownsDriver(token) }
     }
 
     fun load(source: VideoStreams, retry: Boolean) {
-        if (!session.ownsDriver(token) || source.isExpired) return
+        if (!session.ownsDriver(token)) return
         streams = source
         session.load(token, source, currentQuality, currentAutoCap,
             if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-            video.selectionRevision, retry = retry, songId = video.songId, visualKey = visualKey, playIndependent = running)
+            video.selectionRevision, retry = retry, songId = video.songId, visualKey = visualKey, playIndependent = running, occurrence = occurrence)
     }
 
     // One owner loads once per acquisition. Changing local streams after a refresh no
@@ -139,52 +143,53 @@ fun DriveYouTubeVideo(
     LaunchedEffect(token, active, syncLifecycle) {
         if (!active) return@LaunchedEffect
         syncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (session.recoveryExhausted) session.resetRecoveryForVisibleSession()
+            session.beginRecoveryOccurrence(recoveryKey)
+            fun exhaust() {
+                lease.exhaust()
+                session.stopAfterRecovery(token)
+                currentFailure?.invoke()
+            }
+            if (lease.exhausted) {
+                exhaust()
+                return@repeatOnLifecycle
+            }
             val previous = session.loaded?.takeIf { it.videoId == video.videoId }
             val source = listOfNotNull(previous, inputStreams).maxByOrNull { it.expiresAtMs } ?: inputStreams
-            if (!source.isExpired) load(source, retry = false)
+            // A mounted healthy player may finish buffered media even after URL expiry.
+            if (!source.isExpired || session.hasHealthySource(recoveryKey)) load(source, retry = false)
             else {
                 VisualPlaybackDiagnostics.expiredSource()
-                val fresh = freshStreams()
-                if (fresh != null) load(fresh, retry = false)
-                else session.requestRecovery(token, onlyIfNoFailure = true)
+                val fresh = freshStreams(confirmedInvalid = true)
+                if (!session.ownsDriver(token)) return@repeatOnLifecycle
+                if (fresh != null) load(fresh, retry = true)
+                else {
+                    exhaust()
+                    return@repeatOnLifecycle
+                }
             }
             fun streamUrls(v: VideoStreams): Set<String> =
                 (v.tracks.map { it.url } + v.sharpTracks.map { it.url }).toSet()
-            // All recovery goes through this single owner (full screen and background).
+            // Buffering is Media3's job. Only a real failed load enters this collector.
             snapshotFlow { Triple(session.failures, running, session.terminalFailed) }.collectLatest { (count, playing, terminal) ->
-                if (terminal && session.ownsDriver(token)) {
-                    session.stopAfterRecovery(token)
-                    currentFailure?.invoke()
+                if (!session.ownsDriver(token)) return@collectLatest
+                if (terminal || lease.exhausted || VideoRecoveryPolicy.exhausted(count)) {
+                    exhaust()
                     return@collectLatest
                 }
-                if (!playing || !session.ownsDriver(token)) return@collectLatest
-                if (VideoRecoveryPolicy.exhausted(count)) {
-                    if (VideoRecoveryPolicy.allowCooldownRetry(true, cooldownUsed)) {
-                        delay(VideoRecoveryPolicy.RecoveryCooldownMs)
-                        if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
-                        cooldownUsed = true
-                        session.resetRecoveryForVisibleSession()
-                        session.requestRecovery(token)
-                    } else {
-                        session.stopAfterRecovery(token)
-                        currentFailure?.invoke()
-                    }
-                    return@collectLatest
-                }
-                if (count !in 1..VideoRecoveryPolicy.MaxRefreshes || session.loadedRecoveryCount == count) return@collectLatest
+                if (!playing || count !in 1..VideoRecoveryPolicy.MaxRefreshes || session.loadedRecoveryCount == count) return@collectLatest
                 delay(VideoRecoveryPolicy.retryBackoffMs(count))
-                val failedUrls = streamUrls(streams)
-                val refreshed = freshStreams()
                 if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
-                if (refreshed != null && (!session.requiresNewSource ||
-                        !VideoRecoveryPolicy.isSameDeadSource(failedUrls, streamUrls(refreshed)))) {
-                    load(refreshed, retry = true)
-                } else if (refreshed != null) {
-                    // Identical dead CDN URL returned after invalidation: exhaust immediately instead of looping 26 reloads.
-                    session.stopAfterRecovery(token)
-                    currentFailure?.invoke()
-                } else session.requestRecovery(token)
+                val current = session.loaded ?: streams
+                if (session.requiresNewSource || current.isExpired) {
+                    val refreshed = freshStreams(confirmedInvalid = true)
+                    if (!session.ownsDriver(token) || session.failures != count) return@collectLatest
+                    if (refreshed != null && !VideoRecoveryPolicy.isSameDeadSource(streamUrls(current), streamUrls(refreshed))) {
+                        load(refreshed, retry = true)
+                    } else exhaust()
+                } else if (lease.claimSameSourceRetry()) {
+                    VisualPlaybackDiagnostics.sameSourceRetry()
+                    load(current, retry = true)
+                } else exhaust()
             }
         }
     }
@@ -208,17 +213,21 @@ fun DriveYouTubeVideo(
         }
     }
 
-    // First-frame/stall watchdog belongs to the same active lease, not two mounted views.
+    // Do not restart a healthy buffering Media3 load. A wedged attempt may
+    // fall back after a long deadline, but never consult the catalog via a timer.
     LaunchedEffect(token, active) {
         if (!active) return@LaunchedEffect
         snapshotFlow {
-            Triple(running && (VideoRecoveryPolicy.shouldRecover(session.expectsFrame, session.hasFrame, session.isStalled) ||
-                session.failures > 0), session.failures, session.frameRevision)
-        }.collectLatest { (waiting, count, revision) ->
-            if (!waiting || VideoRecoveryPolicy.exhausted(count)) return@collectLatest
-            delay(VideoRecoveryPolicy.recoveryWaitMs(count))
-            if (session.ownsDriver(token) && running && session.failures == count && session.frameRevision == revision) {
-                session.requestRecovery(token, watchdog = true)
+            running && session.expectsFrame && !session.recoveryExhausted &&
+                (session.isStalled || !session.hasFrame) && session.failures == 0
+        }.collectLatest { waiting ->
+            if (!waiting) return@collectLatest
+            delay(60_000L)
+            if (session.ownsDriver(token) && running && session.failures == 0 &&
+                (session.isStalled || !session.hasFrame)) {
+                lease.exhaust()
+                session.stopAfterRecovery(token)
+                currentFailure?.invoke()
             }
         }
     }
@@ -406,7 +415,9 @@ private class VideoTexture(private val session: YouTubeVideoSession, private val
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
 
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        if (driverToken != null) session.onTextureFrame(driverToken, texture.timestamp)
+    }
 }
 
 // the average colour of a strip down each side of the picture, inside any bars

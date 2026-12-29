@@ -241,7 +241,7 @@ class VideoRecoveryPolicyTest {
             VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 503),
         )
         assertEquals(
-            VideoRecoveryPolicy.ErrorDisposition.RENEW_SOURCE,
+            VideoRecoveryPolicy.ErrorDisposition.TERMINAL,
             VideoRecoveryPolicy.classifyError(2004, httpStatusCode = 403),
         )
         assertEquals(
@@ -274,9 +274,9 @@ class VideoRecoveryPolicyTest {
         assertFalse(VideoRecoveryPolicy.shouldReuseHealthyIndependent(
             sameVisualKey = false, hasPlayer = true, reusableState = true, hasPlayerError = false, sameSource = true, retry = false))
 
-        assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_400L, 0, 120_000L))
+        assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_400L, 0, 120_000L))
         assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_000L, 2, 120_000L))
-        assertTrue(VideoRecoveryPolicy.progressedAfterRecovery(59_500L, 300L, 0, 60_000L))
+        assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(59_500L, 300L, 0, 60_000L))
         assertFalse(VideoRecoveryPolicy.progressedAfterRecovery(10_000L, 10_010L, 0, 120_000L))
 
         val t1 = Any(); val t2 = Any()

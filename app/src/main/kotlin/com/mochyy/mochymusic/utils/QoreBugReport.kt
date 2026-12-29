@@ -326,6 +326,9 @@ internal object QoreBugReport {
         appendLine("Video source refresh attempts: ${value(visual?.refreshAttempts)}")
         appendLine("Video source refresh successes: ${value(visual?.refreshSuccesses)}")
         appendLine("Video recovery exhaustions: ${value(visual?.recoveryExhaustions)}")
+        appendLine("Video same-source retries: ${value(visual?.sameSourceRetries)}")
+        appendLine("Video verified rendered recovery: ${value(visual?.verifiedRecoveries)}")
+        appendLine("Video last HTTP status: ${value(visual?.lastHttpStatus?.takeIf { it > 0L })}")
         for ((index, label) in listOf("0–25%", "25–50%", "50–75%", "75–100%").withIndex()) {
             appendLine("Video refresh at ${label}: ${value(visual?.refreshQuartiles?.getOrNull(index))}")
         }

@@ -524,22 +524,17 @@ fun MorphingCover(
         artist = trackInfo.artist,
         isVideoSong = if (miniVideo || forceVideoBackground || signatureBackdrop && signatureMode == SignatureBackdropMode.VIDEO) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
+        independent = signatureBackdrop,
     )
     val candidateVideo = candidateVideoLookup.video
     // Keep the selection and its audio/lyric map through a full-page overlay,
     // but a genuinely new visible session may attempt video again after fallback.
-    val signatureVisibleMedia by remember(signatureBackdrop, appObscured, editMode) {
-        derivedStateOf {
-            !signatureBackdrop || (!editMode && !appObscured.value &&
-                progressProvider() > .88f && lyricsProgressProvider() <= .04f)
-        }
-    }
     val videoLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val videoForeground = videoLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     // A failed attempt can fall back to Canvas, but can be retried on a new selection or visible session.
+    val visualOccurrence = com.mochyy.mochymusic.ui.player.video.VisualOccurrence.current(com.mochyy.mochymusic.LocalPlayerConnection.current?.player)
     var failedBackgroundId by remember(
-        trackInfo.mediaId, signatureMode, forceVideoBackground, candidateVideo?.videoId,
-        candidateVideoLookup.selectionRevision, candidateVideo?.syncWithSong, playVideoBackground, videoForeground, signatureVisibleMedia,
+        visualOccurrence, trackInfo.mediaId, candidateVideo?.videoId, candidateVideoLookup.selectionRevision,
     ) { mutableStateOf<String?>(null) }
     val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
@@ -868,7 +863,14 @@ fun MorphingCover(
                         }) else Modifier
                     ).background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface),
                 ) {
-                    // Same cached picture request as the independent foreground cover.
+                    // Always leave a readable visual underneath the live layer. Missing or
+                    // failed artwork still has a visible placeholder rather than an empty screen.
+                    Icon(
+                        painter = painterResource(R.drawable.image),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .36f),
+                        modifier = Modifier.align(Alignment.Center).size(76.dp),
+                    )
                     if (trackInfo.thumbnailUrl != null) {
                         CoverPicture(trackInfo.thumbnailUrl, modifier = Modifier.fillMaxSize())
                     }

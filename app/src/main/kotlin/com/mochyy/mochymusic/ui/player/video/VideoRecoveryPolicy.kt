@@ -88,7 +88,7 @@ internal object VideoRecoveryPolicy {
     }
 
     /** Distinguishes transient network hiccups, expired CDN URLs, decoder downshifts, and terminal failures. */
-    fun classifyError(errorCode: Int, httpStatusCode: Int? = null, canStepDown: Boolean = false): ErrorDisposition {
+    fun classifyError(errorCode: Int, httpStatusCode: Int? = null, canStepDown: Boolean = false, sourceExpired: Boolean = false): ErrorDisposition {
         // Decoder init/query/exceeds/unsupported (Media3 4001..4005)
         if (errorCode in 4001..4005) {
             return if (canStepDown) ErrorDisposition.STEP_DOWN_OR_TERMINAL else ErrorDisposition.TERMINAL
@@ -99,7 +99,9 @@ internal object VideoRecoveryPolicy {
         if (errorCode == 2003 || errorCode == 2005) return ErrorDisposition.TERMINAL
         if (httpStatusCode != null || errorCode == 2004) {
             return when (httpStatusCode) {
-                403, 410, null -> ErrorDisposition.RENEW_SOURCE
+                410 -> ErrorDisposition.RENEW_SOURCE
+                403 -> if (sourceExpired) ErrorDisposition.RENEW_SOURCE else ErrorDisposition.TERMINAL
+                null -> ErrorDisposition.RECOVERABLE_NETWORK
                 400, 401, 404, 451 -> ErrorDisposition.TERMINAL
                 408, 429, in 500..599 -> ErrorDisposition.RECOVERABLE_NETWORK
                 else -> if (httpStatusCode in 400..499) ErrorDisposition.TERMINAL else ErrorDisposition.RECOVERABLE_NETWORK
@@ -131,13 +133,8 @@ internal object VideoRecoveryPolicy {
         framesRenderedDelta: Int,
         durationMs: Long,
     ): Boolean {
-        if (framesRenderedDelta > 0) return true
-        if (positionAfterMs > positionBeforeMs + 40L) return true
-        if (durationMs > 0L && positionBeforeMs in (durationMs - 1_500L).coerceAtLeast(0L) until durationMs &&
-            positionAfterMs in 0L..PostRecoveryProgressWindowMs &&
-            durationMs - positionBeforeMs + positionAfterMs > 40L &&
-            positionAfterMs < positionBeforeMs) return true
-        return false
+        // A progressing clock alone does not prove the TextureView is rendering.
+        return framesRenderedDelta > 0
     }
 
     /** Rejects late callbacks from another song, superseded driver lease, or stale load epoch. */

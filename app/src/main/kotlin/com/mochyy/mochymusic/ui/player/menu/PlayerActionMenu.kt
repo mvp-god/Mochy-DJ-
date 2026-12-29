@@ -540,6 +540,29 @@ fun PlayerActionMenu(
                     }
                 }
 
+                if (songId != null) {
+                    val smartDurationSec by rememberPreference(
+                        com.mochyy.mochymusic.ui.player.SmartCanvasDurationSecondsKey,
+                        defaultValue = 8,
+                    )
+                    val smartTrailing = when {
+                        signatureMode == SignatureBackdropMode.COVER -> stringResource(R.string.smart_canvas_no_video)
+                        signatureMode == SignatureBackdropMode.VIDEO -> stringResource(R.string.smart_canvas_full_video)
+                        smartCanvasEnabled -> stringResource(
+                            R.string.smart_canvas_duration_option,
+                            com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.DurationOption.fromSeconds(smartDurationSec).seconds,
+                        )
+                        else -> stringResource(R.string.smart_canvas_original)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MenuRow(
+                        icon = R.drawable.image,
+                        title = stringResource(R.string.smart_canvas_title),
+                        trailing = { TrailingValue(smartTrailing) },
+                        onClick = { showSmartCanvas = true },
+                    )
+                }
+
                 if (onFullVideo != null) {
                     Spacer(modifier = Modifier.height(SectionGap))
                     MenuRow(

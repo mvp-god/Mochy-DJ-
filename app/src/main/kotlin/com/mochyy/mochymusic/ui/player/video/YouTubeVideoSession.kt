@@ -162,7 +162,29 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     private var lastSyncSampleAt = 0L
     private var lastGoodVisualPositionMs = 0L
     private var currentWasRetry = false
-    private var renderedFrameCounter = 0
+    private val renderedFrames = java.util.concurrent.atomic.AtomicInteger()
+    private var textureTimestamp = Long.MIN_VALUE
+    private var textureToken: Any? = null
+    // SurfaceTexture callbacks are main-thread callbacks. No pixel readback or new decoder.
+    internal fun onTextureFrame(token: Any, timestamp: Long) {
+        if (!ownsDriver(token) || timestamp <= 0L) return
+        if (textureToken !== token || textureTimestamp != timestamp) {
+            textureToken = token
+            textureTimestamp = timestamp
+            renderedFrames.incrementAndGet()
+        }
+    }
+    private var recoveryOccurrence: VisualPlaybackKey? = null
+    private var loadedOccurrence: VisualPlaybackKey? = null
+    @Volatile private var decoderRetired = true
+    internal fun hasHealthySource(key: VisualPlaybackKey): Boolean =
+        loadedOccurrence == key && !decoderRetired && failures == 0 && !terminalFailed && !recoveryExhausted
+    internal fun beginRecoveryOccurrence(key: VisualPlaybackKey) {
+        if (recoveryOccurrence == key) return
+        recoveryOccurrence = key
+        resetRecoveryForVisibleSession()
+    }
+    private var attemptOccurrence = Long.MIN_VALUE
     private var verificationEpoch = -1
     // Commands posted by a closing player or stale resolver must not cross a handoff.
     @Volatile private var driverOwner: Any? = null
@@ -184,6 +206,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     internal fun retireDecoder() = handler.post {
+        decoderRetired = true
         // On a different-video handoff, retire this decoder before the next load.
         saveVisualPosition()
         invalidateFrame()
@@ -294,14 +317,17 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             // Preserve the last good visual clock before any error transitions or reloads.
             saveVisualPosition()
             val decoderError = isDecoderError(error)
-            val httpStatus = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val httpStatus = generateSequence(error.cause) { it.cause?.takeUnless { cause -> cause === it } }
+                .take(12).filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                .firstOrNull()?.responseCode
+            VisualPlaybackDiagnostics.errorStatus(httpStatus)
             VisualPlaybackDiagnostics.playerError(decoder = decoderError,
                 network = error.errorCode in 2000..2004)
             // Keep the last frame on the same attached texture while recovery is bounded.
             invalidateFrame(keepVisible = owner != null)
             val newEpoch = frameEpoch
             val canDownshift = decoderError && canStepDownNow()
-            val disposition = VideoRecoveryPolicy.classifyError(error.errorCode, httpStatus, canDownshift)
+            val disposition = VideoRecoveryPolicy.classifyError(error.errorCode, httpStatus, canDownshift, streams?.isExpired == true)
             if (disposition == VideoRecoveryPolicy.ErrorDisposition.STEP_DOWN_OR_TERMINAL && stepDown()) return
             if (disposition == VideoRecoveryPolicy.ErrorDisposition.TERMINAL ||
                 disposition == VideoRecoveryPolicy.ErrorDisposition.STEP_DOWN_OR_TERMINAL) {
@@ -313,9 +339,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                     } else VisualPlaybackDiagnostics.lateCallbackDiscarded()
                 }
                 return
-            }
-            if (disposition == VideoRecoveryPolicy.ErrorDisposition.RENEW_SOURCE) {
-                com.mochyy.mochymusic.ui.player.YouTubeVideoUrlCache.invalidateVideo(videoId)
             }
             main.post {
                 if (token != null && VideoRecoveryPolicy.isCallbackCurrent(driverOwner, token, attemptSongId, song, frameEpoch, newEpoch, released)) {
@@ -336,8 +359,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             val epoch = frameEpoch
             val token = playerDriver ?: return
             val song = attemptSongId
-            renderedFrameCounter++
-            val framesAtFirst = renderedFrameCounter
+            val framesAtFirst = renderedFrames.get()
             val posAtFirst = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             if (posAtFirst > 0L) lastGoodVisualPositionMs = posAtFirst
             val verifyRetry = currentWasRetry
@@ -361,14 +383,14 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                         val p = player ?: return
                         if (!p.playWhenReady || owner == null) {
                             samplePosition = p.currentPosition.coerceAtLeast(0L)
-                            sampleFrames = renderedFrameCounter
+                            sampleFrames = renderedFrames.get()
                             handler.postDelayed(this, VideoRecoveryPolicy.PostRecoveryProgressWindowMs)
                             return
                         }
                         val posNow = p.currentPosition.coerceAtLeast(0L)
                         if (posNow > 0L) lastGoodVisualPositionMs = posNow
                         val duration = streams?.durationMs?.takeIf { it > 0L } ?: p.duration
-                        if (VideoRecoveryPolicy.progressedAfterRecovery(samplePosition, posNow, renderedFrameCounter - sampleFrames, duration)) {
+                        if (VideoRecoveryPolicy.progressedAfterRecovery(samplePosition, posNow, renderedFrames.get() - sampleFrames, duration)) {
                             currentWasRetry = false
                             VisualPlaybackDiagnostics.verifiedRecovery()
                             main.post {
@@ -400,7 +422,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     // Called on the main thread by the driver/watchdog; the extra terminal count stops refreshes.
-    internal fun resetRecoveryForVisibleSession() {
+    private fun resetRecoveryForVisibleSession() {
         recoveryExhausted = false
         terminalFailed = false
         failures = 0
@@ -433,8 +455,12 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         songId: String = videoId,
         visualKey: VisualPlaybackKey? = null,
         playIndependent: Boolean = false,
+        occurrence: Long = 0L,
     ) {
-        if (!ownsDriver(token) || streams.isExpired) return
+        val key = VisualPlaybackKey(songId, videoId, attemptRevision, occurrence)
+        if (!ownsDriver(token) || recoveryExhausted ||
+            (streams.isExpired && !hasHealthySource(key))) return
+        loadedOccurrence = key
         if (retry) {
             loadedRecoveryCount = failures
             requiresNewSource = false
@@ -446,10 +472,11 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         val hadFrame = hasFrameFor(token)
         handler.post {
             if (!ownsDriver(token)) return@post
-            val newAttempt = selectionRevision != attemptRevision || attemptSongId != songId
+            val newAttempt = selectionRevision != attemptRevision || attemptSongId != songId || attemptOccurrence != occurrence
             if (newAttempt) {
                 selectionRevision = attemptRevision
                 attemptSongId = songId
+                attemptOccurrence = occurrence
                 decoderCap = Int.MAX_VALUE
                 lastHardSeek = 0L
                 lastSongTarget = null
@@ -460,6 +487,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             playerDriver = token
             val p = player ?: buildPlayer().also {
                 player = it
+                decoderRetired = false
                 VisualPlaybackDiagnostics.playerStarted()
             }
             val previousKey = this.visualKey
@@ -508,8 +536,20 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             seekStartedAt = SystemClock.elapsedRealtime()
             val start = if (visualKey != null) VideoRecoveryPolicy.independentStart(visualPosition, streams.durationMs)
                 else VideoRecoveryPolicy.clamp(startMs, streams.durationMs)
-            p.setMediaSource(mediaSourceFor(streams), start)
-            p.prepare()
+            if (retry && sameSource && hadPlayer && !newAttempt) {
+                // Media3 retries the existing MediaSource from its actual position;
+                // never discard buffered data or obtain a new catalog URL for a network hiccup.
+                if (p.playbackState == Player.STATE_IDLE) {
+                    if (visualKey != null && kotlin.math.abs(p.currentPosition - start) > 1_000L) p.seekTo(start)
+                    p.prepare()
+                } else if (p.playbackState == Player.STATE_ENDED) {
+                    p.seekTo(start)
+                    p.prepare()
+                }
+            } else {
+                p.setMediaSource(mediaSourceFor(streams), start)
+                p.prepare()
+            }
             publishStall()
         }
     }
@@ -837,7 +877,6 @@ object YouTubeVideoSessions {
             idle
         }
         val entry = entries.getOrPut(videoId) { Entry(YouTubeVideoSession(context, videoId)) }
-        if (entry.users == 0) entry.session.resetRecoveryForVisibleSession()
         entry.pendingRelease?.let(main::removeCallbacks)
         entry.pendingRelease = null
         entry.users += 1

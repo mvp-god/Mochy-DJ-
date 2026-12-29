@@ -24,6 +24,8 @@ import com.mochyy.mochymusic.utils.toVideoStreams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.mochyy.mochymusic.ui.player.video.VisualOccurrence
+import com.mochyy.mochymusic.ui.player.video.VisualPlaybackKey
 
 data class OfficialMusicVideo(
     val videoId: String,
@@ -156,48 +158,69 @@ fun rememberSongVideoLookup(
     artist: String,
     isVideoSong: Boolean,
     enabled: Boolean,
+    independent: Boolean = false,
 ): SongVideoLookup {
     val edits by SongEdits.all.collectAsState()
     val revisions by SongEdits.videoSelectionRevisions.collectAsState()
     val revision = revisions[mediaId] ?: 0L
+    val occurrence = VisualOccurrence.current(LocalPlayerConnection.current?.player)
+    val occurrenceKey = LookupOccurrence(occurrence, mediaId, revision)
     val pick = edits[mediaId]?.let { if (it.noVideo) NoVideoPick else it.videoId }
-    var found by remember(mediaId, pick, enabled, isVideoSong, revision) {
-        mutableStateOf(if (enabled) cachedVideo(mediaId, isVideoSong) else null)
+    var found by remember(occurrenceKey, pick, enabled, isVideoSong, revision) {
+        mutableStateOf(if (enabled) occurrenceSources.get(occurrenceKey) ?: cachedVideo(mediaId, isVideoSong) else null)
     }
-    var searching by remember(mediaId, pick, enabled, isVideoSong, revision) { mutableStateOf(enabled && found == null) }
-    LaunchedEffect(mediaId, title, artist, enabled, isVideoSong, pick, revision) {
+    var searching by remember(occurrenceKey, pick, enabled, isVideoSong, revision) { mutableStateOf(enabled && found == null) }
+    LaunchedEffect(occurrenceKey, title, artist, enabled, isVideoSong, pick, revision) {
         if (!enabled || pick == NoVideoPick || mediaId.isBlank() || !CatalogBackend.isAvailable.value) {
             found = null
             searching = false
             return@LaunchedEffect
         }
         if (found != null) {
+            occurrenceSources.put(occurrenceKey, found)
             searching = false
             return@LaunchedEffect
         }
         searching = true
         delay(LookupSettleMs)
-        found = lookUpVideo(mediaId, title, artist, isVideoSong)
-        // Explicit choices are not ranked or duration-filtered. Retry transient catalog failures
-        // before showing the fallback, without replacing the user's saved choice.
-        if (pick != null && pick != NoVideoPick) {
-            for (backoff in listOf(500L, 1_500L)) {
-                if (found != null) break
-                delay(backoff)
-                found = lookUpVideo(mediaId, title, artist, isVideoSong)
+        found = occurrenceLookupLock.withLock {
+            if (occurrenceSources.contains(occurrenceKey)) occurrenceSources.get(occurrenceKey)
+            else lookUpVideo(mediaId, title, artist, isVideoSong).also {
+                occurrenceSources.put(occurrenceKey, it)
             }
-            if (found == null) com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.manualFailure()
         }
+        if (found == null && pick != null && pick != NoVideoPick)
+            com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.manualFailure()
         searching = false
     }
     val video = found
-    val syncWithSong by rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
+    val syncPreference by rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
+    val syncWithSong = !independent && syncPreference
     // Off means no audio or lyric mapping work, not just a different mapping.
     val positionAt = if (video != null && syncWithSong) rememberVideoTimeline(mediaId, video.videoId) else null
     val songVideo = remember(video, positionAt, revision, mediaId, syncWithSong) {
         video?.let { SongVideo(it.videoId, it.streams, positionAt, revision, mediaId, syncWithSong) }
     }
     return remember(songVideo, searching, revision) { SongVideoLookup(songVideo, searching, revision) }
+}
+
+// A lookup result (including an unavailable source) belongs to the actual
+// playback occurrence, not the lifespan of a Compose surface.
+private data class LookupOccurrence(val occurrence: Long, val songId: String, val revision: Long)
+private object occurrenceSources {
+    private val map = LinkedHashMap<LookupOccurrence, OfficialMusicVideo?>(12, .75f, true)
+    fun contains(key: LookupOccurrence) = map.containsKey(key)
+    fun get(key: LookupOccurrence) = map[key]
+    fun put(key: LookupOccurrence, value: OfficialMusicVideo?) {
+        map[key] = value
+        while (map.size > 12) map.remove(map.keys.first())
+    }
+}
+private val occurrenceLookupLock = Mutex()
+
+internal fun rememberRenewedVisualSource(key: VisualPlaybackKey, streams: VideoStreams) {
+    occurrenceSources.put(LookupOccurrence(key.occurrence, key.songId, key.selectionRevision),
+        OfficialMusicVideo(key.videoId, streams))
 }
 
 private const val LookupSettleMs = 500L
