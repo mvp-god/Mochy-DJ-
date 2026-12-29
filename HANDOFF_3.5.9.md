@@ -11,9 +11,9 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 | A3 | implemented (checkpoint 5) |
 | A4 | implemented (checkpoint 5) |
 | B1 | implemented (checkpoint 6) |
-| B2 | in progress |
-| B3 | not started |
-| Release | NOT launched (only after A and B complete) |
+| B2 | implemented, runtime validation pending |
+| B3 | implemented, runtime validation pending |
+| Release | final candidate prepared; full regression/signing gates required |
 
 ## Checkpoints 0..5 — Objective A complete
 - **A1 (`MusicService.kt`, `CrossmixDirector.kt`, `CrossmixAnalysisRepository.kt`, `NativeAnalysisPolicy.kt`)**:
@@ -62,3 +62,9 @@ A/B1/Fish checkpoint published: fac7a7dcceb77f021a327685a5a1c397e98a044e.
 - B3: PlayerActionMenu / SmartCanvasSheet (existing sheet style) provides preview, start slider, fixed range, save/reset; exact track/source URL hash and duration persist locally and incompatible sources invalidate selection. Original Canvas and full-video controls retained. Added English/Spanish strings and six SmartCanvasPolicyTest cases.
 - Local PASS: default/Spanish XML names match, XML parsed, editorial gate. New Kotlin tests NOT RUN. Media decoder, restart persistence, changing song, intermittent network, real visual selection and physical listening NOT VERIFIED.
 - Local Gradle wrapper SHA matches remote checkpoint for script/JAR/properties; invocation of compileArm64FossDebugKotlin, testArm64FossDebugUnitTest, and :modules:open-audio:test stopped at distribution download (Gradle 9.3.1, java.net.SocketException: Network is unreachable). No Gradle tasks ran. Workspace is a partial source checkout. No signed APK yet.
+
+## Final candidate — official workflow
+B2/B3 checkpoint published: fa4d5f9b7b3ed7094223bb1d709ce6f9c231d6b8.
+- Version-only Gradle change: 3.5.9 / 30429. New branch-specific official Release workflow inherits all 3.5.8 gates, including signature SHA-256 af74e355afac7b9aa5c143e722c970a7962743b8a97438cdc1515d8067113dd5, ARM64-only, no ONNX, native Queen Mary benchmark, protected Liquid Glass/Lyra, existing tests and APK inspection.
+- Minimum expected suite: 1,629 = 1,587 previous baseline + 27 net Antigravity @Test cases + 15 Codex cases (4 A/B1, 5 Fish, 6 Canvas); app >=1615, provider >=14; per-suite new floors and zero errors/failures/skips. Count derived from comparison and source, not executed results. Original WAVs & manifest checked against exact signed base. Spanish Smart Canvas strings included in coverage gate.
+- GitHub Actions will run full compile/tests before signing/building; no APK or certification claimed before successful gates. Physical Android listening, thermal, preview/manual selection, recovery under actual network interruptions and real 4h playback remain pending.
