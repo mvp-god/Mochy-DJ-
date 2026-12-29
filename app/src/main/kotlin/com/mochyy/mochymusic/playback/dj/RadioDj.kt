@@ -1613,8 +1613,19 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                 activeIntroEnd = null
                             }
                         }
-                        // The clock attenuates the mix only once the voice is audible.
+                        // 3.5.10 A2: Decoder is READY and all window/validity checks passed.
+                        // Run bounded pre-attenuation BEFORE player.play() so first syllables are not masked,
+                        // without marking editorial audible or committing pause ownership yet.
                         validatePendingSpeech()
+                        if (pausedDeck !== player) {
+                            val overlayGain = DjVoice.musicGain(DjVoice.musicPercent(app))
+                            val target = if (pauseOnAudible && pauseAllowed(player)) 0f else overlayGain
+                            ramp(target, FmLyraReliability.preAttenuationMs(DjVoice.attack(app))) { valid() }
+                            if (!valid()) {
+                                volume(1f)
+                                throw CancellationException("Track changed during voice pre-attenuation")
+                            }
+                        }
                     }, onStart = { _ ->
                         if (!valid() || !planValid()) throw CancellationException("Locución invalidada")
                         validatePendingSpeech()
@@ -1649,20 +1660,19 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                                     }.apply()
                             }
                             updateStatus(if (hourDue && !songDue) "Anunciando hora" else "Reproduciendo locución")
-                            // Only an advancing, non-silent voice opens the duck. A failed
-                            // decoder or delayed/silent prefix cannot dip the music on its own.
+                            // Music was already pre-attenuated in beforeStart; commit owned pause
+                            // or ensure overlay gain now that real PCM progress is confirmed.
                             if (pausedDeck !== player) {
                                 val takePause = pauseOnAudible && pauseAllowed(player)
                                 val overlayGain = DjVoice.musicGain(DjVoice.musicPercent(app))
-                                ramp(if (takePause) 0f else overlayGain,
-                                    FmLyraReliability.clockAttackMs(DjVoice.attack(app))) { valid() }
-                                if (!valid()) throw CancellationException("Track changed during voice onset")
                                 if (takePause) {
                                     if (pauseAllowed(player)) {
                                         pausedDeck = player
                                         activeIntroEnd = null
                                         player.pause()
                                     } else volume(overlayGain)
+                                } else {
+                                    volume(overlayGain)
                                 }
                             }
                         }
@@ -1671,8 +1681,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 try {
                     playPrepared()
                 } catch (e: CancellationException) {
+                    if (FmLyraReliability.shouldRestoreGainOnAbort(started, preDucked = true, ownsPause = pausedDeck === player)) {
+                        volume(1f)
+                    }
                     throw e
                 } catch (e: Exception) {
+                    if (FmLyraReliability.shouldRestoreGainOnAbort(started, preDucked = true, ownsPause = pausedDeck === player)) {
+                        volume(1f)
+                    }
                     if (prepared.progressiveStream != null || !FmLyraReliability.canRetryUnheard(started, sameTrack(), valid(), voiceSource.startsWith("Fish", ignoreCase = true))) throw e
                     if (pausedDeck !== player) volume(1f)
                     if (e is DjVoice.SpeechOutputFailure && e.corruptClip) {

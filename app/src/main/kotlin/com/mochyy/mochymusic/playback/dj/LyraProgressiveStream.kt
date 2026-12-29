@@ -35,43 +35,6 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-/**
- * Pure policy for Lyra Voice Engine progressive Fish Audio playback.
- * Allows ExoPlayer to start decoding as soon as [MinStartBytes] of valid MP3
- * audio have arrived, without waiting for the entire network response to finish.
- */
-internal object LyraProgressiveStreamPolicy {
-    const val MinStartBytes = 16 * 1024L
-    const val ExplicitStartTimeoutMs = 35_000L
-    const val NormalStartTimeoutMs = 14_000L
-    fun startTimeout(opening: Boolean) = if (opening) ExplicitStartTimeoutMs else NormalStartTimeoutMs
-    fun latency(model: String) = if (model == "s3-pro") "low" else "balanced"
-    fun speculativeBackoff(status: Int, retryAfter: String?) =
-        status in setOf(401, 402, 403, 429) || !retryAfter.isNullOrBlank()
-
-    /** Verifies ID3 tag or MPEG audio frame sync header on initial stream bytes. */
-    fun hasValidMp3Header(bytes: ByteArray, length: Int = bytes.size): Boolean {
-        if (length < 4) return false
-        val b0 = bytes[0].toInt() and 0xFF
-        val b1 = bytes[1].toInt() and 0xFF
-        val b2 = bytes[2].toInt() and 0xFF
-        val isId3 = b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code
-        val isMpegSync = b0 == 0xFF && (b1 and 0xE0) == 0xE0
-        return isId3 || isMpegSync
-    }
-
-    /**
-     * Progressive streaming is used only for uncached single-part Fish Audio
-     * cloud synthesis; cached/staged hits already play locally with zero network wait.
-     */
-    fun shouldUseProgressive(
-        provider: String,
-        singlePart: Boolean,
-        hasCacheHit: Boolean,
-        hasStagedHit: Boolean,
-    ): Boolean = provider == "fish" && singlePart && !hasCacheHit && !hasStagedHit
-}
-
 /** Exact official endpoint; existing OkHttp dependency; no redirects or silent POST retries. */
 internal class FishVoiceHttpFailure(val status: Int, val retryAfter: String?) : IOException("Fish HTTP $status")
 internal object FishVoiceTransport {
@@ -217,10 +180,37 @@ internal class ProgressiveFishStream(
         }
     }
 
-    /** Wait cancellably; a transport skip must never block on Condition.await in preparation. */
+    /** Read up to [LyraProgressiveStreamPolicy.MaxProbeBytes] of the growing file without altering position 0. */
+    private fun probePrefix(): Pair<ByteArray, Int> {
+        val avail = minOf(written.get(), LyraProgressiveStreamPolicy.MaxProbeBytes.toLong()).toInt()
+        if (avail <= 0) return ByteArray(0) to 0
+        val buf = ByteArray(avail)
+        return runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                var readTotal = 0
+                while (readTotal < avail) {
+                    val n = raf.read(buf, readTotal, avail - readTotal)
+                    if (n <= 0) break
+                    readTotal += n
+                }
+                buf to readTotal
+            }
+        }.getOrDefault(ByteArray(0) to 0)
+    }
+
+    /** Wait cancellably until real decodable MP3 frames (or complete short clip) are buffered. */
     suspend fun awaitStartThreshold(timeoutMs: Long = LyraProgressiveStreamPolicy.startTimeout(opening)) {
         val ready = withTimeoutOrNull(timeoutMs) {
-            while (!closed.get() && !finished.get() && written.get() < LyraProgressiveStreamPolicy.MinStartBytes) delay(25)
+            while (!closed.get()) {
+                val done = finished.get()
+                val avail = written.get()
+                if (avail >= 4L) {
+                    val (buf, len) = probePrefix()
+                    if (LyraProgressiveStreamPolicy.hasStartBuffer(buf, len, done)) break
+                }
+                if (done) break
+                delay(25)
+            }
             true
         } ?: false
         if (!ready) {
@@ -228,7 +218,9 @@ internal class ProgressiveFishStream(
             throw java.net.SocketTimeoutException("Tiempo de espera de inicio progresivo")
         }
         failure.get()?.let { err -> close(); throw err }
-        if (closed.get() || written.get() < 4L || !LyraProgressiveStreamPolicy.hasValidMp3Header(headBytes, headLength)) {
+        val (buf, len) = probePrefix()
+        val hasBuffer = LyraProgressiveStreamPolicy.hasStartBuffer(buf, len, finished.get())
+        if (closed.get() || written.get() < 4L || !LyraProgressiveStreamPolicy.hasValidMp3Header(headBytes, headLength) || !hasBuffer) {
             close()
             throw IOException("Audio progresivo no válido")
         }

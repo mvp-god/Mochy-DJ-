@@ -26,6 +26,14 @@ internal object FmLyraReliability {
     // brief to avoid obscuring the first spoken words while music is still at full gain.
     fun clockAttackMs(configured: Int): Int = configured.coerceIn(100, 200)
 
+    /** 3.5.10 A2: Bounded pre-attenuation executed after decoder READY and before player.play()
+     * so Lyra's first syllables are never masked by full-volume music. */
+    fun preAttenuationMs(configured: Int): Int = (configured / 2).coerceIn(120, 220)
+
+    /** Restore music gain immediately if playback fails, cancels, or loses focus before audio onset. */
+    fun shouldRestoreGainOnAbort(started: Boolean, preDucked: Boolean, ownsPause: Boolean): Boolean =
+        !started && preDucked && !ownsPause
+
     // Decoding may fill the sink before playback reaches a silent prefix's end.
     fun signalReached(firstSignalPositionMs: Long?, currentPositionMs: Long): Boolean =
         firstSignalPositionMs != null && firstSignalPositionMs >= 0L && currentPositionMs >= firstSignalPositionMs
