@@ -141,6 +141,7 @@ import com.mochyy.mochymusic.constants.DjQoreAutoBalanceKey
 import com.mochyy.mochymusic.constants.DjQoreDropMutedKey
 import com.mochyy.mochymusic.constants.DjQoreBeatMutedKey
 import com.mochyy.mochymusic.constants.DjQoreFxMutedKey
+import com.mochyy.mochymusic.constants.DjQoreTempoBoostKey
 import com.mochyy.mochymusic.crossmix.CrossmixDjSelection
 import com.mochyy.mochymusic.crossmix.CrossmixDjTaste
 import com.mochyy.mochymusic.constants.CrossmixStyleKey
@@ -943,7 +944,10 @@ class MusicService :
 
     internal fun setDjMixerSettings(settings: com.mochyy.mochymusic.crossmix.QoreDjMixerSettings, persist: Boolean = false) {
         val clean = settings.sanitized()
+        val tempoChanged = QoreSessionTempo.boost != clean.tempoBoost
+        QoreSessionTempo.boost = clean.tempoBoost
         djMixerSettings.value = clean
+        if (tempoChanged && djLive.value.enabled && playerInitialized.value) applySessionTempo(force = true)
         if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(clean)
         if (persist) {
             scope.launch {
@@ -955,6 +959,7 @@ class MusicService :
                     prefs[DjQoreDropMutedKey] = clean.dropMuted
                     prefs[DjQoreBeatMutedKey] = clean.beatMuted
                     prefs[DjQoreFxMutedKey] = clean.fxMuted
+                    prefs[DjQoreTempoBoostKey] = clean.tempoBoost
                 }
             }
         }
@@ -971,7 +976,9 @@ class MusicService :
             dropMuted = dataStore.get(DjQoreDropMutedKey, false),
             beatMuted = dataStore.get(DjQoreBeatMutedKey, false),
             fxMuted = dataStore.get(DjQoreFxMutedKey, false),
+            tempoBoost = dataStore.get(DjQoreTempoBoostKey, false),
         ).sanitized()
+        QoreSessionTempo.boost = restored.tempoBoost
         djMixerSettings.value = restored
         if (crossmixDirectorInit) crossmixDirector.updateMixerSettings(restored)
     }

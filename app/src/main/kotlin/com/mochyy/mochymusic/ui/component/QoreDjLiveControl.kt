@@ -266,6 +266,21 @@ internal fun DjQoreMonitorDialog(service: MusicService, onDismiss: () -> Unit) {
                     )
                 }
 
+                // DJ tempo selector (3.5.9): OFF = exactly 1.00x, ON = at most 1.06x
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Tempo DJ (hasta 1.06x)", "DJ tempo (up to 1.06x)"), style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = mixer.tempoBoost,
+                        onCheckedChange = { checked ->
+                            service.setDjMixerSettings(mixer.copy(tempoBoost = checked), persist = true)
+                        },
+                    )
+                }
+
                 // ── PREESCUCHA (DROP / BEAT / FX · SOLO / SOBRE MÚSICA) ───────
                 HorizontalDivider()
                 Text(t("Preescucha en vivo", "Live Preview"), style = MaterialTheme.typography.titleSmall)

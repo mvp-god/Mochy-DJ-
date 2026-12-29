@@ -17,6 +17,8 @@ data class QoreDjMixerSettings(
     val dropMuted: Boolean = false,
     val beatMuted: Boolean = false,
     val fxMuted: Boolean = false,
+    /** Independent DJ tempo selector (3.5.9). OFF = exactly 1.00x on both decks; ON = at most 1.06x absolute. */
+    val tempoBoost: Boolean = false,
 ) {
     val effectiveFxDepth: Float get() = if (fxMuted) 0f else fxDepth.coerceIn(0f, 1f)
 

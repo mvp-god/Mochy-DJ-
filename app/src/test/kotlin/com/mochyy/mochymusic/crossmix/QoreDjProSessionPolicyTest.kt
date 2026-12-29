@@ -329,12 +329,18 @@ class QoreDjProSessionPolicyTest {
         assertEquals(1f, plan.targetPeakTempo, 0.001f)
     }
 
-    @Test fun sessionTempoBaseIs105AndMaxIs160() {
-        assertEquals(1.05f, QoreSessionTempo.Base, 0.0001f)
-        assertEquals(1.60f, QoreSessionTempo.Max, 0.0001f)
-        val matched = QoreSessionTempo.matched(1f, 1f, factor = 1f, targetPeak = 1f)
-        assertEquals(1.05f, matched.outgoing, 0.0001f)
-        assertEquals(1.05f, matched.incoming, 0.0001f)
+    @Test fun sessionTempoOffIsUnityAndOnIsCappedAt106() {
+        QoreSessionTempo.boost = false
+        assertEquals(1f, QoreSessionTempo.Base, 0f)
+        assertEquals(1f, QoreSessionTempo.Max, 0f)
+        QoreSessionTempo.boost = true
+        try {
+            assertEquals(1.05f, QoreSessionTempo.Base, 0.0001f)
+            assertEquals(1.06f, QoreSessionTempo.Max, 0.0001f)
+            val matched = QoreSessionTempo.matched(1f, 1f, factor = 1f, targetPeak = 1f)
+            assertEquals(1.05f, matched.outgoing, 0.0001f)
+            assertEquals(1.05f, matched.incoming, 0.0001f)
+        } finally { QoreSessionTempo.boost = false }
     }
 
     @Test fun vocalClipsStatusRemainsHonestPartialInstrumentalSynthOnly() {

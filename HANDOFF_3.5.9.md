@@ -12,10 +12,15 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 | Item | Status |
 |---|---|
 | A1 | not started |
-| A2 | not started |
+| A2 | partial: DJ tempo selector done (checkpoint 1); FX/drop presence not started |
 | A3 | not started |
 | A4 | not started |
 | B1 | not started |
 | B2 | not started |
 | B3 | not started |
 | Release | NOT launched (only after A and B complete) |
+
+## Checkpoint 1 — A2 tempo selector
+- Files: `playback/QoreSessionTempo.kt` (boost flag; OFF Base=Max=1.00 exact for absolute/custom/matched; ON ceiling 1.06), `crossmix/QoreDjMixerSettings.kt` (`tempoBoost`, default OFF), `constants/PreferenceKeys.kt` (`DjQoreTempoBoostKey`), `playback/MusicService.kt` (persist/restore + re-apply tempo live), `ui/component/QoreDjLiveControl.kt` (switch "Tempo DJ"), tests updated (QoreSessionTempoTest, QoreDjProSessionPolicyTest, QoreLiveFxRecoveryTest, QoreSessionSonicTest).
+- Tests: NOT RUN (no Gradle locally; CI only at release).
+- Next: A1 phase isolation in MusicService / CrossmixDirector.

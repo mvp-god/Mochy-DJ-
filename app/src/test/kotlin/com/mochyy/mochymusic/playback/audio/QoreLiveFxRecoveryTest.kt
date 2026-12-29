@@ -48,16 +48,20 @@ class QoreLiveFxRecoveryTest {
     }
 
     @Test fun matchedAndCustomExtremeSpeedsNeverExceedCeiling() {
+        QoreSessionTempo.boost = true
+        try { matchedCeilingBody() } finally { QoreSessionTempo.boost = false }
+    }
+    private fun matchedCeilingBody() {
         for (a in listOf(.25f, 1f, 1.6f, 3f, 4f)) {
             for (b in listOf(.25f, 1f, 1.6f, 3f, 4f)) {
                 for (factor in listOf(1f, 1.3f, 1.6f, 1.7f, 4f)) {
                     val pair = QoreSessionTempo.matched(a, b, factor, 4f)
-                    assertTrue(pair.outgoing > 0f && pair.outgoing <= 1.60f)
-                    assertTrue(pair.incoming > 0f && pair.incoming <= 1.60f)
+                    assertTrue(pair.outgoing > 0f && pair.outgoing <= 1.06f + 1e-5f)
+                    assertTrue(pair.incoming > 0f && pair.incoming <= 1.06f + 1e-5f)
                 }
             }
         }
-        assertEquals(1.6f, QoreSessionTempo.custom(4f), 0f)
+        assertEquals(1.06f, QoreSessionTempo.custom(4f), 0f)
         assertEquals(1.05f, QoreSessionTempo.Base, 0f)
     }
 
