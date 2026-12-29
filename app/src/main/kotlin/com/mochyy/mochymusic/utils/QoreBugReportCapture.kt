@@ -97,6 +97,7 @@ internal suspend fun captureQoreBugReport(
             display = com.mochyy.mochymusic.ui.theme.QoreDisplayRuntime.snapshot(context),
             visual = com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics.snapshot(),
             thermalPressure = PlaybackWorkBudget.pressure(app),
+            lyraDispatch = com.mochyy.mochymusic.playback.dj.LyraFishDispatchPolicy.ledger.snapshot(),
         )
     )
 }

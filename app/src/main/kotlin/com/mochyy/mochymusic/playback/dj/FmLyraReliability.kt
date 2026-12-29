@@ -3,7 +3,7 @@ package com.mochyy.mochymusic.playback.dj
 /** Acoustic evidence is advisory, never an unbounded veto against a due announcement. */
 internal object FmLyraReliability {
     const val ArrivalWindowMs = 20_000L
-    const val PriorityPreparationMs = 8_000L
+    const val PriorityPreparationMs = 14_500L
     const val SongStartWindowMs = 12_000L
     const val GreetingPreparationMs = 20_000L
     const val GreetingExtensionMs = 20_000L

@@ -232,6 +232,20 @@ internal class NativeAnalysisRetryGate(
         return false
     }
 
+    @Synchronized fun remainingCooldownMs(key: String, now: Long, explicit: Boolean = false): Long {
+        if (explicit) return 0L
+        val previous = interrupted[key] ?: return 0L
+        if (now < previous) {
+            interrupted.remove(key)
+            return 0L
+        }
+        val elapsed = now - previous
+        return if (elapsed >= cooldownMs) {
+            interrupted.remove(key)
+            0L
+        } else cooldownMs - elapsed
+    }
+
     @Synchronized fun completed(key: String) { interrupted.remove(key) }
 }
 

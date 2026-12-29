@@ -3,38 +3,35 @@
 Base: `hiqore-music-3.5.8-dj-qore-live-fx` @ e5041e57f86dbf0d9e3e089309d1be7f9cae1ff9 (versionCode 30428)
 Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 verified free in remote branches)
 
-## Checkpoint 0
-- Done: branch created from the exact base; no code changes.
-- Tests: NOT RUN (local VM cannot reach Gradle; CI is authoritative).
-- Next concrete change: A2 tempo selector (OFF = 1.00x exact, ON = 1.06x max) in `QoreSessionTempo` + callers in `CrossmixDirector` and `MusicService`.
-
 ## Status table
 | Item | Status |
 |---|---|
-| A1 | partial: control-cycle phases isolated (checkpoint 2); deck ownership / replan audit pending |
-| A2 | partial: DJ tempo selector done (checkpoint 1); FX/drop presence not started |
-| A3 | partial: HourSchedule late-slot recovery (checkpoint 3); greeting/handoff recovery pending |
-| A4 | not started |
-| B1 | not started |
+| A1 | implemented (checkpoint 5) |
+| A2 | implemented (checkpoint 5) |
+| A3 | implemented (checkpoint 5) |
+| A4 | implemented (checkpoint 5) |
+| B1 | in progress |
 | B2 | not started |
 | B3 | not started |
 | Release | NOT launched (only after A and B complete) |
 
-## Checkpoint 1 — A2 tempo selector
-- Files: `playback/QoreSessionTempo.kt` (boost flag; OFF Base=Max=1.00 exact for absolute/custom/matched; ON ceiling 1.06), `crossmix/QoreDjMixerSettings.kt` (`tempoBoost`, default OFF), `constants/PreferenceKeys.kt` (`DjQoreTempoBoostKey`), `playback/MusicService.kt` (persist/restore + re-apply tempo live), `ui/component/QoreDjLiveControl.kt` (switch "Tempo DJ"), tests updated (QoreSessionTempoTest, QoreDjProSessionPolicyTest, QoreLiveFxRecoveryTest, QoreSessionSonicTest).
-- Tests: NOT RUN (no Gradle locally; CI only at release).
-- Next: A1 phase isolation in MusicService / CrossmixDirector.
-
-## Checkpoint 2 — A1 phase isolation + A2 window policy
-- `MusicService` control loop: each phase (lyra_upcoming, radio_dj, rhythm_observe, live_layers, dj_deck, dj_tempo, work_budget, fm_volume, reconcile_dj) runs in `isolatedControlPhase`; a failing phase no longer skips later ones (root cause: single shared try/catch). Failures counted in `controlPhaseFailures`.
-- `CrossmixDirector.tickLiveLayers`: wait reasons now explicit (`boundary_reserved`, `track_start`, `no_analysis`, `vocal_window`, `calm_track`); new `crossmix/QoreLiveWindowPolicy.kt` (strict thresholds, relaxed after a track with no intervention; calm / vocal-dominant never forced). Tests: `QoreLiveWindowPolicyTest`.
-- Tests: NOT RUN (CI only at release).
-- Next: A2 per-layer telemetry, A1 owner cleanup/replan audit, then A3.
-
-## Checkpoint 3 — A3 clock slot recovery
-- `playback/dj/HourSchedule.kt`: a boundary crossed while listening intent was briefly absent is recovered within `LateSlotGraceMs` (20 s) only if still the current slot (never stale/wrong hour, never accumulates). Test: `HourScheduleRecoveryTest`.
-- Tests: NOT RUN. Next: greeting recovery after leaving DJ QORE (`RadioDj` NEW_SESSION/restoreNormalVoice), then A4 TSV.
-
-## Checkpoint 4 — A3 DJ exit recovery
-- `DjAnnouncementGate.restoreAfterDj`, `FmIntelligence.restoreAfterDj`, called from `RadioDj.setDjLive(false)`: unheard announcement/greeting recovers a fresh retry budget; audible ones are never repeated. Test: `DjExitLyraRecoveryTest`. NOT RUN.
-- Next: A4 TSV rewrite (inspect `fm_personality/lyra_4800.tsv`), then A1 audit remainder, B1–B3.
+## Checkpoints 0..5 — Objective A complete
+- **A1 (`MusicService.kt`, `CrossmixDirector.kt`, `CrossmixAnalysisRepository.kt`, `NativeAnalysisPolicy.kt`)**:
+  - Isolated all 9 phases of the shared control cycle (`isolatedControlPhase`, `controlPhaseFailures`) so an exception in one phase never skips later DJ/CrossMix/volume phases.
+  - Added `remainingCooldownMs` and `canStartRhythmNow` so `confirmNextRhythm` never cancels an in-flight Track A decode for a Track B that is blocked by cooldown/budget, never loops every 3 s on a 12 s cooldown, and runs a fast head pass first on unanalyzed current tracks.
+- **A2 (`QoreSessionTempo.kt`, `QoreDjMixerSettings.kt`, `PreferenceKeys.kt`, `QoreDjLiveControl.kt`, `QoreLiveWindowPolicy.kt`, `CrossmixDjBrain.kt`, `CrossmixDirector.kt`, `QoreDjMonitor.kt`)**:
+  - Independent DJ tempo selector: OFF (default) = exact `1.00x` on both decks (`Base=Max=1.00f`, `absolute/custom/matched` all unity); ON = hard ceiling `1.06x` (`BoostCeiling = 1.06f`, never `1.60x`), pitch `1.0`, live update and exit restoration.
+  - Restored 11 custom WAV drops + FX presence: fixed `tickLiveLayers` where FX previously returned unconditionally and starved mid-song accent drops, and fixed `renderScript` where `protectCreativeSpeech` previously suppressed transition drops on `vocalSafe` plans (`drop RMS/peak = 0`). Alternates custom drops and FX (~1 intervention per 1–2 eligible tracks, max 2 creative interventions per track incl. transition, effect-duration-sized windows 3–8 s, never forced on calm or vocal-dominant windows). Added per-layer `eligible/armed/audible` counts (`QoreDjLayerCounts`).
+- **A3 (`HourSchedule.kt`, `DjAnnouncementGate.kt`, `FmIntelligence.kt`, `RadioDj.kt`, `FmLyraReliability.kt`)**:
+  - Recover hour-boundary slots crossed during brief (<20 s) intent gaps (`LateSlotGraceMs`) without accumulating stale slots or announcing wrong minutes.
+  - Recover unheard greeting and song retry budgets on DJ QORE exit (`restoreAfterDj`) while never repeating already-audible greetings/announcements.
+- **A4 (`app/src/main/assets/fm_personality/lyra_4800.tsv`, `tools/lyra_bank_rewrite_3_5_9.py`, `LyraFishDispatchPolicy.kt`, `DjVoice.kt`, `FishVoiceCache.kt`, `RadioDj.kt`, `QoreBugReport.kt`, `QoreBugReportCapture.kt`)**:
+  - Rewrote all 3,800 `song` (2400), `temporal` (800), and `greeting` (600) rows preserving all 4,800 IDs, categories, bands, profiles, emotion tags, semantic families, idea anchors, and evidence rules; song/temporal static text ~3 s (<=4.6 s with typical metadata), welcome 5–7 s, alternating title-first / artist-first / spontaneous leads; clock speaks only hour + minutes.
+  - Estimated final spoken duration with metadata; natural minimal presentation for long titles (>56 chars combined) without cutting audio or speeding TTS.
+  - Fish S3 Pro Auto mode now reuses exact-identity persistent cache (`model + voice + final text/emotion`) whenever editorially eligible; foreground joins in-flight confirmed stage jobs within the preparation budget and blocks duplicate HTTP dispatches for the same event.
+  - Added privacy-safe `DispatchLedger` tracking UTF-8 bytes actually dispatched, ready, audible, discarded, cancelled before/after send, and duplicate-blocked counts (no private text, titles, URLs, keys, or fabricated provider cost).
+- **Tests executed locally (REAL results)**:
+  - `python3 scripts/validate_lyra_bank_358.py` -> PASS (4,800 unique IDs, normalized phrases, idea pairs, daypart distribution).
+  - JVM JUnit4 (`K2JVMCompiler` 1.9.22 + `JUnitCore`): `QoreSessionTempoTest`, `QoreLiveWindowPolicyTest`, `HourScheduleRecoveryTest`, `DjExitLyraRecoveryTest`, `LyraEditorialBankTest`, `LyraEditorialDurationTest` -> **PASS (45 tests, 0 failures)**.
+  - Full Android/Gradle suite (`:app:testArm64FossDebugUnitTest`): NOT RUN locally (no Gradle network access in VM; runs in GitHub Actions at release).
+- **Next concrete change**: Objective B1 (`YouTubeVideoSession`, `YouTubeVideoBackground`, `VideoRecoveryPolicy`, `VisualPlaybackCheckpoint`, `VisualPlaybackDiagnostics`) independent full-video continuity & bounded recovery.

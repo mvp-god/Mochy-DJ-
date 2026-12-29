@@ -38,4 +38,15 @@ class QoreLiveWindowPolicyTest {
         assertEquals(8, QoreLiveWindowPolicy.windowSeconds(30_000))
         assertEquals(2, QoreLiveWindowPolicy.MaxCreativePerTrack)
     }
+    @Test fun alternatesDropsAndFxWhileRespectingMaxTwoCreativePerTrack() {
+        assertTrue(QoreLiveWindowPolicy.alternatePrefersDrop(dropAllowed = true, fxAllowed = true, dropCooldownElapsed = true, nextIsDropTurn = true))
+        assertFalse(QoreLiveWindowPolicy.alternatePrefersDrop(dropAllowed = true, fxAllowed = true, dropCooldownElapsed = true, nextIsDropTurn = false))
+        assertTrue(QoreLiveWindowPolicy.alternatePrefersDrop(dropAllowed = true, fxAllowed = false, dropCooldownElapsed = true, nextIsDropTurn = false))
+        assertFalse(QoreLiveWindowPolicy.alternatePrefersDrop(dropAllowed = true, fxAllowed = true, dropCooldownElapsed = false, nextIsDropTurn = true))
+
+        assertTrue(QoreLiveWindowPolicy.canAddCreativeIntervention(usedOnTrack = 0, isTransition = false))
+        assertFalse(QoreLiveWindowPolicy.canAddCreativeIntervention(usedOnTrack = 1, isTransition = false))
+        assertTrue(QoreLiveWindowPolicy.canAddCreativeIntervention(usedOnTrack = 1, isTransition = true))
+        assertFalse(QoreLiveWindowPolicy.canAddCreativeIntervention(usedOnTrack = 2, isTransition = true))
+    }
 }

@@ -265,8 +265,9 @@ internal class CrossmixDjBrain {
         /** A single independent creative phrase during a song. Never request a
          * quantized roll without a measured local grid, or repeat the last/planned family. */
         fun idleCreativeStyle(energy: Float, gridReliable: Boolean, last: MergeFxFamily?,
-                              planned: MergeFxFamily?, seed: Int): CrossmixStyle? {
-            if (!energy.isFinite() || energy < .45f) return null
+                              planned: MergeFxFamily?, seed: Int, relaxed: Boolean = false): CrossmixStyle? {
+            val minEnergy = if (relaxed) QoreLiveWindowPolicy.RelaxedEnergyMin else QoreLiveWindowPolicy.StrictEnergyMin
+            if (!energy.isFinite() || energy < minEnergy) return null
             val candidates = listOf(CrossmixStyle.FilterSweep, CrossmixStyle.EchoOut,
                 CrossmixStyle.Backspin, CrossmixStyle.LoopRoll).filter {
                 (it != CrossmixStyle.LoopRoll || gridReliable) &&

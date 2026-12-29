@@ -138,6 +138,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val profile: FmPersonality, val remember: Boolean, val voice: DjVoice.StagePreferences,
         val phrasesEnabled: Boolean, val intervalMs: Long, val phrase: String?, val temporal: TemporalChoice?, val use: FmPhraseUse?,
         val editorial: EditorialUse? = null, val exactMessage: String,
+        val dispatchKey: String = "song:$fromKey->$mediaId",
+        @Volatile var networkDispatched: Boolean = false,
         var result: DjVoice.StageResult? = null,
     ) {
         fun matches(id: String?, title: String, artist: String) =
@@ -148,6 +150,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val slot: Long, val zone: String, val interval: Int, val requestedStyle: String,
         val style: String, val profile: FmPersonality, val message: String, val use: FmPhraseUse?,
         val voice: DjVoice.StagePreferences, val remember: Boolean,
+        val dispatchKey: String = "clock:$slot",
+        @Volatile var networkDispatched: Boolean = false,
         var result: DjVoice.StageResult? = null,
     )
 
@@ -176,6 +180,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
 
     private fun cancelStaging(keepReservation: Boolean = false, includeClock: Boolean = false) {
         if (!keepReservation) {
+            if (stageJob?.isActive == true && reservedSong?.networkDispatched == false && reservedSong?.result == null)
+                LyraFishDispatchPolicy.ledger.recordCancelledBeforeSend()
             stageJob?.cancel()
             stageJob = null
             reservedSong?.editorial?.let { editorialRotation?.cancel(it.reservation) }
@@ -222,9 +228,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             timeInMillis += (upcoming?.remainingMs ?: 0L).coerceIn(0L, 24 * 60 * 60_000L)
         }.get(Calendar.HOUR_OF_DAY)
         val profile = delivery.select(listOf(FmIntervention.SONG), genre, hour)
-        val selection = if (phrases) editorialSong("next:$key:${item.mediaId}", profile, hour,
+        val longMeta = LyraFishDispatchPolicy.isLongMetadata(title, artist)
+        val selection = if (phrases && !longMeta) editorialSong("next:$key:${item.mediaId}", profile, hour,
             item.mediaId, title, artist, remember, item) else null
-        val exactMessage = selection?.reservation?.spokenText ?: songMessage(null, title, artist)
+        val exactMessage = selection?.reservation?.spokenText
+            ?: if (longMeta) LyraFishDispatchPolicy.minimalLongTitlePresentation(title, artist, item.mediaId.hashCode())
+            else songMessage(null, title, artist)
         val draft = SongDraft(key, item.mediaId, title, artist, profile, remember, voice, phrases, intervalMs,
             null, null, null, selection, exactMessage)
         reservedSong = draft
@@ -241,7 +250,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 while (state == DjVoice.StageResult.BUSY) {
                     if (clockStageJob?.isActive != true)
                         state = DjVoice.stageUpcoming(app, message, profile, voice, remember, timeout,
-                            editorialDirection = draft.editorial?.reservation?.phrase?.emotion, freshEditorial = draft.editorial != null)
+                            editorialDirection = draft.editorial?.reservation?.phrase?.emotion, freshEditorial = draft.editorial != null,
+                            eventDispatchKey = draft.dispatchKey, onNetworkDispatched = { draft.networkDispatched = true })
                     if (state == DjVoice.StageResult.BUSY) delay(150L)
                 }
                 state
@@ -258,6 +268,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     }
 
     private fun clearClockReservation() {
+        if (clockStageJob?.isActive == true && reservedClock?.networkDispatched == false && reservedClock?.result == null)
+            LyraFishDispatchPolicy.ledger.recordCancelledBeforeSend()
         clockStageJob?.cancel()
         clockStageJob = null
         reservedClock = null
@@ -304,7 +316,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             // Do not issue another POST after the first actual request.
             while (result == DjVoice.StageResult.BUSY && System.currentTimeMillis() < nextSlot) {
                 result = DjVoice.stageUpcoming(app, draft.message, draft.profile, draft.voice, draft.remember,
-                    minOf(timeout, nextSlot - System.currentTimeMillis()), isClock = true, editorialDirection = "neutral")
+                    minOf(timeout, nextSlot - System.currentTimeMillis()), isClock = true, editorialDirection = "neutral",
+                    eventDispatchKey = draft.dispatchKey, onNetworkDispatched = { draft.networkDispatched = true })
                 if (result == DjVoice.StageResult.BUSY) delay(150L)
             }
             if (reservedClock === draft) {
@@ -1144,7 +1157,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val greetingSelection = if (greetingDue && phrasesEnabled && !opening)
             reserveEditorial("greet:$key", requestEditorial("greeting", profile, localHour), rememberAtPlan) else null
         if (songDue && reservedSong?.mediaId == id && stagedSong == null) cancelStaging()
-        val songSelection = if (songDue && phrasesEnabled && lyraKind == null && !opening) {
+        val longSongMetadata = songDue && lyraKind == null && !opening && LyraFishDispatchPolicy.isLongMetadata(title, artist)
+        val songSelection = if (songDue && phrasesEnabled && lyraKind == null && !opening && !longSongMetadata) {
             stagedSong?.editorial ?: editorialSong("song:$key", profile, localHour, id.orEmpty(), title, artist, rememberAtPlan, item)
         } else null
         val songPhrase: String? = null
@@ -1156,7 +1170,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val lyraIndex = lyraTemplates.takeIf { it.isNotEmpty() }?.let { phraseIndex(lyraKey,it,rememberAtPlan) }
         val lyraTemplate = lyraIndex?.let { lyraTemplates[it] }
         val songText = if (opening) null else if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist,title) }
-            ?: useEditorial(songSelection) ?: stagedSong?.exactMessage ?: songMessage(null,title,artist) else null
+            ?: useEditorial(songSelection) ?: stagedSong?.exactMessage
+            ?: (if (longSongMetadata) LyraFishDispatchPolicy.minimalLongTitlePresentation(title, artist, id.orEmpty().hashCode())
+                else songMessage(null,title,artist)) else null
         val cal = Calendar.getInstance()
         if (selectedClock != null) cal.timeInMillis = selectedClock.slot
         val shortClock = LyraTimeSync.shortClockFor(cal.timeInMillis)
@@ -1227,6 +1243,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             var started = false
             var completed = false
             var preparedProgressive: ProgressiveFishStream? = null
+            var activeDispatchTokenForCleanup = 0L
             try {
                 val split = !hourDue && !factDue && !greetingDue && songDue && songPhrase != null
                 // Keep original prefix assets and reuse the title/artist separately, both from Fish.
@@ -1332,13 +1349,38 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         matchedClockStage != null && matchedClockStage.result == null -> clockStageJob
                         else -> null
                     }
+                    val joinLimit = LyraFishDispatchPolicy.pendingStageJoinBudgetMs(
+                        when {
+                            opening -> null
+                            songDue -> FmLyraReliability.PriorityPreparationMs
+                            greetingDue && !hourPending -> FmLyraReliability.GreetingPreparationMs
+                            greetingDue -> FmLyraReliability.PriorityPreparationMs
+                            hourDue -> (LyraTimeSync.ClockDispatchDeadlineMs - hours.pendingAge(now)).coerceAtLeast(250L)
+                            else -> null
+                        }
+                    )
                     if (pendingJob != null) {
-                        // Reserve a little of the useful opening for actual decoder onset.
-                        if (withTimeoutOrNull(3_000L) { pendingJob.join(); true } != true) {
+                        // Let an already in-flight confirmed request finish within the preparation budget
+                        // instead of killing it at 3 s and issuing a duplicate POST for the same event.
+                        if (withTimeoutOrNull(joinLimit) { pendingJob.join(); true } != true) {
                             pendingJob.cancelAndJoin()
+                            if (stagedSong?.networkDispatched == true && stagedSong.result == null)
+                                stagedSong.result = DjVoice.StageResult.REQUEST_FAILED
+                            if (matchedClockStage?.networkDispatched == true && matchedClockStage.result == null)
+                                matchedClockStage.result = DjVoice.StageResult.REQUEST_FAILED
                             recordLyraEvent(if (clockOnly) "CLOCK_STAGE_LATE" else "SONG_STAGE_LATE")
                         }
                     }
+                    val fgEventKey = when {
+                        clockOnly && dueClockSlot != null -> selectedClock?.dispatchKey ?: "clock:$dueClockSlot"
+                        songDue -> stagedSong?.dispatchKey ?: "song:$key"
+                        greetingDue -> "greet:$key"
+                        else -> "fm:$key:${plan.joinToString("+")}"
+                    }
+                    val stageAlreadyFailed = stagedSong?.result == DjVoice.StageResult.REQUEST_FAILED ||
+                        matchedClockStage?.result == DjVoice.StageResult.REQUEST_FAILED ||
+                        stagedSong?.networkDispatched == true && stagedSong.result != DjVoice.StageResult.READY ||
+                        matchedClockStage?.networkDispatched == true && matchedClockStage.result != DjVoice.StageResult.READY
                     val titleOrEvent = FmSessionSyncPolicy.takeConfirmedVoice(null) {
                         DjVoice.prepare(app, provider, if (separateGreeting != null) checkNotNull(songText) else speechText,
                             prefix.takeIf { split }, titleDetail.takeIf { split }, profile,
@@ -1350,11 +1392,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             cacheCompatible = { text -> equivalent(text) || knownAlternatives.resolve(text) != null },
                             cacheRank = { text -> cacheUses(text).maxOfOrNull { rank(it.template) } ?: 0 },
                             exactPresentation = songDue || greetingDue || opening || hourDue || useFreshEditorial || external != null,
-                            cacheOnly = !ignoreCache && (stagedSong?.result == DjVoice.StageResult.REQUEST_FAILED ||
-                                matchedClockStage?.result == DjVoice.StageResult.REQUEST_FAILED),
-                            editorialDirection = selectedDirection, freshEditorial = useFreshEditorial)
+                            cacheOnly = !ignoreCache && stageAlreadyFailed,
+                            editorialDirection = selectedDirection, freshEditorial = useFreshEditorial,
+                            eventDispatchKey = fgEventKey)
                     }
                     preparedProgressive = titleOrEvent.progressiveStream
+                    activeDispatchTokenForCleanup = titleOrEvent.dispatchToken
                     clips += titleOrEvent.files
                     if (separateGreeting != null) {
                         // An already confirmed title keeps its exact text/request.
@@ -1458,6 +1501,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     prepared = DjVoice.prepare(app, provider, refreshedMessage, personality = profile, opening = opening, dynamic = true,
                         exactPresentation = true, editorialDirection = selectedDirection, freshEditorial = useFreshEditorial)
                     preparedProgressive = prepared.progressiveStream
+                    activeDispatchTokenForCleanup = prepared.dispatchToken
                     clips += prepared.files
                     voiceSource = prepared.source
                     activeVoiceAllowed = { permitted() && (started || currentVoiceMatches()) &&
@@ -1521,7 +1565,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         validatePendingSpeech()
                         val fits = fitsIntro()
                         if (!started && !clockOnly && introEnabled && mode == "intro" && !fits) throw CancellationException("Intro too short")
-                        val estimatedLength = duration ?: FmLyraReliability.estimatedSpeechMs(songDue, greetingDue, hourDue)
+                        val estimatedLength = duration
+                            ?: LyraFishDispatchPolicy.estimateFinalDurationMs(prepared.spokenText ?: speechText)
+                                .takeIf { it > 0L }
+                            ?: FmLyraReliability.estimatedSpeechMs(songDue, greetingDue, hourDue)
                         val pause = opening || !clockOnly && introEnabled &&
                             FmAdaptivePolicy.shouldPause(mode, pausePriority, fits, pauseAllowed(player), estimatedLength)
                         if (!started) activeIntroEnd = if (!pause && !clockOnly && introEnabled && fits && mode != "overlay" && (pausePriority || mode == "intro")) intro.end else null
@@ -1554,6 +1601,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         validatePendingSpeech()
                         if (!started) {
                             started = true
+                            LyraFishDispatchPolicy.ledger.recordAudible(prepared.dispatchToken)
                             (if (greetingIncluded && greetingDue) greetingSelection
                              else if (songDue) songSelection else activeEditorial.firstOrNull())?.let(::markEditorial)
                             if (greetingIncluded || sessionGreeting != null) intelligence.consumeGreeting()
@@ -1721,6 +1769,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 }
             } finally {
+                if (!started && activeDispatchTokenForCleanup > 0L)
+                    LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchTokenForCleanup)
                 activeEditorial.forEach { editorialRotation?.cancel(it.reservation) }
                 runCatching { preparedProgressive?.close() }
                 clips.forEach { runCatching { DjVoice.removeTemporary(app,it) } }
@@ -1763,13 +1813,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             }
         }
     }
-    private fun clockMessage(cal: Calendar): String {
-        val hour = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }
-        val minute = cal.get(Calendar.MINUTE)
-        val part = when (cal.get(Calendar.HOUR_OF_DAY)) { in 0..5 -> "de la madrugada"; in 6..11 -> "de la mañana"; in 12..18 -> "de la tarde"; else -> "de la noche" }
-        val time = "$hour" + (if (minute == 0) " en punto" else " y $minute") + " " + part
-        return (if (hour == 1) "Es la " else "Son las ") + time + "."
-    }
+    private fun clockMessage(cal: Calendar): String = LyraFishDispatchPolicy.clockHourAndMinutes(cal)
     private fun cancel() {
         activeClock = false
         activePriority = false

@@ -65,6 +65,23 @@ class CrossmixAnalysisRepository(
     internal fun rhythmSourceKey(item: MediaItem): String? =
         identity(item)?.let { "${it.mediaId}|${it.source}" }
 
+    /** Remaining retry cooldown (ms) without opening a slot or mutating counters. */
+    internal fun remainingCooldownMs(item: MediaItem, forEditor: Boolean = false): Long {
+        val id = identity(item) ?: return 0L
+        return retryGate.remainingCooldownMs("${id.mediaId}|${id.source}", android.os.SystemClock.elapsedRealtime(), forEditor)
+    }
+
+    /** True when confirmed rhythm work can start right now without hitting cooldown or budget block. */
+    internal fun canStartRhythmNow(item: MediaItem): Boolean {
+        if (com.mochyy.mochymusic.module.ExperimentalAudioSources.isMediaId(item.mediaId)) return false
+        val id = identity(item) ?: return false
+        val key = "${id.mediaId}|${id.source}"
+        if (requests.isActive(key)) return true
+        val now = android.os.SystemClock.elapsedRealtime()
+        return retryGate.remainingCooldownMs(key, now, false) == 0L &&
+            PlaybackWorkBudget.nativeAnalysisAllowed(context, false, priority = true)
+    }
+
     fun release() {
         scope.cancel()
         dispatcher.close()
@@ -115,6 +132,12 @@ class CrossmixAnalysisRepository(
                     (NativeAnalysisPolicy.rhythmUsable(it, wholeTrack, rhythmRequired) && (!rhythmRequired || it.queenMaryReviewed))
             }?.let {
                 QoreNativeAnalysisDiagnostics.cacheHit(false); return it
+            }
+            if (!forEditor && !requests.isActive(requestKey) &&
+                retryGate.remainingCooldownMs(requestKey, android.os.SystemClock.elapsedRealtime(), false) > 0L
+            ) {
+                failures.put(id.mediaId, "retry_cooldown")
+                return cached(item)
             }
             val lease = requests.acquire(requestKey, wholeTrack, forEditor, rhythmRequired) { demand ->
                 val partial = MutableStateFlow<TrackAnalysis?>(null)

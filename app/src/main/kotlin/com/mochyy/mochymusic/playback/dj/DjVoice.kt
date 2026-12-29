@@ -235,11 +235,34 @@ internal object DjVoice {
 
     /** Check the exact cache before requesting one confirmed future event.
      * Staged bytes stay in memory until the corresponding voice event owns them. */
-    fun clearStage(includeClock: Boolean = false) {
-        staged.clear()
-        if (includeClock) clockStaged.clear()
+    private val stagedTokens = LinkedHashMap<String, Long>()
+    private val clockStagedTokens = LinkedHashMap<String, Long>()
+    @Synchronized private fun rememberStagedToken(isClock: Boolean, key: String, token: Long) {
+        if (token <= 0L) return
+        val map = if (isClock) clockStagedTokens else stagedTokens
+        map.put(key, token)?.let { LyraFishDispatchPolicy.ledger.recordAborted(it) }
+        while (map.size > 16) {
+            val first = map.keys.firstOrNull() ?: break
+            map.remove(first)?.let { LyraFishDispatchPolicy.ledger.recordAborted(it) }
+        }
     }
-    fun clearClockStage() = clockStaged.clear()
+    @Synchronized private fun takeStagedToken(key: String): Long =
+        clockStagedTokens.remove(key) ?: stagedTokens.remove(key) ?: 0L
+    @Synchronized private fun abortStagedTokens(isClock: Boolean) {
+        val map = if (isClock) clockStagedTokens else stagedTokens
+        map.values.forEach { LyraFishDispatchPolicy.ledger.recordAborted(it) }
+        map.clear()
+    }
+
+    fun clearStage(includeClock: Boolean = false) {
+        abortStagedTokens(isClock = false)
+        staged.clear()
+        if (includeClock) clearClockStage()
+    }
+    fun clearClockStage() {
+        abortStagedTokens(isClock = true)
+        clockStaged.clear()
+    }
 
     data class StagePreferences(val model: String?, val voice: String, val expressive: Boolean, val cacheMode: String)
 
@@ -255,6 +278,7 @@ internal object DjVoice {
         context: Context, message: String, personality: FmPersonality,
         expected: StagePreferences, allowCloud: Boolean, timeoutMs: Long, isClock: Boolean = false,
         editorialDirection: String? = null, freshEditorial: Boolean = false,
+        eventDispatchKey: String? = null, onNetworkDispatched: () -> Unit = {},
     ): StageResult {
         val targetStage = if (isClock) clockStaged else staged
         return withContext(Dispatchers.IO) {
@@ -273,9 +297,9 @@ internal object DjVoice {
                 val spoken = FmExpressiveVoice.fishText(model, personality, message, expected.expressive, false, editorialDirection)
                 val cacheKey = FishCachePolicy.key(model, voice, spoken)
                 val store = cache(context)
-                val preferFresh = freshEditorial && allowCloud && online && expected.cacheMode == "auto" &&
-                    FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)
-                if (!preferFresh) {
+                // 3.5.9 A4: Auto mode reuses exact-identity persistent cache (model + voice + final text/emotion)
+                // whenever editorially eligible; editorial rotation already gated eligibility upstream.
+                if (LyraFishDispatchPolicy.mayReuseExactIdentityCache(expected.cacheMode, online, ignoreCache = false)) {
                     store.readForStage(cacheKey)?.let {
                         targetStage.put(cacheKey, it, SystemClock.elapsedRealtime(), token = token)
                         return@withContext StageResult.READY
@@ -292,23 +316,35 @@ internal object DjVoice {
                     return@withContext StageResult.CACHE_MISS
                 val secret = key(context, "fish")
                 if (secret.isBlank()) return@withContext StageResult.CACHE_MISS
+                if (!LyraFishDispatchPolicy.ledger.canDispatchEvent(eventDispatchKey))
+                    return@withContext StageResult.REQUEST_FAILED
                 var file: File? = null
+                var dispatchToken = 0L
                 try {
                     withTimeout(timeoutMs) {
+                        onNetworkDispatched()
+                        dispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, spoken)
                         file = requestFish(context, model, voice, spoken, secret, opening = true, speculative = true,
                             diagnosticsPrefix = if (isClock) "fmClockStage" else "fmSongStage")
                         val clip = checkNotNull(file)
                         currentCoroutineContext().ensureActive()
-                        if (!matches() || clip.length() !in 4L..FmCachedStage.MaxBytes.toLong() || !containsMp3Frame(clip))
+                        if (!matches() || clip.length() !in 4L..FmCachedStage.MaxBytes.toLong() || !containsMp3Frame(clip)) {
+                            LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                             return@withTimeout StageResult.REQUEST_FAILED
+                        }
+                        LyraFishDispatchPolicy.ledger.recordReady(dispatchToken)
                         targetStage.put(cacheKey, clip.readBytes(), SystemClock.elapsedRealtime(), cloud = true, token = token)
+                        rememberStagedToken(isClock, cacheKey, dispatchToken)
                         StageResult.READY
                     }
                 } catch (_: TimeoutCancellationException) {
+                    LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                     StageResult.REQUEST_FAILED
                 } catch (error: CancellationException) {
+                    LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                     throw error
                 } catch (error: Exception) {
+                    LyraFishDispatchPolicy.ledger.recordAborted(dispatchToken)
                     val http = error as? FishVoiceHttpFailure
                     if (http != null && LyraProgressiveStreamPolicy.speculativeBackoff(http.status, http.retryAfter))
                         retryAt = maxOf(retryAt, SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
@@ -353,7 +389,8 @@ internal object DjVoice {
         cacheEligible: (String) -> Boolean = { true },
         cacheCompatible: (String) -> Boolean = { true },
         cacheRank: (String) -> Int = { 0 }, exactPresentation: Boolean = false, cacheOnly: Boolean = false,
-        editorialDirection: String? = null, freshEditorial: Boolean = false): PreparedDjSpeech {
+        editorialDirection: String? = null, freshEditorial: Boolean = false,
+        eventDispatchKey: String? = null): PreparedDjSpeech {
         resetVoiceMetrics(context)
         if (provider != "fish") {
             if (provider != "android" || !androidSelected(context)) throw SpeechOutputFailure("Android TTS no autorizado")
@@ -363,6 +400,7 @@ internal object DjVoice {
         val clips = mutableListOf<File>()
         val usedKeys = linkedSetOf<String>()
         var activeStream: ProgressiveFishStream? = null
+        var activeDispatchToken = 0L
         var delivered = false
         var actualText = message
         fun count(name: String) {
@@ -412,10 +450,11 @@ internal object DjVoice {
                         removeTemporary(context, file)
                         throw SpeechOutputFailure("Configuración de voz modificada")
                     }
+                    val stagedToken = takeStagedToken(key)
                     val source = if (anticipated.cloud) "Fish Audio · anticipada" else "Fish · caché anticipada"
                     count(if (anticipated.cloud) "lyraLibraryCloud" else "lyraLibraryHits")
                     diagnostic(context, "$source · preparado")
-                    return PreparedDjSpeech(listOf(file), source, setOf(key), message)
+                    return PreparedDjSpeech(listOf(file), source, setOf(key), message, dispatchToken = stagedToken)
                 }
             }
         }
@@ -431,13 +470,10 @@ internal object DjVoice {
                     val store = cache(context)
                     val mode = LyraCachePolicy.mode(pref.getString("lyraCacheMode", "auto"))
                     val online = connected(context)
-                    val reuseStage = !ignoreCache && LyraCachePolicy.reuse(mode, online)
-                    // New editorial voice normally uses new synthesis; still take a staged
-                    // exact same-event recording and exact persistent cache when offline,
-                    // on a provider backoff, or after a bounded stage failure.
-                    val preferFresh = freshEditorial && mode == "auto" && online && !cacheOnly && key(context, "fish").isNotBlank() &&
-                        FishCachePolicy.cloudAllowed(OfflineMode.isOn, SystemClock.elapsedRealtime(), retryAt)
-                    val reuseCache = reuseStage && !preferFresh
+                    val reuseStage = LyraFishDispatchPolicy.mayReuseExactIdentityCache(mode, online, ignoreCache)
+                    // 3.5.9 A4: Auto mode reuses exact-identity persistent cache (model + voice + final text/emotion)
+                    // whenever editorially eligible; non-exact alternatives remain gated by exactPresentation below.
+                    val reuseCache = reuseStage
                     val expressive = pref.getBoolean("fmExpressiveFish", true)
                     fun spoken(text: String) = FmExpressiveVoice.fishText(model, personality, text, expressive, news, editorialDirection)
                     val scopeKey = subject?.let { LyraVoiceLibrary.scope(model,id,personality?.id,it) }
@@ -477,6 +513,7 @@ internal object DjVoice {
                     if (fullHit != null) {
                         clips += fullHit
                         usedKeys += fullKey
+                        if (stagedFile != null) activeDispatchToken = takeStagedToken(fullKey)
                         val prefetchedCloud = stagedFile != null && anticipated?.cloud == true
                         if (prefetchedCloud) runCatching { store.put(fullKey, fullHit) }
                         store.rememberVoice(fullKey, scopeKey, message); store.rememberIdentity(fullKey,model,id)
@@ -571,6 +608,8 @@ internal object DjVoice {
                         val secret = key(context, "fish")
                         if (secret.isBlank()) throw FishUnavailable("falta la clave API")
                         if (foregroundStream?.active == true) throw FishUnavailable("otra locución de Fish en curso")
+                        if (!LyraFishDispatchPolicy.ledger.canDispatchEvent(eventDispatchKey))
+                            throw FishUnavailable("solicitud ya despachada para este evento")
                         if (LyraProgressiveStreamPolicy.shouldUseProgressive("fish", rawParts.size == 1, hasCacheHit = false, hasStagedHit = false)) {
                             resetVoiceMetrics(context)
                             val streamFile = File.createTempFile("dj-stream-", ".mp3", context.cacheDir)
@@ -599,10 +638,14 @@ internal object DjVoice {
                             try {
                                 activeStream = stream
                                 foregroundStream = stream
+                                activeDispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, part)
                                 stream.start()
                                 stream.awaitStartThreshold()
+                                LyraFishDispatchPolicy.ledger.recordReady(activeDispatchToken)
                                 recordStreamMetrics(context, stream)
                             } catch (e: Throwable) {
+                                LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
+                                activeDispatchToken = 0L
                                 recordStreamMetrics(context, stream)
                                 if (e is java.net.SocketTimeoutException)
                                     retryAt = maxOf(retryAt, SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(
@@ -616,10 +659,19 @@ internal object DjVoice {
                             requested = true
                             continue
                         }
+                        activeDispatchToken = LyraFishDispatchPolicy.ledger.recordDispatched(eventDispatchKey, part)
                         val file = try {
-                            requestFish(context, model, id, part, secret, opening)
-                        } catch (e: CancellationException) { throw e }
+                            requestFish(context, model, id, part, secret, opening).also {
+                                LyraFishDispatchPolicy.ledger.recordReady(activeDispatchToken)
+                            }
+                        } catch (e: CancellationException) {
+                            LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
+                            activeDispatchToken = 0L
+                            throw e
+                        }
                         catch (e: Exception) {
+                            LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
+                            activeDispatchToken = 0L
                             val http = e as? FishVoiceHttpFailure
                             retryAt = SystemClock.elapsedRealtime() + FmLyraReliability.retryMs(http?.status ?: 0, http?.retryAfter,
                                  System.currentTimeMillis(), opening, e is java.net.SocketTimeoutException)
@@ -637,8 +689,11 @@ internal object DjVoice {
             delivered = true
             count(if (source.startsWith("Fish Audio")) "lyraLibraryCloud" else "lyraLibraryHits")
             diagnostic(context, "$source · preparado")
-            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText, activeStream)
-        } catch (e: CancellationException) { throw e }
+            return PreparedDjSpeech(clips.toList(), source, usedKeys.toSet(), actualText, activeStream, activeDispatchToken)
+        } catch (e: CancellationException) {
+            if (!delivered) LyraFishDispatchPolicy.ledger.recordAborted(activeDispatchToken)
+            throw e
+        }
         catch (error: Exception) {
             // Report only sanitized categories, never request payloads, URLs or credentials.
             val reason = when (error) {

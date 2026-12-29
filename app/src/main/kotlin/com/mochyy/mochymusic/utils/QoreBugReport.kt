@@ -75,6 +75,7 @@ internal data class QoreReportSnapshot(
     val decodedEncoding: Int? = null,
     val outputEncoding: Int? = null,
     val djQore: com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot? = null,
+    val lyraDispatch: com.mochyy.mochymusic.playback.dj.LyraFishDispatchPolicy.LedgerSnapshot? = null,
 )
 
 internal enum class QoreReportVoice { ANDROID, FISH }
@@ -302,6 +303,11 @@ internal object QoreBugReport {
         appendLine("Voice audible playback (ms): ${value(snapshot.voicePlaybackMs?.takeIf { it >= 0 })}")
         appendLine("Cached clips: ${value(snapshot.lyraCacheCount)}")
         appendLine("Cache size (bytes): ${value(snapshot.lyraCacheBytes)}")
+        snapshot.lyraDispatch?.let { d ->
+            appendLine("Fish UTF-8 dispatched requests / bytes / last bytes: ${d.dispatchedRequests} / ${d.dispatchedUtf8Bytes} / ${d.lastDispatchedUtf8Bytes}")
+            appendLine("Fish lifecycle ready / audible / discarded: ${d.readyCount} / ${d.audibleCount} / ${d.discardedCount}")
+            appendLine("Fish cancelled before send / after send / duplicate blocked: ${d.cancelledBeforeSendCount} / ${d.cancelledAfterSendCount} / ${d.duplicateBlockedCount}")
+        }
         appendLine()
         appendLine("[Visual playback | since player process start]")
         val visual = snapshot.visual

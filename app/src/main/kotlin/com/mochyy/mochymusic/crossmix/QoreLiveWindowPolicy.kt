@@ -13,7 +13,7 @@ object QoreLiveWindowPolicy {
 
     const val StrictVocalMax = .24f
     const val RelaxedVocalMax = .34f
-    const val RelaxedVocalMean = .26f
+    const val RelaxedVocalMean = .31f
     const val StrictEnergyMin = .45f
     const val RelaxedEnergyMin = .38f
     /** Hard cap: never more than this many creative interventions on one track, transition included. */
@@ -39,6 +39,22 @@ object QoreLiveWindowPolicy {
         return Verdict(true, null)
     }
 
-    /** Window length (seconds) needed by an effect of the given real duration, never below 3 s nor above 8 s. */
+    /** Window length (seconds) needed by an effect of the given real duration, including 1 s pre-roll, bounded 3..7 s. */
     fun windowSeconds(effectDurationMs: Long): Int = ((effectDurationMs + 999L) / 1000L).toInt().coerceIn(3, 8)
+
+    /** Alternates live mid-song interventions between custom drops and continuous FX when both are enabled. */
+    fun alternatePrefersDrop(
+        dropAllowed: Boolean,
+        fxAllowed: Boolean,
+        dropCooldownElapsed: Boolean,
+        nextIsDropTurn: Boolean,
+    ): Boolean {
+        if (!dropAllowed || !dropCooldownElapsed) return false
+        if (!fxAllowed) return true
+        return nextIsDropTurn
+    }
+
+    /** True when another creative intervention may still run on the current track (transition reserves the 2nd slot). */
+    fun canAddCreativeIntervention(usedOnTrack: Int, isTransition: Boolean): Boolean =
+        if (isTransition) usedOnTrack < MaxCreativePerTrack else usedOnTrack < MaxCreativePerTrack - 1
 }

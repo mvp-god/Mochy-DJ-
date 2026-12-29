@@ -28,6 +28,8 @@ data class DjQorePair(
     val masterPeak: Float? = null,
 )
 
+data class QoreDjLayerCounts(val eligible: Int = 0, val armed: Int = 0, val audible: Int = 0)
+
 data class DjQoreMonitorSnapshot(
     val phase: DjSessionPhase = DjSessionPhase.OFF,
     val effectiveSpeed: Float? = null,
@@ -63,6 +65,9 @@ data class DjQoreMonitorSnapshot(
     val beatBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
     val sessionDropBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
     val previewBus: com.mochyy.mochymusic.crossmix.QoreDjBusTelemetry? = null,
+    val dropLayerCounts: QoreDjLayerCounts? = null,
+    val fxLayerCounts: QoreDjLayerCounts? = null,
+    val beatLayerCounts: QoreDjLayerCounts? = null,
 ) {
     private val mixing get() = phase in setOf(DjSessionPhase.BUILD, DjSessionPhase.RELEASE, DjSessionPhase.DROP, DjSessionPhase.TAIL, DjSessionPhase.SETTLE)
     private fun current(pair: DjQorePair?) = pair?.takeIf {
@@ -85,6 +90,12 @@ data class DjQoreMonitorSnapshot(
         append("; session beat RMS/peak=").append(levelText(sessionBeatRms)).append("/").append(levelText(sessionBeatPeak))
         append("; session drop RMS/peak=").append(levelText(sessionDropRms)).append("/").append(levelText(sessionDropPeak))
         append("; layer status=").append(privateReason(beatBus?.reason)).append("/").append(privateReason(sessionDropBus?.reason))
+        if (dropLayerCounts != null || fxLayerCounts != null || beatLayerCounts != null) {
+            fun countsText(c: QoreDjLayerCounts?) = c?.let { "${it.eligible}/${it.armed}/${it.audible}" } ?: "0/0/0"
+            append("; layer counts(e/a/r) drop=").append(countsText(dropLayerCounts))
+                .append(" fx=").append(countsText(fxLayerCounts))
+                .append(" beat=").append(countsText(beatLayerCounts))
+        }
         append("; last preview RMS/peak=").append(levelText(lastPreviewRms)).append("/").append(levelText(lastPreviewPeak))
         append("; blocked=").append(privateReason(blockedReason)).append("; analysis fallback=").append(privateReason(analysisReason))
         append("; history=").append(history.size.coerceIn(0, 16))
@@ -141,7 +152,9 @@ private fun privateReason(reason: String?): String = when (reason) {
     "foreground_buffer", "offline", "data_saver", "metered", "preparing_prefix",
     "outgoing_grid_unavailable", "incoming_grid_unavailable", "vocal_unknown", "vocals_unknown", "vocal_safety_unknown",
     "tempo_out_of_range", "incompatible_bpm", "no_safe_local_lock", "tempo_restricted", "tempo_refused", "vocal_or_unmeasured",
-    "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF" -> reasonText(reason, false)
+    "low_energy", "recipe_keeps_tempo", "BitPerfect", "CrossMix OFF",
+    "boundary_reserved", "track_start", "no_analysis", "vocal_window", "calm_track",
+    "base_free_running", "preparing_base", "audio_file_unavailable" -> reasonText(reason, false)
     else -> "Other"
 }
 

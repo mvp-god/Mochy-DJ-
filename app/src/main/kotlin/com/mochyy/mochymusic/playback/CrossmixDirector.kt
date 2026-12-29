@@ -47,6 +47,7 @@ import kotlin.math.max
 import kotlin.math.min
 import com.mochyy.mochymusic.ui.component.DjQoreMonitorSnapshot
 import com.mochyy.mochymusic.ui.component.DjQorePair
+import com.mochyy.mochymusic.ui.component.QoreDjLayerCounts
 
 // runs crossmix transitions by analysing both songs, planning the hand over and playing it on two players, and if the next song isn't ready in time the sogn just ends as it always did
 @UnstableApi
@@ -259,7 +260,15 @@ class CrossmixDirector(
             if (live && sessionBase === base && baseDeck === deck && baseItem === item) {
                 basePreparedLoop = prepared
                 // A phase anchor comes only from the measured deck currently carrying the base.
-                if (abs(prepared.periodMs - periodMs) < 5.0) base.sync = QoreSessionBase.Sync(prepared, anchor)
+                if (abs(prepared.periodMs - periodMs) < 5.0) {
+                    base.sync = QoreSessionBase.Sync(prepared, anchor)
+                    if (item.mediaId != baseSyncCountedForItem) {
+                        baseSyncCountedForItem = item.mediaId
+                        beatEligibleCount++
+                        beatArmedCount++
+                        if (base.audible && !mixerSettings.beatMuted) beatAudibleCount++
+                    }
+                }
             }
         }
     }
@@ -281,6 +290,18 @@ class CrossmixDirector(
     /** The base follows the audible deck; opening and accent clips use the same mixer separately. */
     private var missedLayerStreak = 0
     private var layerTrackSeen = false
+    private var nextIdlePrefersDrop = false
+    private var trackCreativeCount = 0
+    private var dropEligibleCount = 0
+    private var dropArmedCount = 0
+    private var dropAudibleCount = 0
+    private var fxEligibleCount = 0
+    private var fxArmedCount = 0
+    private var fxAudibleCount = 0
+    private var beatEligibleCount = 0
+    private var beatArmedCount = 0
+    private var beatAudibleCount = 0
+    private var baseSyncCountedForItem: String? = null
 
     fun tickLiveLayers() {
         if (!live) return
@@ -303,6 +324,7 @@ class CrossmixDirector(
             if (layerTrackSeen) missedLayerStreak = if (idleInterventionUsed) 0 else (missedLayerStreak + 1).coerceAtMost(3)
             layerTrackSeen = true
             idleInterventionUsed = false
+            trackCreativeCount = 0
             pendingIdleFx = null
             fx.cancelAutomaticFx()
         }
@@ -324,6 +346,9 @@ class CrossmixDirector(
         pendingIdleFx?.let { (token, style) ->
             if (fx.audibleIdleFxToken == token && deck.isPlaying && deck.volume > 0f) {
                 idleInterventionUsed = true
+                trackCreativeCount = (trackCreativeCount + 1).coerceAtMost(com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.MaxCreativePerTrack)
+                fxAudibleCount++
+                nextIdlePrefersDrop = true
                 rotation.record(style)
                 recordHistory("live_fx:${style.name}")
                 pendingIdleFx = null
@@ -335,6 +360,9 @@ class CrossmixDirector(
                 lastAudibleAccentToken = delivered
                 lastSessionAccentAt = now
                 idleInterventionUsed = true
+                trackCreativeCount = (trackCreativeCount + 1).coerceAtMost(com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.MaxCreativePerTrack)
+                dropAudibleCount++
+                nextIdlePrefersDrop = false
                 if (delivered == sessionId) lastOpeningPresetId = id
                 rememberDrop(id)
                 recordHistory("${if (delivered == sessionId) "opening" else "accent"}:$id")
@@ -353,47 +381,81 @@ class CrossmixDirector(
             if (fx.openingActive) fx.cancelOpening()
             return
         }
-        if (idleInterventionUsed || fx.openingActive || fx.idleBeatActive) return
-        if (earliest + 8_000L >= boundary) { dropWaitReason = "boundary_reserved"; return }
+        if (idleInterventionUsed || fx.openingActive || fx.idleBeatActive || pendingIdleFx != null) return
+        if (!com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.canAddCreativeIntervention(trackCreativeCount, isTransition = false)) return
         if (position < 12_000L) { dropWaitReason = "track_start"; return }
         if (cached == null) { dropWaitReason = "no_analysis"; return }
-        // No guessed vocal state. A complete low-vocal window, including PCM pre-roll, is required;
-        // calm tracks reserve the transition alone. After eligible tracks without any intervention the
-        // thresholds relax slightly (never for calm or vocal-dominant windows).
-        val from = (earliest / 1000L).toInt()
-        val to = ((earliest + 7_000L) / 1000L).toInt()
-        val energy = cached.energyAround(earliest + 3000L, 6000L)
-        val verdict = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.evaluate(cached.vocal, from, to, energy, missedLayerStreak)
-        if (!verdict.ok) { if (dropAllowed) dropWaitReason = verdict.reason; return }
-        // Opening, Drops and continuous music FX share a single mid-song slot;
-        // the second creative intervention stays reserved for the transition.
-        if (!openingDone && dropAllowed) {
-            val preset = CrossmixDjDrops.selectWeightedPreset(CrossmixDjDrops.Family.SHORT,
-                recentDropIds.toList() + listOfNotNull(lastOpeningPresetId), energy, false)
-            fx.scheduleOpening(sessionId, presetId = preset.id, intensity = intensity)
-            return
-        }
         val grid = cached.takeIf { it.isBeatReliable }?.localGrid(earliest)
         val anchor = grid?.let {
             val snapped = it.snap(earliest)
             if (snapped >= earliest) snapped else (snapped + it.periodMs).toLong()
         } ?: earliest
-        if (mixerSettings.effectiveFxDepth > 0f) {
-            val style = CrossmixDjBrain.idleCreativeStyle(energy, grid != null,
-                rotation.snapshot().lastOrNull()?.let { MergeFxFamily.of(it) }, plannedPair?.family,
-                item.mediaId.hashCode())
-            if (style != null) {
-                val token = Long.MIN_VALUE + ++clipToken
-                if (fx.scheduleAutomaticFx(token, style, grid?.periodMs, anchor.toDouble())) {
-                    pendingIdleFx = token to style
-                    return
-                }
+        val fxAllowed = mixerSettings.effectiveFxDepth > 0f
+        val dropCooldownOk = !openingDone || now - lastSessionAccentAt >= 20_000L
+        val preferDrop = !openingDone && dropAllowed ||
+            com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.alternatePrefersDrop(
+                dropAllowed = dropAllowed,
+                fxAllowed = fxAllowed,
+                dropCooldownElapsed = dropCooldownOk,
+                nextIsDropTurn = nextIdlePrefersDrop,
+            )
+        val energy = cached.energyAround(earliest + 2_500L, 5_000L)
+        fun checkWindow(durationMs: Long): Boolean {
+            val winSec = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.windowSeconds(durationMs)
+            if (earliest + winSec * 1_000L + 1_000L >= boundary) {
+                dropWaitReason = "boundary_reserved"
+                return false
             }
+            val from = (earliest / 1000L).toInt()
+            val to = from + winSec
+            val verdict = com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.evaluate(
+                cached.vocal, from, to, energy, missedLayerStreak
+            )
+            if (!verdict.ok) {
+                if (dropAllowed) dropWaitReason = verdict.reason
+                return false
+            }
+            return true
         }
-        // Drops are independent of FX and Base mute.
-        if (dropAllowed && now - lastSessionAccentAt >= 25_000L) {
-            val preset = CrossmixDjDrops.selectWeightedPreset(null, recentDropIds, energy, false)
-            fx.scheduleOpening(Long.MIN_VALUE + ++clipToken, preset.id, intensity)
+        fun tryScheduleDrop(): Boolean {
+            if (!dropAllowed || !dropCooldownOk) return false
+            val family = if (!openingDone) CrossmixDjDrops.Family.SHORT else null
+            val exclude = if (!openingDone) recentDropIds.toList() + listOfNotNull(lastOpeningPresetId) else recentDropIds
+            val preset = CrossmixDjDrops.selectWeightedPreset(family, exclude, energy, missedLayerStreak > 0)
+            if (!checkWindow(preset.durationMs.toLong())) return false
+            dropEligibleCount++
+            val token = if (!openingDone) sessionId else Long.MIN_VALUE + ++clipToken
+            fx.scheduleOpening(token, presetId = preset.id, intensity = intensity)
+            dropArmedCount++
+            return true
+        }
+        fun tryScheduleFx(): Boolean {
+            if (!fxAllowed) return false
+            val fxDurationMs = ((grid?.periodMs ?: 600.0) * 4.0).toLong().coerceIn(1_800L, 5_000L)
+            if (!checkWindow(fxDurationMs)) return false
+            val style = CrossmixDjBrain.idleCreativeStyle(
+                energy = energy,
+                gridReliable = grid != null,
+                last = rotation.snapshot().lastOrNull()?.let { MergeFxFamily.of(it) },
+                planned = plannedPair?.family,
+                seed = item.mediaId.hashCode() + fxArmedCount,
+                relaxed = missedLayerStreak >= 1,
+            ) ?: return false
+            fxEligibleCount++
+            val token = Long.MIN_VALUE + ++clipToken
+            if (fx.scheduleAutomaticFx(token, style, grid?.periodMs, anchor.toDouble())) {
+                fxArmedCount++
+                pendingIdleFx = token to style
+                return true
+            }
+            return false
+        }
+        // Opening, Drops and continuous music FX share a single mid-song slot;
+        // the second creative intervention stays reserved for the transition.
+        if (preferDrop) {
+            if (!tryScheduleDrop()) tryScheduleFx()
+        } else {
+            if (!tryScheduleFx()) tryScheduleDrop()
         }
     }
 
@@ -463,7 +525,10 @@ class CrossmixDirector(
             history = eventHistory.toList(),
             beatBus = beatBus?.copy(reason = beatWaitReason),
             sessionDropBus = dropBus?.copy(reason = dropWaitReason),
-            previewBus = prevBus)
+            previewBus = prevBus,
+            dropLayerCounts = QoreDjLayerCounts(dropEligibleCount, dropArmedCount, dropAudibleCount),
+            fxLayerCounts = QoreDjLayerCounts(fxEligibleCount, fxArmedCount, fxAudibleCount),
+            beatLayerCounts = QoreDjLayerCounts(beatEligibleCount, beatArmedCount, beatAudibleCount))
     }
 
 
@@ -507,17 +572,20 @@ class CrossmixDirector(
         val now = android.os.SystemClock.elapsedRealtime()
         if (next != null && NativeAnalysisPolicy.rhythmHeadReady(analyses.cached(next))) nextRhythm.finished = true
         if (next != null && nextSource != null && nextRhythm.canStart(now) &&
-            armed == null && host.nextRhythmAllowed(next)) {
-            // B's short head must not queue behind a full A decode. Any usable A
-            // evidence already published stays in cache and A resumes afterwards.
+            armed == null && host.nextRhythmAllowed(next) && analyses.canStartRhythmNow(next)) {
+            // B's short head must not queue behind a full A decode, but never preempt A
+            // for a next-track request that is currently blocked by cooldown or budget.
             currentRhythm.task?.cancel()
             currentRhythm.task = null
             requestRhythm(nextRhythm, next, nextSource, wholeTrack = false)
         }
-        val prefixGrace = nextRhythm.source != null && !nextRhythm.finished && now - nextRhythm.confirmedAt < RhythmRetryDelayMs
+        val prefixGrace = nextRhythm.source != null && !nextRhythm.finished &&
+            next != null && analyses.remainingCooldownMs(next) == 0L && now - nextRhythm.confirmedAt < RhythmRetryDelayMs
         if (!prefixGrace && nextRhythm.task?.isActive != true && current != null && currentSource != null &&
-            currentRhythm.canStart(now)) {
-            requestRhythm(currentRhythm, current, currentSource, wholeTrack = true)
+            currentRhythm.canStart(now) && analyses.canStartRhythmNow(current)) {
+            val currentCached = analyses.cached(current)
+            val needFastHeadFirst = !NativeAnalysisPolicy.rhythmHeadReady(currentCached)
+            requestRhythm(currentRhythm, current, currentSource, wholeTrack = !needFastHeadFirst)
         }
     }
 
@@ -527,12 +595,17 @@ class CrossmixDirector(
         request.task = scope.launch {
             analyses.analyze(item, wholeTrack, rhythmRequired = true, earlyReturnOnReliableHead = !wholeTrack)
             if (request.source == source) {
+                val cached = analyses.cached(item)
                 val reason = analyses.diagnoseRhythm(item)
                 val lastFailure = analyses.lastFailure(item.mediaId)
-                val retryable = reason in setOf("budget_paused", "retry_cooldown", "queue_full") ||
+                val needsFullPromotion = !wholeTrack && NativeAnalysisPolicy.rhythmHeadReady(cached) && cached?.complete != true
+                val retryable = needsFullPromotion ||
+                    reason in setOf("budget_paused", "retry_cooldown", "queue_full") ||
                     lastFailure in setOf("budget_paused", "retry_cooldown", "queue_full")
                 request.finished = !retryable
-                request.retryAt = android.os.SystemClock.elapsedRealtime() + RhythmRetryDelayMs
+                val cooldown = analyses.remainingCooldownMs(item)
+                request.retryAt = android.os.SystemClock.elapsedRealtime() +
+                    if (needsFullPromotion) 400L else maxOf(RhythmRetryDelayMs, cooldown + 250L)
             }
         }
     }
@@ -551,6 +624,12 @@ class CrossmixDirector(
             brain.resetSession()
             brain.activate()
             openingDone = false
+            nextIdlePrefersDrop = false
+            trackCreativeCount = 0
+            dropEligibleCount = 0; dropArmedCount = 0; dropAudibleCount = 0
+            fxEligibleCount = 0; fxArmedCount = 0; fxAudibleCount = 0
+            beatEligibleCount = 0; beatArmedCount = 0; beatAudibleCount = 0
+            baseSyncCountedForItem = null
             lastAudibleAccentToken = null
             lastSessionAccentAt = android.os.SystemClock.elapsedRealtime() - 25_000L
             recentDropIds.clear()
@@ -596,6 +675,9 @@ class CrossmixDirector(
             idleInterventionUsed = false
             layerTrackSeen = false
             missedLayerStreak = 0
+            nextIdlePrefersDrop = false
+            trackCreativeCount = 0
+            baseSyncCountedForItem = null
             userBaseParameters = null
             plannedPair = null
             plannedSegmentStartMs = null
@@ -1462,6 +1544,9 @@ class CrossmixDirector(
                 effectivePlan.beatMatched, effectivePlan.measuredOutBpm, effectivePlan.measuredInBpm,
                 effectivePlan.targetPeakTempo, effectivePlan.fallbackReason,
             ).also(brain::armPlan)
+            fxEligibleCount++
+            fxArmedCount++
+            if (outProcessor.renderedDropId != null || session.plan.energy >= .38f) dropEligibleCount++
             sinceDrop++
         }
         running = session
@@ -1654,6 +1739,7 @@ class CrossmixDirector(
         if (!session.dropRecorded && fx.renderedDropId != null && fx.dropPeak > .001f && a.isPlaying && a.volume > 0f &&
             beat >= plan.effectiveSwapBeat) {
             session.dropRecorded = true
+            dropAudibleCount++
             fx.renderedDropId?.let(::rememberDrop)
             sinceDrop = 0
             dropIndex++
@@ -1717,6 +1803,10 @@ class CrossmixDirector(
                  (incoming.isPlaying && incoming.volume > 0f &&
                     incoming.currentPosition - session.inProcessor.currentDelayMs >= plan.inMediaAt(session.inProcessor.firstEffectBeat))))) {
                 if (session.rotate) rotation.record(plan.style)
+                if (session.pair != null) {
+                    fxAudibleCount++
+                    trackCreativeCount = (trackCreativeCount + 1).coerceAtMost(com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.MaxCreativePerTrack)
+                }
                 session.pair?.let { brain.markAudibleFxRendered(it.pairId, it.transportEpoch, plan.energy) }
                 session.recorded = true
             }
@@ -1956,6 +2046,7 @@ class CrossmixDirector(
             }
             val vocalBusy = plan.vocalSafe && plan.beatMatched
             val softDrop = vocalBusy || plan.energy < .45f
+            val calmBlocked = protectCreativeSpeech && plan.energy < com.mochyy.mochymusic.crossmix.QoreLiveWindowPolicy.RelaxedEnergyMin
             return CrossmixTransitionAudioProcessor.Script(
                 role = role,
                 performanceMode = live && plan.mixIt == null,
@@ -1963,7 +2054,7 @@ class CrossmixDirector(
                 vocalSafe = plan.vocalSafe,
                 beatMatched = plan.beatMatched,
                 dropPresetId = if (live && role == CrossmixRole.Outgoing && plan.mixIt == null && allowDrop &&
-                    (!protectCreativeSpeech || !speechBusy && !vocalBusy))
+                    !speechBusy && !calmBlocked)
                     CrossmixDjDrops.selectWeightedPreset(null, recentDropIds, plan.energy, vocalBusy).id else null,
                 dropGain = if (softDrop) .65f else 1f,
                 voicePresence = if (vocalBusy) "present" else "unknown",
