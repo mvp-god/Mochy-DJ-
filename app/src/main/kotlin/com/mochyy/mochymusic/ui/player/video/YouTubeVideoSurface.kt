@@ -219,11 +219,11 @@ fun DriveYouTubeVideo(
         if (!active) return@LaunchedEffect
         snapshotFlow {
             running && session.expectsFrame && !session.recoveryExhausted &&
-                (session.isStalled || !session.hasFrame) && session.failures == 0
+                (session.isStalled || !session.hasFrame)
         }.collectLatest { waiting ->
             if (!waiting) return@collectLatest
             delay(60_000L)
-            if (session.ownsDriver(token) && running && session.failures == 0 &&
+            if (session.ownsDriver(token) && running && !session.recoveryExhausted &&
                 (session.isStalled || !session.hasFrame)) {
                 lease.exhaust()
                 session.stopAfterRecovery(token)

@@ -532,7 +532,8 @@ fun MorphingCover(
     val videoLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val videoForeground = videoLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     // A failed attempt can fall back to Canvas, but can be retried on a new selection or visible session.
-    val visualOccurrence = com.mochyy.mochymusic.ui.player.video.VisualOccurrence.current(com.mochyy.mochymusic.LocalPlayerConnection.current?.player)
+    val visualConnection = LocalPlayerConnection.current
+    val visualOccurrence = com.mochyy.mochymusic.ui.player.video.VisualOccurrence.current(runCatching { visualConnection?.player }.getOrNull())
     var failedBackgroundId by remember(
         visualOccurrence, trackInfo.mediaId, candidateVideo?.videoId, candidateVideoLookup.selectionRevision,
     ) { mutableStateOf<String?>(null) }

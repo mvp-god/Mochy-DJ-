@@ -163,7 +163,8 @@ fun rememberSongVideoLookup(
     val edits by SongEdits.all.collectAsState()
     val revisions by SongEdits.videoSelectionRevisions.collectAsState()
     val revision = revisions[mediaId] ?: 0L
-    val occurrence = VisualOccurrence.current(LocalPlayerConnection.current?.player)
+    val connection = LocalPlayerConnection.current
+    val occurrence = VisualOccurrence.current(runCatching { connection?.player }.getOrNull())
     val occurrenceKey = LookupOccurrence(occurrence, mediaId, revision)
     val pick = edits[mediaId]?.let { if (it.noVideo) NoVideoPick else it.videoId }
     var found by remember(occurrenceKey, pick, enabled, isVideoSong, revision) {

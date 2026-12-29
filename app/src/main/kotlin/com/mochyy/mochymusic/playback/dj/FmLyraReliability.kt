@@ -6,7 +6,8 @@ internal object FmLyraReliability {
     const val PriorityPreparationMs = 14_500L
     const val SongStartWindowMs = 12_000L
     const val GreetingPreparationMs = 20_000L
-    const val GreetingExtensionMs = 20_000L
+    const val GreetingExtensionMs = 0L
+    const val MaximumAudibleTitleDelayMs = 5_000L
     // Clock starts when the real incoming deck is released after overlap, not
     // when it was promoted at a non-zero source timestamp.
     const val ReleaseWindowMs = 8_000L

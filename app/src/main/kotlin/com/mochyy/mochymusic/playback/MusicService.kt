@@ -541,7 +541,9 @@ class MusicService :
         }
         currentUnownedOpening(id)?.let { opening ->
             if (!lyraSessions.retry(id)) return
-            val owned = requestAudioFocus() && radioDj?.startOpening(player, fmPlaybackEntry.key(opening.mediaId)) == true
+            val owned = requestAudioFocus() && radioDj?.startOpening(player, fmPlaybackEntry.key(opening.mediaId),
+                ordinary = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(opening.mediaId) == null,
+                existingSession = id) == true
             if (owned) unownedLyraOpening = null
             else lyraSessions.fail(id, "La salida de voz todavía no está disponible. Comprueba los ajustes de Lyra y la ruta de audio.")
             return
@@ -3083,6 +3085,16 @@ class MusicService :
             return
         }
 
+        // The first normal listening session uses the same owned preroll as an explicit Lyra request.
+        // Do not route active-session picks through it or disturb CrossMix.
+        if (playWhenReady && !player.playWhenReady && !lyraListening &&
+            radioDj?.ordinaryWelcomeDue((queue as? ListQueue)?.position ?: 0L, true) == true &&
+            requestAudioFocus() && !isCrossfading && !(crossmixDirectorInit && crossmixDirector.isTransitioning)) {
+            transport.cancel()
+            startQueue(queue, playWhenReady = true)
+            return
+        }
+
         // a song picked while another plays crosses over with blend skips on; otherwise the old one dips while the new one is read and fetched, then makes way
         if (playWhenReady) {
             var status: Queue.Status? = null
@@ -3211,22 +3223,24 @@ class MusicService :
 
     private fun preparePickedItem(play: Boolean, opening: Boolean) {
         player.prepare()
-        val owned = opening && radioDj?.startOpening(player, fmPlaybackEntry.key(player.currentMediaItem?.mediaId)) == true
+        val mediaId = player.currentMediaItem?.mediaId
+        val registered = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(mediaId) != null
+        val owned = opening && radioDj?.startOpening(player, fmPlaybackEntry.key(mediaId), ordinary = !registered) == true
         if (!owned) {
-            val mediaId = player.currentMediaItem?.mediaId
             val selection = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.selection(mediaId)
-            if (opening && selection != null && mediaId != null && lyraSessions.state.value?.id == selection) {
-                unownedLyraOpening = UnownedLyraOpening(selection, currentQueue, mediaId)
+            if (opening && mediaId != null && (selection == null || lyraSessions.state.value?.id == selection)) {
                 val metadata = player.currentMediaItem?.mediaMetadata
-                lyraSessions.open(metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), selection)
-                lyraSessions.fail(selection, "No se pudo iniciar la voz. Puedes reintentar o continuar sin presentación.")
+                val held = lyraSessions.open(metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), selection)
+                unownedLyraOpening = UnownedLyraOpening(held, currentQueue, mediaId)
+                lyraSessions.fail(held, "No se pudo iniciar la voz. Puedes reintentar o continuar sin presentación.")
             } else player.playWhenReady = play
         }
     }
 
     private fun reserveOpening(play: Boolean, id: String?, position: Long): Boolean {
         val registered = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.peek(id) != null
-        if (!registered || !play) return false
+        if (!play || (!registered && radioDj?.ordinaryWelcomeDue(position, play) != true)) return false
+        if (!registered && !requestAudioFocus()) return false
         val explicit = com.mochyy.mochymusic.playback.dj.LyraSpeechRequests.selection(id) != null
         if (explicit && position == 0L) {
             player.pause()
@@ -7709,6 +7723,15 @@ class MusicService :
 
         override fun onExplicitResume() {
             radioDj?.userResumed(fmPlaybackEntry.key(player.currentMediaItem?.mediaId))
+        }
+
+        override fun tryWelcomeOpening(): Boolean {
+            if (player.currentMediaItem == null || lyraListening ||
+                radioDj?.ordinaryWelcomeDue(player.currentPosition, true) != true ||
+                !requestAudioFocus() ||
+                radioDj?.openingAllowed(player, player.currentPosition, registered = false) != true) return false
+            preparePickedItem(play = true, opening = true)
+            return true
         }
 
         override fun targetVolume(): Float = this@MusicService.targetVolume()

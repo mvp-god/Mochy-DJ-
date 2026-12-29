@@ -23,16 +23,22 @@ internal class FmSmartScheduler {
         idleTaskRemoved = true
     }
 
+    /** Read-only preview; reservation must not consume the session boundary. */
+    fun willStartNewSession(now: Long, localDay: Int?): Boolean {
+        val idleFor = idleAt?.let { (now - it).coerceAtLeast(0L) }
+        val changedDay = idleFor != null && idleFor >= ResumeIdleMs && localDay != null &&
+            lastListeningDay != null && localDay != lastListeningDay
+        return idleTaskRemoved || changedDay || (idleFor != null && idleFor >= SessionIdleMs)
+    }
+
     fun observePlayback(now: Long, playing: Boolean, localDay: Int? = null): PlaybackChange {
         if (!playing) {
             if (idleAt == null) idleAt = now
             return PlaybackChange.NONE
         }
         val idleFor = idleAt?.let { (now - it).coerceAtLeast(0L) }
-        val changedDayOnReturn = idleFor != null && idleFor >= ResumeIdleMs &&
-            localDay != null && lastListeningDay != null && localDay != lastListeningDay
+        val fresh = willStartNewSession(now, localDay)
         if (localDay != null) lastListeningDay = localDay
-        val fresh = idleTaskRemoved || changedDayOnReturn || (idleFor != null && idleFor >= SessionIdleMs)
         idleTaskRemoved = false
         idleAt = null
         if (fresh) {

@@ -401,3 +401,7 @@ Continuación autorizada del checkpoint A `caaa362b201e3178b0a8e928f0e3f31d8b763
 - A1–A4/B1 audited and targeted defects corrected; B2/B3 cache-only Canvas and manual selection integrated. Full details in root HANDOFF_3.5.9.md. Editorial Python PASS, XML PASS, independent 4h reference simulation 48 unique slots; Antigravity reports 73 prior host JVM passes. Full new JVM/Gradle compilation NOT RUN locally (Gradle distribution network unavailable). Minimum 1629 tests expected, not passed count. Physical playback and APK verification pending official CI.
 
 - CI run 52427541826 compiled Kotlin and executed 1615 app tests, 3 failures (2 pause/clock regressions, 1 artist-first editorial distribution). Surgical recovery fixes in HourSchedule/RadioDj, matching transient fixtures plus an explicit pause regression; 259 artist-first introductions rephrased, all 4800 IDs/metadata and duration/uniqueness gates intact. Reference simulation 48 slots/12 retries and TSV checks PASS; Kotlin/Gradle retest and signing pending. No gate reduction.
+
+
+## 3.5.11 — Corrección y estabilidad (2026-12-29)
+- Signed base 3.5.10 / 30430 `99598b92e272efe381ad6223ccae6a9ca4591297` (run 52527331187); candidate `hiqore-music-3.5.11-correction-stability` / 30431. Visual checkpoint `e957560cfd6f9da6a6ee0d15c4f619501173284b`. Scope and QA in HANDOFF_3.5.11.md. A source lease / local Canvas and B normal Lyra pre-roll/user decision. Exact banks, audio/DJ algorithm, original assets and signing retained. Signed CI required, Android physical test NOT RUN.

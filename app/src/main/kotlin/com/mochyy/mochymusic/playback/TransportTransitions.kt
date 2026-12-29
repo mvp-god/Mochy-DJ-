@@ -57,6 +57,7 @@ class TransportTransitions(
         fun onTransportIntent() {}
         fun onExplicitPause() {}
         fun onExplicitResume() {}
+        fun tryWelcomeOpening(): Boolean = false
         // false while casting or mid-crossmix: the buttons then act at once, as they always did
         fun canFade(): Boolean
         fun beatMsFor(mediaId: String?): Double?
@@ -157,6 +158,7 @@ class TransportTransitions(
         host.onTransportIntent()
         val player = host.player
         val resumingFrom = if (phase == Phase.Pausing) currentLevel() else 0f
+        if (phase == Phase.Idle && !player.playWhenReady && host.tryWelcomeOpening()) return
         if (!player.playWhenReady && player.playbackState != Player.STATE_ENDED && phase != Phase.Pausing)
             host.onExplicitResume()
         if (phase != Phase.Pausing && player.playWhenReady && player.playbackState != Player.STATE_ENDED) {

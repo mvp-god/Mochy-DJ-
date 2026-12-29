@@ -546,7 +546,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             gate.reset()
             gate.observe(currentKey)
             scheduler.trackChanged()
-            tick(deck, currentKey, null, opening = true)
+            tick(deck, currentKey, null, opening = true, ordinaryOpening = openingOrdinary, existingOpening = id)
             if (active?.isCompleted != false && openingId == id && !speechInProgress)
                 holdOpeningFailure(id, "No se pudo preparar la introducción")
         }
@@ -574,7 +574,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         updateStatus("Error de apertura · espera decisión del usuario")
     }
 
+    private var openingOrdinary = false
     private fun closeOpening() {
+        openingOrdinary = false
         openingId?.let { session.close(it) }
         openingId = null
         preparingOpening.value = false
@@ -587,25 +589,35 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private fun voiceEnabled() = prefs.getBoolean("enabled", false) && profileAllowsLyra()
     fun openingEnabled() = !voiceSession.live && voiceEnabled()
 
+    fun ordinaryWelcomeDue(positionMs: Long, play: Boolean): Boolean {
+        val day = Calendar.getInstance().let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+        return LyraPreRoll.ordinaryWelcome(firstArrival,
+            scheduler.willStartNewSession(SystemClock.elapsedRealtime(), day),
+            prefs.getBoolean("fmGreeting", false), play, positionMs, openingEnabled())
+    }
+
+    fun ordinaryWelcomeWanted(deck: ExoPlayer, positionMs: Long, play: Boolean): Boolean =
+        ordinaryWelcomeDue(positionMs, play) && pauseAllowed(deck)
+
     fun openingAllowed(deck: ExoPlayer, positionMs: Long, registered: Boolean = true, play: Boolean = true): Boolean {
-        if (!registered || !play || !openingEnabled()) return false
-        return LyraPreRoll.allowed(registered, play, positionMs,
+        if (!play || !openingEnabled()) return false
+        return LyraPreRoll.allowed(registered || ordinaryWelcomeWanted(deck, positionMs, play), play, positionMs,
             FmAdaptivePolicy.mode(prefs.getString("fmIntroMode", "adaptive")), pauseAllowed(deck))
     }
 
     /** The queue is installed and buffering with playWhenReady=false. Only the
      * existing FM job owns this pause; provider failure waits for user action. */
-    fun startOpening(deck: ExoPlayer, entry: String?): Boolean {
-        if (deck.playWhenReady || !openingAllowed(deck, deck.currentPosition)) return false
+    fun startOpening(deck: ExoPlayer, entry: String?, ordinary: Boolean = false, existingSession: Long? = null): Boolean {
+        if (deck.playWhenReady || !openingAllowed(deck, deck.currentPosition, registered = !ordinary || existingSession != null)) return false
         val id = deck.currentMediaItem?.mediaId
-        if (LyraSpeechRequests.peek(id) == null) return false
+        if (id.isNullOrBlank() || (!ordinary && LyraSpeechRequests.peek(id) == null)) return false
         // Replacing a queue with the same recording can retain its Media3 entry key.
         cancelForTransport()
         skippedKey = null
         gate.reset()
         gate.observe(entry ?: id)
         try {
-            tick(deck, entry, null, opening = true)
+            tick(deck, entry, null, opening = true, ordinaryOpening = ordinary, existingOpening = existingSession)
         } catch (e: Exception) {
             cancelForTransport()
             reportFailure(e.javaClass.simpleName)
@@ -742,7 +754,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             volumePending = volumePending
         )
 
-    fun tick(player: ExoPlayer?, entryId: String?, transportBlock: String?, opening: Boolean = false) {
+    fun tick(player: ExoPlayer?, entryId: String?, transportBlock: String?, opening: Boolean = false,
+             ordinaryOpening: Boolean = false, existingOpening: Long? = null) {
         if (opening && !openingEnabled()) return
         val item = player?.currentMediaItem
         val id = item?.mediaId
@@ -826,7 +839,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             clockEnabled, clockInterval, clockAligned, keepPending = enabled && playbackSession,
             recoverTransientGap = enabled && !playbackSession && key != null && explicitPause == null &&
                 player?.playWhenReady == true &&
-                (isTransition || transportBlock == "Fundido de pistas"))
+                (isTransition || transportBlock == "Fundido de pistas" || player.playbackState == androidx.media3.common.Player.STATE_BUFFERING))
         val dueClockSlot = hours.pendingClockSlot()
         if (dueClockSlot != null && !LyraTimeSync.isSlotValidForDjClock(dueClockSlot, clockWall)) {
             hours.consumed()
@@ -984,8 +997,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             contextLoader.refresh(metadata, if (opening) null else nextMetadata, prefs.getBoolean("fmContextArtist",true), opening)
         }
         if (active?.isCompleted == false) {
-            if (clockDue && !speechInProgress && !opening && !activeClock &&
-                FmLyraReliability.clockMayPreemptUnheard(activePriority, hours.pendingAge(now))) {
+            if (clockDue && !speechInProgress && !opening && openingId == null && !activeClock &&
+                (FmLyraReliability.clockMayPreemptUnheard(activePriority, hours.pendingAge(now)) ||
+                    hours.pendingAge(now) >= FmLyraReliability.ClockPreferenceMs)) {
                 generation++
                 cancel()
                 return
@@ -1013,7 +1027,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val lyraKind = if (normal) LyraSpeechRequests.peek(id) else null
         val announceSongs = normal && prefs.getBoolean("announceSongs", true)
         val announceGreeting = normal && prefs.getBoolean("fmGreeting", false)
-        fun inAnnouncementWindow() = (normal && normalHandoffReleaseAt?.let {
+        fun inAnnouncementWindow(): Boolean {
+            val onset = normalHandoffReleaseAt ?: entryAudibleAt
+            if (!opening && !allowTransitionPreparation && onset != null &&
+                SystemClock.elapsedRealtime() - onset > FmLyraReliability.MaximumAudibleTitleDelayMs) return false
+            return (normal && normalHandoffReleaseAt?.let {
             FmLyraReliability.safeHandoffWindow(nowMs = SystemClock.elapsedRealtime(), releasedAtMs = it)
         } == true) || (restoredEntry == key && SystemClock.elapsedRealtime() <= restoreUntil) ||
             (FmLyraReliability.songWindow(player.currentPosition, opening, allowTransitionPreparation) &&
@@ -1023,16 +1041,17 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             FmLyraReliability.arrivalWindow(arrivalKey == key, SystemClock.elapsedRealtime(), arrivalUntil) ||
             performanceHandoff.inWindow(key, transportEpoch, SystemClock.elapsedRealtime(),
                 allowTransitionPreparation && lastBlocked == "Esperando transición")
+        }
         val inSongWindow = inAnnouncementWindow()
         if (!inSongWindow && reservedSong?.mediaId == id && reservedSong?.fromKey != key) cancelStaging()
-        val songPending = inSongWindow && FmLyraReliability.songEligible(lyraKind != null, announceSongs,
+        val songPending = (opening && ordinaryOpening && announceSongs && title.isNotBlank()) || inSongWindow && FmLyraReliability.songEligible(lyraKind != null, announceSongs,
             key == skippedKey, title.isNotBlank(), gate.canStart(now, if (lyraKind != null) 0L else prefs.getInt("interval", 0).coerceIn(0,60) * 60_000L))
-        // The title deadline applies to a recording, while a welcome remains
-        // relevant for a short period at the start of the listening session.
-        fun inGreetingWindow(): Boolean = inAnnouncementWindow() ||
-            arrivalKey == key && arrivalUntil > 0L &&
-                SystemClock.elapsedRealtime() <= arrivalUntil + FmLyraReliability.GreetingExtensionMs
-        val greetingPending = key != skippedKey && inGreetingWindow() && intelligence.greetingDue(announceGreeting, now)
+        // The title and greeting share the same musical deadline. A true cold
+        // session has a separate owned pre-roll, not a late greeting extension.
+        fun inGreetingWindow(): Boolean = inAnnouncementWindow()
+        val greetingPending = key != skippedKey && inGreetingWindow() &&
+            (if (opening && ordinaryOpening) announceGreeting && !intelligence.wasGreeted()
+             else intelligence.greetingDue(announceGreeting, now))
         val crossmixProfile = voiceSession.profile
         if (!opening && !songPending && !greetingPending &&
             !clockDue && blocked == null && pauseAllowed(player) &&
@@ -1103,9 +1122,14 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                 LyraSmartSpeech.shouldDeferForVocals(kind, mode, quiet, age)
             }
         }
-        if (opening && (!normal || !songPending || lyraKind == null)) return
-        val plan = if (opening) listOf(FmIntervention.SONG)
-            else if (djClockUrgent && !clockHeldForMix) listOf(FmIntervention.HOUR)
+        if (opening && (!normal || (!ordinaryOpening && (!songPending || lyraKind == null)))) return
+        val plan = if (opening && ordinaryOpening) buildList {
+                if (greetingPending) add(FmIntervention.GREETING)
+                if (songPending) add(FmIntervention.SONG)
+            }
+            else if (opening) listOf(FmIntervention.SONG)
+            else if ((djClockUrgent || clockDue && hours.pendingAge(now) >= FmLyraReliability.ClockPreferenceMs) && !clockHeldForMix)
+                listOf(FmIntervention.HOUR)
             else scheduler.select(now, readyKinds, allowTransitionPreparation && !clockMayUseMix,
                 preferOpening = FmIntervention.SONG in readyKinds || FmIntervention.GREETING in readyKinds,
                 urgentClock = clockDue && !clockHeldForMix &&
@@ -1183,11 +1207,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val artistIdentity = metadata?.artists?.singleOrNull()?.id
         val activeEditorial = mutableListOf<EditorialUse>()
         fun useEditorial(use: EditorialUse?): String? = use?.also { activeEditorial += it }?.reservation?.spokenText
-        val greetingSelection = if (greetingDue && phrasesEnabled && !opening)
+        val greetingSelection = if (greetingDue && phrasesEnabled && (!opening || ordinaryOpening))
             reserveEditorial("greet:$key", requestEditorial("greeting", profile, localHour), rememberAtPlan) else null
         if (songDue && reservedSong?.mediaId == id && stagedSong == null) cancelStaging()
-        val longSongMetadata = songDue && lyraKind == null && !opening && LyraFishDispatchPolicy.isLongMetadata(title, artist)
-        val songSelection = if (songDue && phrasesEnabled && lyraKind == null && !opening && !longSongMetadata) {
+        val longSongMetadata = songDue && lyraKind == null && LyraFishDispatchPolicy.isLongMetadata(title, artist)
+        val songSelection = if (songDue && phrasesEnabled && lyraKind == null && (!opening || ordinaryOpening) && !longSongMetadata) {
             stagedSong?.editorial ?: editorialSong("song:$key", profile, localHour, id.orEmpty(), title, artist, rememberAtPlan, item)
         } else null
         val songPhrase: String? = null
@@ -1209,7 +1233,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val lyraKey = "lyra_" + profile.id + "_" + lyraKind?.name
         val lyraIndex = lyraTemplates.takeIf { it.isNotEmpty() }?.let { phraseIndex(lyraKey,it,rememberAtPlan) }
         val lyraTemplate = lyraIndex?.let { lyraTemplates[it] }
-        val songText = if (opening) null else if (songDue) interactiveSelection?.spokenText
+        val songText = if (opening && !ordinaryOpening) null else if (songDue) interactiveSelection?.spokenText
             ?: lyraTemplate?.let { LyraVoiceComposer.render(it,artist,title) }
             ?: useEditorial(songSelection) ?: stagedSong?.exactMessage
             ?: (if (longSongMetadata) LyraFishDispatchPolicy.minimalLongTitlePresentation(title, artist, id.orEmpty().hashCode())
@@ -1277,7 +1301,8 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             openingFailed = false
             preparingOpening.value = true
             // Preserve the request until the audio actually begins, even after a preparation timeout.
-            val selectionId = LyraSpeechRequests.selection(id)
+            val selectionId = existingOpening ?: LyraSpeechRequests.selection(id)
+            openingOrdinary = ordinaryOpening
             session.open(title, artist, selectionId).also { openingId = it }
         } else null
         active = scope.launch {
@@ -1302,7 +1327,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 } else emptyList()
                 val editorial = lyraKind != null && LyraEditorial.editorial(lyraKind)
-                val sessionGreeting = if (sessionId != null &&
+                val sessionGreeting = if (!ordinaryOpening && sessionId != null &&
                     (greetingPending || lyraKind != LyraSpeechKind.SONG && phrasesEnabled))
                     LyraVoiceComposer.greeting(cal.get(Calendar.HOUR_OF_DAY)) else null
                 val script = if (sessionId != null && lyraKind != null) {
@@ -1335,10 +1360,12 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     }
                 } else null
                 val speechText = script?.text ?: message
+                if (sessionId != null && ordinaryOpening)
+                    session.advance(sessionId, LyraSessionStage.VOICE, speechText)
                 val safeSubject = if (!opening && plainSong && !greetingDue && temporal == null && contextualPrefix == null && lyraKind == null && historyAllowed())
                     LyraVoiceLibrary.songSubject(id,title,artist) else null
-                val libraryGreeting = if (opening) sessionGreeting else greeting
-                val fallbackAlternatives = if (opening && plainSong && !editorial) listOf("Aquí tienes $titleDetail","Suena $titleDetail","Abrimos esta sesión con $titleDetail")
+                val libraryGreeting = if (opening && !ordinaryOpening) sessionGreeting else greeting
+                val fallbackAlternatives = if (opening && !ordinaryOpening && plainSong && !editorial) listOf("Aquí tienes $titleDetail","Suena $titleDetail","Abrimos esta sesión con $titleDetail")
                     .map { listOfNotNull(libraryGreeting,it).joinToString(" ") } else emptyList()
                 val genericAlternatives = if (plainSong && phrasesEnabled && !opening && !useFreshEditorial && lyraKind != null)
                     LyraVoiceLibrary.generic(profile.id) else emptyList()
