@@ -1,0 +1,14 @@
+<resources>
+    <string name="smart_canvas_title">Smart Canvas</string>
+    <string name="smart_canvas_automatic">Smart Canvas · 8 seconds</string>
+    <string name="smart_canvas_original">Original Canvas</string>
+    <string name="smart_canvas_automatic_description">Uses suitable observed frames from a fully cached authorized Canvas. Otherwise shows the original.</string>
+    <string name="smart_canvas_original_description">Play the original animation without smart trimming.</string>
+    <string name="smart_canvas_manual">Select a segment</string>
+    <string name="smart_canvas_unavailable">Manual preview is available when the authorized Canvas is fully cached in a supported format and resolution.</string>
+    <string name="smart_canvas_range">%1$.1f – %2$.1f s</string>
+    <string name="smart_canvas_save">Save segment</string>
+    <string name="smart_canvas_reset">Reset to automatic</string>
+    <string name="smart_canvas_high">Allow 1080p when performance permits</string>
+    <string name="smart_canvas_high_description">720p otherwise; original Canvas is the fallback.</string>
+</resources>

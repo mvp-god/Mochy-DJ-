@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,6 +29,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -58,7 +60,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 
 private const val CanvasVideoFolder = "canvas_video"
 
-private object CanvasVideoCache {
+internal object CanvasVideoCache {
     @Volatile private var cache: SimpleCache? = null
 
     // empties it when keep animated covers is turned off; a canvas reading a file right now still has it open
@@ -66,6 +68,14 @@ private object CanvasVideoCache {
         val all = get(context)
         all.keys.toList().forEach { key -> runCatching { all.removeResource(key) } }
     }
+
+    fun fullyCached(context: Context, url: String, mime: String): Boolean =
+        if (mime != MimeTypes.VIDEO_MP4 && mime != MimeTypes.VIDEO_WEBM) false else runCatching {
+            val all = get(context.applicationContext)
+            val length = ContentMetadata.getContentLength(all.getContentMetadata(url))
+            SmartCanvasPolicy.completeCache(length,
+                length in 1..SmartCanvasPolicy.MaxSourceBytes && all.isCached(url, 0L, length))
+        }.getOrDefault(false)
 
     fun get(context: Context): SimpleCache =
         cache ?: synchronized(this) {
@@ -119,6 +129,10 @@ fun CanvasArtworkPlayer(
     onPlayingSize: ((Int) -> Unit)? = null,
     // shows the whole picture with room round it instead of zooming past the box, for a module's cover that isn't the video's shape
     fit: Boolean = false,
+    // Set only by the Signature layer receiving an installed Canvas provider result.
+    smartTrackId: String? = null,
+    previewStartMs: Long? = null,
+    previewEndMs: Long? = null,
     // The player background can invalidate expired provider links after bounded playback attempts.
     onFailure: ((Set<String>) -> Unit)? = null,
 ) {
@@ -133,9 +147,47 @@ fun CanvasArtworkPlayer(
     var isStalled by remember(attempts) { mutableStateOf(false) }
     var playingSide by remember(attempts) { mutableIntStateOf(0) }
     val currentFailure by rememberUpdatedState(onFailure)
+    val smartEnabled by rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
+    val smartHighQuality by rememberPreference(SmartCanvasHighQualityKey, defaultValue = false)
+    val preview = previewStartMs != null && previewEndMs != null
+    val smart = smartTrackId != null && smartEnabled && !preview
+    var measuredSource by remember(attempts, attemptIndex, smartTrackId) { mutableStateOf<SmartCanvasSource?>(null) }
+    var autoClip by remember(attempts, attemptIndex, smartTrackId) { mutableStateOf<SmartCanvasPolicy.Clip?>(null) }
+    var clipFailed by remember(attempts, attemptIndex, smartTrackId, smart, previewStartMs, previewEndMs, SmartCanvasStore.revision) { mutableStateOf(false) }
+    val keepCanvases by rememberPreference(KeepCanvasesKey, defaultValue = true)
+    fun constrainedNow(): Boolean {
+        val pressure = com.mochyy.mochymusic.playback.queues.PlaybackWorkBudget.pressure(context)
+        return pressure.effectiveThermal >= 1 || pressure.saver
+    }
+    val constrained by produceState(initialValue = false, key1 = context, key2 = smartTrackId, key3 = preview) {
+        if (smartTrackId != null || preview) while (true) {
+            value = constrainedNow()
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+    val highQualityAllowed = smartHighQuality && !constrained && !constrainedNow()
+    val source = measuredSource
+    val manual = remember(source, SmartCanvasStore.revision) { source?.let { SmartCanvasStore.load(context, it) } }
+    val clip = when {
+        clipFailed || !keepCanvases -> null
+        preview -> SmartCanvasPolicy.Clip(previewStartMs!!, previewEndMs!!)
+        smart && source != null && SmartCanvasPolicy.qualityAllowed(source.width, source.height, highQualityAllowed) -> manual ?: autoClip
+        else -> null
+    }
     fun retryOrFail(index: Int) {
         if (terminalFailure || index != attemptIndex) return
         VisualPlaybackDiagnostics.canvasError()
+        if (clip != null) {
+            clipFailed = true
+            isVideoReady = false
+            isStalled = false
+            if (preview) {
+                terminalFailure = true
+                currentFailure?.invoke(attempts.map { it.url }.toSet())
+            }
+            return
+        }
+        if (preview) return
         isVideoReady = false
         isStalled = false
         playingSide = 0
@@ -151,8 +203,10 @@ fun CanvasArtworkPlayer(
     val currentOnReadyChange by rememberUpdatedState(onReadyChange)
     val currentOnPlayingSize by rememberUpdatedState(onPlayingSize)
     // data saver keeps covers on the light version even with the sharpest one picked
-    val bestQuality = rememberPreference(CanvasBestQualityKey, defaultValue = true).value && !rememberDataSaverActive()
-    val keepCanvases by rememberPreference(KeepCanvasesKey, defaultValue = true)
+    val bestQuality = rememberPreference(CanvasBestQualityKey, defaultValue = true).value && !rememberDataSaverActive() && !(smartTrackId != null && constrained)
+    val cacheClip = clip
+    // A manual preview is never allowed to stream if keeping Canvas is disabled.
+    if (preview && !keepCanvases) return
     // release the canvas decoder and texture surface while the app is backgrounded so media codecs and gl buffers drop to zero
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!lifecycle.isAtLeast(Lifecycle.State.STARTED)) return
@@ -181,6 +235,11 @@ fun CanvasArtworkPlayer(
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             DefaultMediaSourceFactory(cacheDataSourceFactory)
         }
+    val cachedSourceFactory = remember(context, keepCanvases) {
+        if (!keepCanvases) null else DefaultMediaSourceFactory(
+            CacheDataSource.Factory().setCache(CanvasVideoCache.get(context.applicationContext))
+        )
+    }
     val aspectRatioFrameLayout = remember {
         AspectRatioFrameLayout(context).apply {
             // zoomed past the cover's box and centred inside the frame below, not by compose
@@ -209,7 +268,7 @@ fun CanvasArtworkPlayer(
     }
     LaunchedEffect(session, bestQuality) { session.setBestQuality(bestQuality) }
 
-    DisposableEffect(session, attemptIndex) {
+    DisposableEffect(session, attemptIndex, cacheClip) {
         val index = attemptIndex
         var listening = true
         val listener =
@@ -255,7 +314,8 @@ fun CanvasArtworkPlayer(
         }
     }
 
-    LaunchedEffect(attemptIndex, session) {
+    LaunchedEffect(attemptIndex, session, cacheClip, terminalFailure) {
+        if (terminalFailure) return@LaunchedEffect
         val attempt = attempts[attemptIndex]
         val normalized = attempt.url
         val mimeType = canvasMimeType(normalized, isFallback = attempt.fallbackMime)
@@ -264,15 +324,30 @@ fun CanvasArtworkPlayer(
             MediaItem.Builder()
                 .setUri(normalized)
                 .setMimeType(mimeType)
+                .apply {
+                    if (cacheClip != null) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(cacheClip.startMs).setEndPositionMs(cacheClip.endMs).build())
+                }
                 .build()
 
         isVideoReady = false
         isStalled = false
         VisualPlaybackDiagnostics.canvasLoad()
-        session.load(mediaItem, shouldPlay)
+        if (cacheClip != null) {
+            val available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CanvasVideoCache.fullyCached(context, normalized, mimeType)
+            }
+            if (!available || cachedSourceFactory == null) {
+                retryOrFail(attemptIndex)
+                return@LaunchedEffect
+            }
+            session.load(mediaItem, shouldPlay, cachedSourceFactory, restart = true)
+        } else if (!preview) {
+            session.load(mediaItem, shouldPlay, restart = clipFailed)
+        }
     }
 
-    LaunchedEffect(session, attemptIndex, isVideoReady, isStalled, shouldPlay, terminalFailure) {
+    LaunchedEffect(session, attemptIndex, isVideoReady, isStalled, shouldPlay, terminalFailure, cacheClip) {
         if (!terminalFailure && shouldPlay && (!isVideoReady || isStalled)) {
             val index = attemptIndex
             kotlinx.coroutines.delay(CanvasRecoveryPolicy.FrameTimeoutMs)
@@ -294,19 +369,48 @@ fun CanvasArtworkPlayer(
 
     val currentOnFrameColors by rememberUpdatedState(onFrameColors)
     val sampling = onFrameColors != null
-    LaunchedEffect(isVideoReady, sampling, shouldPlay) {
-        if (!isVideoReady || !sampling) return@LaunchedEffect
+    val collecting = smartTrackId != null && keepCanvases && !preview
+    LaunchedEffect(isVideoReady, sampling, shouldPlay, session, attemptIndex, collecting, smart, cacheClip, highQualityAllowed) {
+        if (!isVideoReady || (!sampling && !collecting)) return@LaunchedEffect
         val sampler = com.mochyy.mochymusic.ui.player.video.VideoFrameSampler(CanvasSamplePx)
         val pixels = IntArray(CanvasSamplePx * CanvasSamplePx)
+        val evidence = ArrayList<SmartCanvasPolicy.Frame>()
+        var previous: DoubleArray? = null
+        var lastPosition = -1L
         // a paused canvas never changes, so it's read once and left alone
         do {
+            val snapshot = if (collecting && cacheClip == null) session.snapshot() else null
             val view = aspectRatioFrameLayout.getChildAt(0) as? TextureView
-            if (sampler.read(session.frameSurface, view)) {
-                val tones = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    sampler.bitmap.getPixels(pixels, 0, CanvasSamplePx, 0, 0, CanvasSamplePx, CanvasSamplePx)
+            val sampleSmart = snapshot != null && smart && shouldPlay && !clipFailed
+            if ((sampling || sampleSmart) && sampler.read(session.frameSurface, view)) {
+                sampler.bitmap.getPixels(pixels, 0, CanvasSamplePx, 0, 0, CanvasSamplePx, CanvasSamplePx)
+                if (sampling) currentOnFrameColors?.invoke(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     com.mochyy.mochymusic.ui.player.flagship.ambientTones(pixels, CanvasSamplePx, CanvasSamplePx)
+                })
+                if (sampleSmart && snapshot != null && snapshot.positionMs != lastPosition) {
+                    val luma = SmartCanvasPolicy.luminance(pixels)
+                    if (snapshot.positionMs < lastPosition || snapshot.positionMs - lastPosition > 2_000) previous = null
+                    if (evidence.size < 600) evidence += SmartCanvasPolicy.frame(snapshot.positionMs, luma, previous)
+                    previous = luma
+                    lastPosition = snapshot.positionMs
                 }
-                currentOnFrameColors?.invoke(tones)
+            }
+            if (snapshot != null && snapshot.durationMs > 0 && smartTrackId != null) {
+                val attempt = attempts[attemptIndex]
+                val mime = canvasMimeType(attempt.url, attempt.fallbackMime)
+                val complete = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    CanvasVideoCache.fullyCached(context, attempt.url, mime)
+                }
+                if (complete && SmartCanvasPolicy.qualityAllowed(snapshot.width, snapshot.height, true)) {
+                    val current = SmartCanvasSource(smartTrackId, attempt.url, mime, snapshot.durationMs, snapshot.width, snapshot.height)
+                    if (measuredSource != current) SmartCanvasStore.invalidateIncompatible(context, current)
+                    measuredSource = current
+                    SmartCanvasPreview.source = current
+                    if (smart && autoClip == null && !clipFailed) {
+                        autoClip = SmartCanvasPolicy.automatic(snapshot.durationMs, evidence)
+                        autoClip?.let { SmartCanvasPreview.automaticClip = current to it }
+                    }
+                }
             }
             kotlinx.coroutines.delay(CanvasSampleMs)
         } while (shouldPlay)
@@ -436,12 +540,24 @@ internal class CanvasVideoSession(
 
     fun removeListener(listener: Player.Listener) = handler.post { player?.removeListener(listener) }
 
-    fun load(mediaItem: MediaItem, playing: Boolean) = handler.post {
+    data class Snapshot(val durationMs: Long, val positionMs: Long, val width: Int, val height: Int)
+
+    suspend fun snapshot(): Snapshot? = kotlin.coroutines.suspendCoroutine { continuation ->
+        handler.post {
+            val p = player
+            continuation.resumeWith(Result.success(p?.let { Snapshot(it.duration, it.currentPosition, it.videoSize.width, it.videoSize.height) }))
+        }
+    }
+
+    fun load(mediaItem: MediaItem, playing: Boolean, sourceFactory: MediaSource.Factory? = null, restart: Boolean = false) = handler.post {
         player?.apply {
             val sameClip = currentMediaItem?.localConfiguration?.uri == mediaItem.localConfiguration?.uri
-            val start = if (sameClip) com.mochyy.mochymusic.ui.player.video.VideoRecoveryPolicy.independentStart(currentPosition, duration) else 0L
+            val start = if (sameClip && !restart) com.mochyy.mochymusic.ui.player.video.VideoRecoveryPolicy.independentStart(currentPosition, duration) else 0L
             stop()
-            setMediaItem(mediaItem, start)
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, sourceFactory != null).build()
+            if (sourceFactory != null) setMediaSource(sourceFactory.createMediaSource(mediaItem), start)
+            else setMediaItem(mediaItem, start)
             prepare()
             playWhenReady = playing
         }

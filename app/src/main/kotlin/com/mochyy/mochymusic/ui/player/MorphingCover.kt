@@ -872,7 +872,7 @@ fun MorphingCover(
                     if (trackInfo.thumbnailUrl != null) {
                         CoverPicture(trackInfo.thumbnailUrl, modifier = Modifier.fillMaxSize())
                     }
-                    if (mediaMounted) {
+                    if (mediaMounted && !SmartCanvasPreview.active) {
                         val videoAvailable = playVideoBackground && videoInfo != null
                         if (videoAvailable && videoInfo != null) {
                             YouTubeVideoBackground(
@@ -904,6 +904,7 @@ fun MorphingCover(
                                 onShowingChange = { shown -> liveCanvasShown = shown },
                                 forceEnabled = signatureMode == SignatureBackdropMode.CANVAS,
                                 feedsMenu = true,
+                                smartCanvas = true,
                             )
                         }
                     }
@@ -2215,6 +2216,7 @@ private fun CoverCanvasLayer(
     // the playing song's canvas tells the player's menu what size it plays
     feedsMenu: Boolean = false,
     forceEnabled: Boolean = false,
+    smartCanvas: Boolean = false,
 ) {
     val context = LocalContext.current
     val sizeOwner = remember { Any() }
@@ -2283,9 +2285,20 @@ private fun CoverCanvasLayer(
         }
     }
 
+    LaunchedEffect(trackInfo.mediaId, canvasArtwork, smartCanvas) {
+        if (smartCanvas && canvasArtwork != null) {
+            val current = SmartCanvasPreview.source
+            val urls = CanvasRecoveryPolicy.attempts(canvasArtwork?.animated, canvasArtwork?.videoUrl).map { it.url }
+            if (current != null && (current.trackId != trackInfo.mediaId || current.url !in urls))
+                SmartCanvasPreview.source = null
+        }
+    }
     val mountedHolder = remember { booleanArrayOf(false) }
     // Restrictions must release the decoder immediately, not after an exit animation.
+    if (smartCanvas && SmartCanvasPreview.active) return
     if (!canvasEnabled || !networkAllowed || editMode || obscured.value) {
+        if (smartCanvas && (!canvasEnabled || !networkAllowed) && SmartCanvasPreview.source?.trackId == trackInfo.mediaId)
+            SmartCanvasPreview.source = null
         mountedHolder[0] = false
         return
     }
@@ -2315,6 +2328,7 @@ private fun CoverCanvasLayer(
         CanvasArtworkPlayer(
             primaryUrl = canvasArtwork?.animated,
             fallbackUrl = canvasArtwork?.videoUrl,
+            smartTrackId = trackInfo.mediaId.takeIf { smartCanvas },
             onFailure = { urls ->
                 CanvasArtworkPlaybackCache.remove(trackInfo.mediaId)
                 failedUrls = failedUrls + urls

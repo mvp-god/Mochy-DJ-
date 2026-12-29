@@ -73,6 +73,8 @@ import com.mochyy.mochymusic.constants.VideoQualityKey
 import com.mochyy.mochymusic.ui.menu.songedit.SongEditSheet
 import com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet
 import com.mochyy.mochymusic.ui.player.PlayerCanvasPlayback
+import com.mochyy.mochymusic.ui.player.SmartCanvasEnabledKey
+import com.mochyy.mochymusic.ui.player.SmartCanvasPreview
 import com.mochyy.mochymusic.ui.player.SignatureBackdropMode
 import com.mochyy.mochymusic.ui.player.SignatureBackdropModeKey
 import com.mochyy.mochymusic.ui.player.hasFoundVideo
@@ -148,6 +150,8 @@ fun PlayerActionMenu(
     var showSkinCustomise by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showCanvasQuality by remember { mutableStateOf(false) }
+    var showSmartCanvas by remember(songId) { mutableStateOf(false) }
+    val smartCanvasEnabled by rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
     var showSignatureBackdrop by remember { mutableStateOf(false) }
     val (signatureBackdropStored, setSignatureBackdrop) = rememberPreference(
         SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name
@@ -356,6 +360,15 @@ fun PlayerActionMenu(
 
                     Spacer(modifier = Modifier.height(SectionGap))
 
+                    if (signatureMode.wantsCanvas && songId != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        MenuRow(
+                            icon = R.drawable.image,
+                            title = stringResource(R.string.smart_canvas_title),
+                            trailing = { TrailingValue(stringResource(if (smartCanvasEnabled) R.string.smart_canvas_automatic else R.string.smart_canvas_original)) },
+                            onClick = { showSmartCanvas = true },
+                        )
+                    }
                     if (onSongDetails != null) {
                         MenuRow(
                             icon = R.drawable.info,
@@ -695,6 +708,9 @@ fun PlayerActionMenu(
     }
     if (showVideoQuality) {
         VideoQualitySheet(session = YouTubeVideoSessions.showing, onDismiss = { showVideoQuality = false })
+    }
+    if (showSmartCanvas && songId != null) {
+        SmartCanvasSheet(songId, onDismiss = { showSmartCanvas = false })
     }
     if (showCanvasQuality) {
         CanvasQualitySheet(onDismiss = { showCanvasQuality = false })

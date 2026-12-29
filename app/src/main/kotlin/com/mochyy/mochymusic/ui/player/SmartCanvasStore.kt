@@ -1,0 +1,60 @@
+package com.mochyy.mochymusic.ui.player
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import java.security.MessageDigest
+
+internal val SmartCanvasEnabledKey = booleanPreferencesKey("hiqore_smart_canvas_enabled")
+internal val SmartCanvasHighQualityKey = booleanPreferencesKey("hiqore_smart_canvas_1080")
+
+internal data class SmartCanvasSource(
+    val trackId: String, val url: String, val mime: String, val durationMs: Long,
+    val width: Int, val height: Int
+) {
+    val identity: String = SmartCanvasStore.fingerprint(url)
+}
+
+/** Local, exact visual identity, independent of audio and of the full-video mode. */
+internal object SmartCanvasStore {
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun fingerprint(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("smart_canvas_selection", Context.MODE_PRIVATE)
+    private fun key(trackId: String) = fingerprint(trackId)
+
+    fun load(context: Context, source: SmartCanvasSource): SmartCanvasPolicy.Clip? {
+        val parts = prefs(context).getString(key(source.trackId), null)?.split(':') ?: return null
+        if (parts.size != 3) return null
+        val duration = parts[1].toLongOrNull() ?: return null
+        val start = parts[2].toLongOrNull() ?: return null
+        return SmartCanvasPolicy.restore(SmartCanvasPolicy.Choice(parts[0], duration, start), source.identity, source.durationMs)
+    }
+
+    fun invalidateIncompatible(context: Context, source: SmartCanvasSource) {
+        if (prefs(context).contains(key(source.trackId)) && load(context, source) == null) reset(context, source.trackId)
+    }
+
+    fun save(context: Context, source: SmartCanvasSource, startMs: Long) {
+        val clip = SmartCanvasPolicy.clip(source.durationMs, startMs) ?: return
+        prefs(context).edit().putString(key(source.trackId), "${source.identity}:${source.durationMs}:${clip.startMs}").apply()
+        revision++
+    }
+
+    fun reset(context: Context, trackId: String) {
+        prefs(context).edit().remove(key(trackId)).apply()
+        revision++
+    }
+}
+
+internal object SmartCanvasPreview {
+    var source by mutableStateOf<SmartCanvasSource?>(null)
+    var active by mutableStateOf(false)
+    var automaticClip by mutableStateOf<Pair<SmartCanvasSource, SmartCanvasPolicy.Clip>?>(null)
+}

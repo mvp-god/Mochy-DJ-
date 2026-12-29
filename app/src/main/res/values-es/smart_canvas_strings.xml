@@ -1,0 +1,14 @@
+<resources>
+    <string name="smart_canvas_title">Canvas inteligente</string>
+    <string name="smart_canvas_automatic">Canvas inteligente · 8 segundos</string>
+    <string name="smart_canvas_original">Canvas original</string>
+    <string name="smart_canvas_automatic_description">Utiliza fotogramas observados adecuados de un Canvas autorizado en caché completa. Si no, muestra el original.</string>
+    <string name="smart_canvas_original_description">Reproduce la animación original sin recorte inteligente.</string>
+    <string name="smart_canvas_manual">Elegir un segmento</string>
+    <string name="smart_canvas_unavailable">La vista previa está disponible cuando el Canvas autorizado está completamente en caché, en formato y resolución compatibles.</string>
+    <string name="smart_canvas_range">%1$.1f – %2$.1f s</string>
+    <string name="smart_canvas_save">Guardar segmento</string>
+    <string name="smart_canvas_reset">Restablecer automático</string>
+    <string name="smart_canvas_high">Permitir 1080p cuando el rendimiento lo permita</string>
+    <string name="smart_canvas_high_description">720p en los demás casos; Canvas original como alternativa.</string>
+</resources>
