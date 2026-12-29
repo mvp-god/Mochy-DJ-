@@ -41,10 +41,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     // Parse the 1.2 MiB asset away from the service main thread. The first
     // playback can start normally and use a minimal truthful fallback while loading.
     private var editorialRotation: LyraEditorialRotation? = null
+    private var interactiveRotation: LyraInteractiveRotation? = null
     init {
         scope.launch {
             try {
-                val (bank, sidecar) = withContext(Dispatchers.IO) {
+                val (bank, sidecar, interactive) = withContext(Dispatchers.IO) {
                     val parsedBank = app.assets.open(LyraEditorialBank.Asset).bufferedReader().use {
                         LyraEditorialBank.parse(it.readText())
                     }
@@ -53,12 +54,22 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                             LyraContextPolicySidecar.parse(it.readText())
                         }
                     }.getOrNull()
-                    parsedBank to parsedSidecar
+                    val parsedInteractive = runCatching {
+                        app.assets.open(LyraInteractiveBank.Asset).bufferedReader().use {
+                            LyraInteractiveBank.parse(it.readText())
+                        }
+                    }.getOrNull()
+                    Triple(parsedBank, parsedSidecar, parsedInteractive)
                 }
                 editorialRotation = LyraEditorialRotation(bank,
                     read = { prefs.getString("lyraEditorialV1", null) },
                     write = { prefs.edit().putString("lyraEditorialV1", it).apply() },
                     sidecar = sidecar)
+                interactive?.let {
+                    interactiveRotation = LyraInteractiveRotation(it,
+                        read = { prefs.getString("lyraInteractiveV1", null) },
+                        write = { saved -> prefs.edit().putString("lyraInteractiveV1", saved).apply() })
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { recordLyraEvent("EDITORIAL_ASSET_FAILED") }
         }
@@ -1183,11 +1194,23 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val contextualPrefix: String? = null
         val temporal: TemporalChoice? = null
         val prefix: String? = null
-        val lyraTemplates = if (songDue && lyraKind != null) LyraVoiceComposer.templates(profile,lyraKind) else emptyList()
+        val interactiveMood = editorialMood(item)
+        val interactiveSelection = if (songDue && lyraKind != null && phrasesEnabled) {
+            interactiveRotation?.reserve(
+                eventKey = "int:$key:${lyraKind.name}",
+                event = LyraInteractiveBank.eventFor(lyraKind),
+                profile = profile.id,
+                mood = interactiveMood,
+                slots = mapOf("artista" to artist, "canción" to title),
+                remember = rememberAtPlan,
+            )
+        } else null
+        val lyraTemplates = if (songDue && lyraKind != null && interactiveSelection == null) LyraVoiceComposer.templates(profile,lyraKind) else emptyList()
         val lyraKey = "lyra_" + profile.id + "_" + lyraKind?.name
         val lyraIndex = lyraTemplates.takeIf { it.isNotEmpty() }?.let { phraseIndex(lyraKey,it,rememberAtPlan) }
         val lyraTemplate = lyraIndex?.let { lyraTemplates[it] }
-        val songText = if (opening) null else if (songDue) lyraTemplate?.let { LyraVoiceComposer.render(it,artist,title) }
+        val songText = if (opening) null else if (songDue) interactiveSelection?.spokenText
+            ?: lyraTemplate?.let { LyraVoiceComposer.render(it,artist,title) }
             ?: useEditorial(songSelection) ?: stagedSong?.exactMessage
             ?: (if (longSongMetadata) LyraFishDispatchPolicy.minimalLongTitlePresentation(title, artist, id.orEmpty().hashCode())
                 else songMessage(null,title,artist)) else null
@@ -1227,10 +1250,11 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
             hourDue && !songDue && !greetingDue -> "neutral"
             external?.kind == BulletinKind.NEWS -> "calm clear"
             greeting != null && greetingSelection != null -> greetingSelection.reservation.phrase.emotion
+            interactiveSelection != null -> interactiveSelection.phrase.emotion
             songSelection != null -> songSelection.reservation.phrase.emotion
             else -> activeEditorial.firstOrNull()?.reservation?.phrase?.emotion
         }
-        val useFreshEditorial = activeEditorial.isNotEmpty()
+        val useFreshEditorial = activeEditorial.isNotEmpty() || interactiveSelection != null
         val message = listOfNotNull(greeting, songText, hourText, fact, contextText, bulletinText).joinToString(" ")
         val hourMinute = cal.timeInMillis / 60_000L
         val currentGeneration = generation
@@ -1297,10 +1321,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                     val snapshot = info?.first ?: FmContextSnapshot(id.orEmpty(), title, artist,
                         album = item.mediaMetadata.albumTitle?.toString()?.let { FmValue(it, "Catálogo") })
                     val variant = prefs.getInt("lyraOpeningVariant", 0)
-                    LyraEditorial.opening(id.orEmpty(), if (phrasesEnabled) lyraKind else LyraSpeechKind.SONG,
+                    val interactiveOpening = interactiveSelection?.let { res ->
+                        // Only SURPRISE uses an optional verified editorial fact (preserves LyraSessionTest).
+                        val verifiedFact = info?.second?.takeIf { editorial && !(historyAllowed() && contextMemory.contains(it.key)) }
+                        val combined = listOfNotNull(res.spokenText, verifiedFact?.text).joinToString(" ")
+                        LyraOpening(combined, verifiedFact)
+                    }
+                    (interactiveOpening ?: LyraEditorial.opening(id.orEmpty(), if (phrasesEnabled) lyraKind else LyraSpeechKind.SONG,
                         title, artist, profile, snapshot, info?.second, fields, DjVoice.speed(app), variant, sessionGreeting) { factKey ->
                         historyAllowed() && contextMemory.contains(factKey)
-                    }.also { result ->
+                    }).also { result ->
                         session.advance(sessionId, LyraSessionStage.VOICE, result.text, result.fact?.source.orEmpty())
                     }
                 } else null
@@ -1631,6 +1661,7 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
                         validatePendingSpeech()
                         if (!started) {
                             started = true
+                            interactiveSelection?.let { interactiveRotation?.markAudible(it) }
                             (if (greetingIncluded && greetingDue) greetingSelection
                              else if (songDue) songSelection else activeEditorial.firstOrNull())?.let(::markEditorial)
                             if (greetingIncluded || sessionGreeting != null) intelligence.consumeGreeting()
