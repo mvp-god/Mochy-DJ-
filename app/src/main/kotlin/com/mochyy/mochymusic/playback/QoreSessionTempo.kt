@@ -4,7 +4,7 @@ package com.mochyy.mochymusic.playback
 internal object QoreSessionTempo {
     /** Hard ceiling of the optional DJ tempo boost (3.5.9). Never 1.60x. */
     const val BoostCeiling = 1.06f
-    const val BoostBase = 1.05f
+    const val BoostBase = 1.06f
 
     /** DJ tempo selector. OFF (default) keeps both decks at exactly 1.00x; ON caps every speed at [BoostCeiling]. */
     @Volatile var boost: Boolean = false

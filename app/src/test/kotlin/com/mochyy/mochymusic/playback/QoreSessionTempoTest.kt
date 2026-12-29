@@ -37,8 +37,8 @@ class QoreSessionTempoTest {
     @Test fun baseIsAbsoluteAndDoesNotMultiply() {
         repeat(20) {
             val pair = QoreSessionTempo.matched(1f, 1f)
-            assertEquals(1.05f, pair.outgoing, .0001f)
-            assertEquals(1.05f, pair.incoming, .0001f)
+            assertEquals(1.06f, pair.outgoing, .0001f)
+            assertEquals(1.06f, pair.incoming, .0001f)
         }
     }
     @Test fun matchedDecksKeepCueRatio() {
@@ -61,8 +61,8 @@ class QoreSessionTempoTest {
     }
     @Test fun invalidNumbersCannotPoisonDeck() {
         val speed = QoreSessionTempo.matched(Float.NaN, -1f, Float.NaN, Float.NaN)
-        assertEquals(1.05f, speed.outgoing, .0001f)
-        assertEquals(1.05f, speed.incoming, .0001f)
+        assertEquals(1.06f, speed.outgoing, .0001f)
+        assertEquals(1.06f, speed.incoming, .0001f)
     }
     @Test fun phraseHasEightBarsOrMeasuredPulses() {
         assertTrue(QoreSessionTempo.eligiblePhrase(5_000, 100_000, 6_000, 500f, 32, null))

@@ -62,7 +62,7 @@ class QoreLiveFxRecoveryTest {
             }
         }
         assertEquals(1.06f, QoreSessionTempo.custom(4f), 0f)
-        assertEquals(1.05f, QoreSessionTempo.Base, 0f)
+        assertEquals(1.06f, QoreSessionTempo.Base, 0f)
     }
 
     @Test fun noGridDjPlanUsesContinuousOverlapWithoutChangingLegacyPlan() {

@@ -33,8 +33,8 @@ class QoreSessionSonicTest {
         return samples.toDouble() / n to crossings.toDouble() * rate / n
     }
     @Test fun trueBaseTempoChangesPcmDurationWithoutChangingPitch() {
-        val (ratio, hz) = measure(1.05f)
-        assertEquals(1.05, ratio, .025)
+        val (ratio, hz) = measure(1.06f)
+        assertEquals(1.06, ratio, .025)
         assertEquals(440.0, hz, 5.0)
     }
     @Test fun absolutePeakOfMatchedPairAndOriginalPitch() {

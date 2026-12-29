@@ -241,8 +241,8 @@ class QoreDjProSessionPolicyTest {
     @Test fun monitorSeparatesSessionDropFromManualPreviewAndProtectsPrivacy() {
         val snap = DjQoreMonitorSnapshot(
             phase = DjSessionPhase.READY,
-            effectiveSpeed = 1.05f,
-            baseSpeed = 1.05f,
+            effectiveSpeed = 1.06f,
+            baseSpeed = 1.06f,
             outgoingBpm = 124f,
             incomingBpm = 126f,
             outgoingConfidence = 0.9f,
@@ -335,11 +335,11 @@ class QoreDjProSessionPolicyTest {
         assertEquals(1f, QoreSessionTempo.Max, 0f)
         QoreSessionTempo.boost = true
         try {
-            assertEquals(1.05f, QoreSessionTempo.Base, 0.0001f)
+            assertEquals(1.06f, QoreSessionTempo.Base, 0.0001f)
             assertEquals(1.06f, QoreSessionTempo.Max, 0.0001f)
             val matched = QoreSessionTempo.matched(1f, 1f, factor = 1f, targetPeak = 1f)
-            assertEquals(1.05f, matched.outgoing, 0.0001f)
-            assertEquals(1.05f, matched.incoming, 0.0001f)
+            assertEquals(1.06f, matched.outgoing, 0.0001f)
+            assertEquals(1.06f, matched.incoming, 0.0001f)
         } finally { QoreSessionTempo.boost = false }
     }
 
