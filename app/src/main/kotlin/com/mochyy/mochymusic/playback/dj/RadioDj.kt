@@ -17,7 +17,9 @@ import java.util.Calendar
 
 /** Exactly one speech job, whether the song, the hour, or both are due. Main thread only. */
 internal class RadioDj(context: Context, database: MusicDatabase, private val outputDevice: () -> AudioDeviceInfo?, private val pauseAllowed: (ExoPlayer) -> Boolean, private val masterGain: () -> Float = { 1f }, private val transitionBoundaryMs: (ExoPlayer) -> Long? = { null }, private val historyAllowed: () -> Boolean = { true }, private val session: LyraSession = LyraSession(), private val nativeVoiceWindow: (ExoPlayer, Long, Long) -> Boolean? = { _, _, _ -> null },
-    private val editorialEvidence: (MediaItem) -> Set<String> = { emptySet() }, private val applyVolume: () -> Unit) {
+    private val editorialEvidence: (MediaItem) -> Set<String> = { emptySet() },
+    private val editorialMood: (MediaItem) -> LyraMoodContext = { LyraMoodContext.UNKNOWN },
+    private val applyVolume: () -> Unit) {
     private val app = context.applicationContext
     private val prefs = DjVoice.prefs(app)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -42,14 +44,21 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     init {
         scope.launch {
             try {
-                val bank = withContext(Dispatchers.IO) {
-                    app.assets.open(LyraEditorialBank.Asset).bufferedReader().use {
+                val (bank, sidecar) = withContext(Dispatchers.IO) {
+                    val parsedBank = app.assets.open(LyraEditorialBank.Asset).bufferedReader().use {
                         LyraEditorialBank.parse(it.readText())
                     }
+                    val parsedSidecar = runCatching {
+                        app.assets.open(LyraContextPolicySidecar.Asset).bufferedReader().use {
+                            LyraContextPolicySidecar.parse(it.readText())
+                        }
+                    }.getOrNull()
+                    parsedBank to parsedSidecar
                 }
                 editorialRotation = LyraEditorialRotation(bank,
                     read = { prefs.getString("lyraEditorialV1", null) },
-                    write = { prefs.edit().putString("lyraEditorialV1", it).apply() })
+                    write = { prefs.edit().putString("lyraEditorialV1", it).apply() },
+                    sidecar = sidecar)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { recordLyraEvent("EDITORIAL_ASSET_FAILED") }
         }
@@ -58,9 +67,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private var editorialPrivate = false
     private fun requestEditorial(category: String, profile: FmPersonality, hour: Int,
                                  title: String? = null, artist: String? = null, fact: String? = null,
-                                 weather: String? = null, evidence: Set<String> = emptySet()) =
+                                 weather: String? = null, evidence: Set<String> = emptySet(),
+                                 mood: LyraMoodContext = LyraMoodContext.UNKNOWN) =
         LyraEditorialRequest(category, LyraEditorialBank.band(hour), profile.id, evidence,
-            title, artist, fact, weather)
+            title, artist, fact, weather, mood)
     private fun reserveEditorial(event: String, request: LyraEditorialRequest, remember: Boolean): EditorialUse? =
         editorialRotation?.reserve(event, request, remember)?.let { EditorialUse(it, request) }
     private fun editorialSong(event: String, profile: FmPersonality, hour: Int,
@@ -69,14 +79,16 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         // A plain title/artist is always available to the general bank; never claim a favorite,
         // energy level, genre or discovery merely because a template requests it.
         val evidence = item?.let(editorialEvidence).orEmpty()
+        val mood = item?.let(editorialMood) ?: LyraMoodContext.UNKNOWN
         val temporal = temporalCadence.prefersTemporal(mediaId)
-        if (temporal) reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence), remember)?.let { return it }
-        return reserveEditorial(event, requestEditorial("song", profile, hour, title, artist, evidence = evidence), remember)
+        if (temporal) reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence, mood = mood), remember)?.let { return it }
+        return reserveEditorial(event, requestEditorial("song", profile, hour, title, artist, evidence = evidence, mood = mood), remember)
     }
     private fun currentEditorialRequest(use: EditorialUse, hour: Int, item: MediaItem? = null): LyraEditorialRequest {
-        val evidence = if (item != null && use.request.category in setOf("song", "temporal"))
-            editorialEvidence(item) else use.request.evidence
-        return use.request.copy(band = LyraEditorialBank.band(hour), evidence = evidence)
+        val isSongCat = use.request.category in setOf("song", "temporal")
+        val evidence = if (item != null && isSongCat) editorialEvidence(item) else use.request.evidence
+        val mood = if (item != null && isSongCat) editorialMood(item) else use.request.mood
+        return use.request.copy(band = LyraEditorialBank.band(hour), evidence = evidence, mood = mood)
     }
     private fun markEditorial(use: EditorialUse) {
         val rotation = editorialRotation ?: return

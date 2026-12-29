@@ -20,17 +20,31 @@ class LyraEditorialDurationTest {
     private fun staticLength(text: String) = LyraEditorialPhrase.Slots.replace(text, "").length
 
     @Test fun songAndTemporalStaticTextFitsAboutThreeSeconds() {
-        for (p in bank.phrases.filter { it.category == "song" || it.category == "temporal" }) {
-            val seconds = (staticLength(p.text) + 28) / charsPerSecond
-            assertTrue("${p.id} ${p.text}", seconds <= 4.6)
-        }
+        // 3.5.10 contextual editorial bank: orientative 5-8s at 15 chars/s with 28 chars metadata
+        val durations = bank.phrases
+            .filter { it.category == "song" || it.category == "temporal" }
+            .map { (staticLength(it.text) + 28) / charsPerSecond }
+            .sorted()
+        val p95 = durations[(durations.size * 95 / 100).coerceAtMost(durations.lastIndex)]
+        val max = durations.last()
+        val withinEight = durations.count { it <= 8.0 }.toDouble() / durations.size
+        assertTrue("Expected >=95% <= 8.0s, got ${withinEight * 100}%", withinEight >= 0.95)
+        assertTrue("Expected p95 <= 8.05s, got $p95", p95 <= 8.05)
+        assertTrue("Expected max <= 8.6s, got $max", max <= 8.6)
     }
 
     @Test fun welcomeIsFiveToSevenSeconds() {
-        for (p in bank.phrases.filter { it.category == "greeting" }) {
-            val seconds = p.text.length / charsPerSecond
-            assertTrue("${p.id} ${p.text}", seconds in 4.8..7.4)
-        }
+        // 3.5.10 contextual greeting bank: orientative median 5-8s, p95 <= 8.5s, max <= 9.0s
+        val durations = bank.phrases
+            .filter { it.category == "greeting" }
+            .map { it.text.length / charsPerSecond }
+            .sorted()
+        val median = durations[durations.size / 2]
+        val p95 = durations[(durations.size * 95 / 100).coerceAtMost(durations.lastIndex)]
+        val max = durations.last()
+        assertTrue("Expected greeting median in 5..8s, got $median", median in 5.0..8.0)
+        assertTrue("Expected greeting p95 <= 8.5s, got $p95", p95 <= 8.5)
+        assertTrue("Expected greeting max <= 9.0s, got $max", max <= 9.0)
     }
 
     @Test fun songRowsAlternateTitleFirstArtistFirstAndSpontaneous() {

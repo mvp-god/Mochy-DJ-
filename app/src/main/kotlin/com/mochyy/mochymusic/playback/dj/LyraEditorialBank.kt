@@ -72,7 +72,8 @@ internal data class LyraEditorialRequest(
     val song: String? = null,
     val artist: String? = null,
     val fact: String? = null,
-    val weather: String? = null
+    val weather: String? = null,
+    val mood: LyraMoodContext = LyraMoodContext.UNKNOWN,
 )
 
 internal class LyraEditorialBank private constructor(val phrases: List<LyraEditorialPhrase>) {
@@ -178,7 +179,8 @@ internal class LyraEditorialReservation internal constructor(
     val spokenText: String,
     internal val remember: Boolean,
     internal val band: String,
-    internal val profile: String
+    internal val profile: String,
+    internal val mood: LyraMoodContext = LyraMoodContext.UNKNOWN,
 )
 
 internal data class LyraEditorialProgress(
@@ -198,12 +200,15 @@ internal class LyraEditorialRotation(
     private val bank: LyraEditorialBank,
     private val read: () -> String? = { null },
     private val write: (String) -> Unit = {},
-    private val draw: (Int) -> Int = { Random.nextInt(it) }
+    private val draw: (Int) -> Int = { Random.nextInt(it) },
+    private val sidecar: LyraContextPolicySidecar? = null,
 ) {
     private class State(
         val heard: MutableMap<String, Long> = LinkedHashMap(),
         val pending: MutableMap<String, LyraEditorialReservation> = LinkedHashMap(),
-        var ordinal: Long = 0
+        val lastIntentOrdinal: MutableMap<String, Long> = LinkedHashMap(),
+        var ordinal: Long = 0,
+        var songOrdinal: Long = 0,
     )
 
     private val publicState by lazy { restore(read()) }
@@ -221,36 +226,69 @@ internal class LyraEditorialRotation(
             }
         }
         result.ordinal = result.heard.values.maxOrNull() ?: 0L
+        // Rebuild intent cooldowns from persisted heard ordinals when sidecar is active
+        val sc = sidecar
+        if (sc != null && result.heard.isNotEmpty()) {
+            var songs = 0L
+            result.heard.entries.sortedBy { it.value }.forEach { (id, _) ->
+                val ph = bank.byId[id] ?: return@forEach
+                if (ph.category == "song" || ph.category == "temporal") songs++
+                sc.get(id)?.intent?.let { intent -> result.lastIntentOrdinal[intent] = songs }
+            }
+            result.songOrdinal = songs
+        }
         return result
+    }
+
+    private fun anchorsOf(ph: LyraEditorialPhrase): Set<String> {
+        val spoken = sidecar?.get(ph.id)?.spokenAnchors
+        return if (spoken.isNullOrEmpty()) ph.anchors else ph.anchors + spoken
     }
 
     /** Never reuse a heard ID just because other unused options are staged. */
     private fun options(s: State, request: LyraEditorialRequest, ownEvent: String): List<LyraEditorialPhrase> {
-        val candidates = bank.candidates(request)
+        val rawCandidates = bank.candidates(request)
+        val candidates = if (sidecar != null) {
+            val nextSongOrd = s.songOrdinal + 1L
+            rawCandidates.filter { ph ->
+                sidecar.allows(ph, request.mood, request.evidence, nextSongOrd, s.lastIntentOrdinal)
+            }
+        } else rawCandidates
+        if (candidates.isEmpty()) return emptyList()
         val unheard = candidates.filterNot { it.id in s.heard }
         val cycle = unheard.ifEmpty { candidates }
         val others = s.pending.values.filterNot { it.eventKey == ownEvent }.map { it.phrase }
         val takenIds = others.map { it.id }.toSet()
-        val takenAnchors = others.flatMap { it.anchors }.toSet()
+        val takenAnchors = others.flatMap(::anchorsOf).toSet()
         val takenFamilies = others.flatMap { it.families }.toSet()
-        val recent = s.heard.entries.sortedByDescending { it.value }.take(20).mapNotNull { bank.byId[it.key] }
-        val recentIds = recent.map { it.id }.toSet()
-        val recentAnchors = recent.flatMap { it.anchors }.toSet()
-        val recentFamilies = recent.take(4).flatMap { it.families }.toSet()
+        val recent40 = s.heard.entries.sortedByDescending { it.value }.take(40).mapNotNull { bank.byId[it.key] }
+        val recent20 = recent40.take(20)
+        val recent40Ids = recent40.map { it.id }.toSet()
+        val recent40Anchors = recent40.flatMap(::anchorsOf).toSet()
+        val recent20Ids = recent20.map { it.id }.toSet()
+        val recent20Anchors = recent20.flatMap(::anchorsOf).toSet()
+        val recentFamilies = recent20.take(4).flatMap { it.families }.toSet()
         // Hard exclusion across active reservations and the immediately preceding audible ID.
         val available = cycle.filter { ph ->
-            ph.id !in takenIds && ph.id != recent.firstOrNull()?.id &&
-                ph.anchors.none { it in takenAnchors }
+            ph.id !in takenIds && ph.id != recent20.firstOrNull()?.id &&
+                anchorsOf(ph).none { it in takenAnchors }
         }
         val safe = available.filter { ph ->
-            ph.id !in recentIds && ph.anchors.none { it in recentAnchors }
+            ph.id !in recent40Ids && anchorsOf(ph).none { it in recent40Anchors }
+        }.ifEmpty {
+            available.filter { ph ->
+                ph.id !in recent20Ids && anchorsOf(ph).none { it in recent20Anchors }
+            }
         }.ifEmpty {
             // Near cycle exhaustion every remaining identity may share a recent anchor. Rank
             // overlap by recency so the cycle does not become permanently stuck. Still exclude
             // pending anchors and the exact immediately preceding ID.
-            fun overlap(ph: LyraEditorialPhrase): Int = recent.mapIndexed { i, previous ->
-                if (previous.id == ph.id || ph.anchors.any { it in previous.anchors }) 20 - i else 0
-            }.sum()
+            fun overlap(ph: LyraEditorialPhrase): Int {
+                val phAnchors = anchorsOf(ph)
+                return recent20.mapIndexed { i, previous ->
+                    if (previous.id == ph.id || phAnchors.any { it in anchorsOf(previous) }) 20 - i else 0
+                }.sum()
+            }
             val least = available.minOfOrNull(::overlap)
             available.filter { overlap(it) == least }
         }
@@ -259,7 +297,7 @@ internal class LyraEditorialRotation(
         val diverse = safe.filter { ph ->
             ph.families.none { it in takenFamilies || it in recentFamilies }
         }.ifEmpty {
-            val secondary = (others + recent.take(4)).map { it.secondaryFamily }.filterNot { it == "none" }.toSet()
+            val secondary = (others + recent20.take(4)).map { it.secondaryFamily }.filterNot { it == "none" }.toSet()
             safe.filterNot { it.secondaryFamily != "none" && it.secondaryFamily in secondary }.ifEmpty { safe }
         }
         if (unheard.isNotEmpty() || diverse.isEmpty()) return diverse
@@ -297,7 +335,7 @@ internal class LyraEditorialRotation(
         }.first
         val text = phrase.render(request) ?: return null
         while (s.pending.size >= 16) s.pending.remove(s.pending.keys.first())
-        return LyraEditorialReservation(eventKey, phrase, text, remember, request.band, request.profile)
+        return LyraEditorialReservation(eventKey, phrase, text, remember, request.band, request.profile, request.mood)
             .also { s.pending[eventKey] = it }
     }
 
@@ -306,7 +344,8 @@ internal class LyraEditorialRotation(
     fun valid(reservation: LyraEditorialReservation, request: LyraEditorialRequest, remember: Boolean): Boolean {
         if (reservation.remember != remember ||
             (reservation.phrase.band != "all" && reservation.band != request.band) ||
-            reservation.profile != request.profile) return false
+            reservation.profile != request.profile ||
+            reservation.mood != request.mood) return false
         val s = state(remember)
         if (s.pending[reservation.eventKey] !== reservation ||
             reservation.phrase.render(request) != reservation.spokenText) return false
@@ -332,6 +371,12 @@ internal class LyraEditorialRotation(
             s.ordinal = ordered.size.toLong()
         }
         s.heard[reservation.phrase.id] = ++s.ordinal
+        if (reservation.phrase.category == "song" || reservation.phrase.category == "temporal") {
+            s.songOrdinal++
+        }
+        sidecar?.get(reservation.phrase.id)?.intent?.let { intent ->
+            s.lastIntentOrdinal[intent] = s.songOrdinal
+        }
         if (reservation.remember) write("v1;" + s.heard.entries.joinToString(",") { it.key + ":" + it.value })
         return true
     }
@@ -340,7 +385,9 @@ internal class LyraEditorialRotation(
     fun clearPrivate() {
         privateState.heard.clear()
         privateState.pending.clear()
+        privateState.lastIntentOrdinal.clear()
         privateState.ordinal = 0L
+        privateState.songOrdinal = 0L
     }
 
     @Synchronized

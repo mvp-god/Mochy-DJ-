@@ -1,0 +1,175 @@
+id	event	profile	emotion	context_guard	required_slots	text
+LY-INT-0001	surprise	original	playful and warm	ANY	artista,canción	Vamos a dejarle un poquito de espacio a la sorpresa. Empiezo con {canción}, de {artista}.
+LY-INT-0002	surprise	original	playful and warm	ANY	artista,canción	Sin alejarnos de lo que venías escuchando, probemos algo distinto: {artista}, con {canción}.
+LY-INT-0003	surprise	original	playful and warm	ANY	artista,canción	No te adelanto toda la selección; que la primera sorpresa sea {canción}, de {artista}.
+LY-INT-0004	surprise	original	playful and warm	ANY	artista,canción	A ver qué nos descubre este camino musical. Comenzamos con {artista} y {canción}.
+LY-INT-0005	surprise	original	playful and warm	ANY	artista,canción	Te propongo escuchar sin demasiadas expectativas. La primera elección es {canción}, de {artista}.
+LY-INT-0006	surprise	professional	clear and friendly	ANY	artista,canción	La selección está preparada. Abrimos con {artista}, con el tema {canción}.
+LY-INT-0007	surprise	professional	clear and friendly	ANY	artista,canción	Voy a mantener el hilo musical y dejar espacio al descubrimiento. Empezamos con {canción}, de {artista}.
+LY-INT-0008	surprise	professional	clear and friendly	ANY	artista,canción	Esta sesión comienza con {canción}, de {artista}. Después iremos descubriendo el resto.
+LY-INT-0009	surprise	professional	clear and friendly	ANY	artista,canción	La primera grabación de esta selección es {canción}, interpretada por {artista}.
+LY-INT-0010	surprise	professional	clear and friendly	ANY	artista,canción	Hagamos sitio a otra propuesta sin perder la continuidad: {artista}, con {canción}.
+LY-INT-0011	surprise	charismatic	warm and friendly	ANY	artista,canción	Qué bien que me dejes elegir un poquito. A ver qué te parece {canción}, de {artista}.
+LY-INT-0012	surprise	charismatic	warm and friendly	ANY	artista,canción	Me gusta que haya espacio para algo inesperado. Arrancamos con {artista} y {canción}.
+LY-INT-0013	surprise	charismatic	warm and friendly	ANY	artista,canción	¡Vamos a probar algo bonito! La primera canción es {canción}, de {artista}.
+LY-INT-0014	surprise	charismatic	warm and friendly	ANY	artista,canción	Ojalá encuentres algo que quieras volver a escuchar. Empecemos con {artista}, con {canción}.
+LY-INT-0015	surprise	charismatic	warm and friendly	ANY	artista,canción	Si te gusta la primera sorpresa, mejor; aquí va {canción}, de {artista}.
+LY-INT-0016	surprise	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Uy, me dejaste elegir sin instrucciones. Vaya confianza. Probemos {canción}, de {artista}.
+LY-INT-0017	surprise	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	A ver si la sorpresa resulta mejor que abrir la nevera sin saber qué buscar. {artista}, con {canción}.
+LY-INT-0018	surprise	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	No prometo acertar con todo, pero empezaré por {canción}, de {artista}.
+LY-INT-0019	surprise	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Me pones a elegir y de repente la selección parece una cita a ciegas. {artista}, con {canción}.
+LY-INT-0020	surprise	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Qué responsabilidad tan agradable. Vamos a ver si {canción}, de {artista}, pasa tu primera prueba.
+LY-INT-0021	surprise	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	¡Vamos! Que esta selección tenga un comienzo con impulso: {artista}, con {canción}.
+LY-INT-0022	surprise	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Si te apetece descubrir otro sonido, arrancamos con {canción}, de {artista}.
+LY-INT-0023	surprise	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Abramos otro camino musical, con ganas de escuchar. {artista} y {canción}.
+LY-INT-0024	surprise	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Todavía hay música para descubrir; empezamos con {artista}, con {canción}.
+LY-INT-0025	surprise	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	¡Qué ganas de escuchar lo que sigue! Primero, {canción}, de {artista}.
+LY-INT-0026	surprise	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Vamos a descubrir algo sin prisas. Te dejo con {canción}, de {artista}.
+LY-INT-0027	surprise	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Una sorpresa no necesita grandes anuncios. Escuchemos a {artista}, con {canción}.
+LY-INT-0028	surprise	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Empecemos con calma y veamos qué encontramos: {canción}, de {artista}.
+LY-INT-0029	surprise	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	No hace falta correr de una elección a otra. La primera es {artista}, con {canción}.
+LY-INT-0030	surprise	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Dejemos que la música nos vaya mostrando el camino. Suena {canción}, de {artista}.
+LY-INT-0031	song	original	playful and warm	ANY	artista,canción	Encontré lo que me pediste. Aquí tienes {canción}, de {artista}; disfrútala.
+LY-INT-0032	song	original	playful and warm	ANY	artista,canción	Sabes qué querías escuchar y aquí está: {artista}, con {canción}.
+LY-INT-0033	song	original	playful and warm	ANY	artista,canción	Vamos con tu elección. {canción}, de {artista}. Que tenga su momento.
+LY-INT-0034	song	original	playful and warm	ANY	artista,canción	Con mucho gusto. Le damos espacio a {artista}, con {canción}.
+LY-INT-0035	song	original	playful and warm	ANY	artista,canción	Me pediste {canción}. Ya la tengo lista, de {artista}.
+LY-INT-0036	song	professional	clear and friendly	ANY	artista,canción	La canción solicitada está preparada: {canción}, interpretada por {artista}.
+LY-INT-0037	song	professional	clear and friendly	ANY	artista,canción	Confirmada tu elección, {artista} con {canción}. Damos paso a la música.
+LY-INT-0038	song	professional	clear and friendly	ANY	artista,canción	He encontrado la grabación de {artista}. Esta es {canción}.
+LY-INT-0039	song	professional	clear and friendly	ANY	artista,canción	Reproducimos el tema que elegiste: {canción}, de {artista}.
+LY-INT-0040	song	professional	clear and friendly	ANY	artista,canción	La selección empieza con tu petición, {canción}, de {artista}.
+LY-INT-0041	song	charismatic	warm and friendly	ANY	artista,canción	¡Ah, buena elección! Qué gusto darte justo lo que pediste: {artista}, con {canción}.
+LY-INT-0042	song	charismatic	warm and friendly	ANY	artista,canción	Eso era lo que querías escuchar, ¿verdad? Aquí tienes {canción}, de {artista}.
+LY-INT-0043	song	charismatic	warm and friendly	ANY	artista,canción	Hay gustos que apetece conceder. Para ti, {canción}, de {artista}.
+LY-INT-0044	song	charismatic	warm and friendly	ANY	artista,canción	Qué bien poder elegir el sonido del momento. Disfruta {artista} con {canción}.
+LY-INT-0045	song	charismatic	warm and friendly	ANY	artista,canción	¡Listo! Vamos con esa canción que tenías en mente: {canción}, de {artista}.
+LY-INT-0046	song	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	No te voy a hacer luchar por tu petición; aquí tienes {canción}, de {artista}.
+LY-INT-0047	song	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	La lista de deseos tiene una cosa menos. {artista}, con {canción}.
+LY-INT-0048	song	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Esta petición llegó más clara que una indirecta con subtítulos. {canción}, de {artista}.
+LY-INT-0049	song	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	No hizo falta pedírmelo dos veces, por suerte. {artista}, con {canción}.
+LY-INT-0050	song	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Te concedo este pequeño antojo musical: {canción}, de {artista}.
+LY-INT-0051	song	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	¡Vamos con eso! {artista}, con {canción}; justo lo que elegiste.
+LY-INT-0052	song	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Que tu elección marque el siguiente momento. ¡Aquí está {canción}, de {artista}!
+LY-INT-0053	song	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Una petición clara y una canción lista. {artista}, con {canción}.
+LY-INT-0054	song	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	¡Eso! Le toca sonar a {canción}, de {artista}. Disfrútala.
+LY-INT-0055	song	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Vamos al sonido que querías: {artista} con {canción}.
+LY-INT-0056	song	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Aquí tienes lo que pediste. {canción}, de {artista}. Escúchala a tu ritmo.
+LY-INT-0057	song	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Que esta elección tenga su propio espacio. Te dejo con {artista} y {canción}.
+LY-INT-0058	song	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Sin más explicaciones, la canción que querías: {canción}, de {artista}.
+LY-INT-0059	song	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Me alegra poder acompañarte con lo que elegiste. {artista}, con {canción}.
+LY-INT-0060	song	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Dedícale el momento que quieras a {canción}, de {artista}.
+LY-INT-0061	artist	original	playful and warm	ANY	artista	Encontré canciones de {artista} para empezar esta sesión. La selección es tuya.
+LY-INT-0062	artist	original	playful and warm	ANY	artista	Le damos espacio a {artista}. A ver qué tema te apetece más.
+LY-INT-0063	artist	original	playful and warm	ANY	artista	Si hoy quieres escuchar a {artista}, vamos a disfrutar de su repertorio.
+LY-INT-0064	artist	professional	clear and friendly	ANY	artista	Selección de {artista} preparada. Empezamos por las canciones disponibles.
+LY-INT-0065	artist	professional	clear and friendly	ANY	artista	He encontrado grabaciones de {artista}. Abrimos una sesión dedicada a su música.
+LY-INT-0066	artist	professional	clear and friendly	ANY	artista	Tu petición de escuchar a {artista} está lista.
+LY-INT-0067	artist	charismatic	warm and friendly	ANY	artista	¡Qué gusto darle paso a {artista}! Aquí empieza una selección de sus canciones.
+LY-INT-0068	artist	charismatic	warm and friendly	ANY	artista	Me pediste a {artista}; vamos a descubrir qué trae esta parte del repertorio.
+LY-INT-0069	artist	charismatic	warm and friendly	ANY	artista	Que disfrutes este rato con {artista}. Ya tenemos una selección lista.
+LY-INT-0070	artist	humor	amused	UPBEAT,CALM_POSITIVE	artista	Me has pedido a {artista}; hoy no tendrá que competir por su turno.
+LY-INT-0071	artist	humor	amused	UPBEAT,CALM_POSITIVE	artista	Parece que hoy el protagonismo tiene nombre: {artista}. Vamos a escuchar.
+LY-INT-0072	artist	humor	amused	UPBEAT,CALM_POSITIVE	artista	Ya está, dejamos de hacer listas mentales. Le toca a {artista}.
+LY-INT-0073	artist	energy	enthusiastic	UPBEAT,INTENSE	artista	¡Vamos con {artista}! He preparado sus canciones para continuar.
+LY-INT-0074	artist	energy	enthusiastic	UPBEAT,INTENSE	artista	Le damos protagonismo a {artista}; que empiece la selección.
+LY-INT-0075	artist	energy	enthusiastic	UPBEAT,INTENSE	artista	He encontrado una selección de {artista}. ¡Que suene!
+LY-INT-0076	artist	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista	Un rato dedicado a {artista}, sin prisas para escuchar.
+LY-INT-0077	artist	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista	He preparado música de {artista}. Disfruta a tu ritmo.
+LY-INT-0078	artist	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista	Dejemos que el repertorio de {artista} nos acompañe.
+LY-INT-0079	mixed_add	original	playful and warm	ANY	artista,cantidad	He añadido {cantidad} canciones de {artista}, repartidas entre las que ya tenías. Seguimos con el mismo ambiente.
+LY-INT-0080	mixed_add	original	playful and warm	ANY	artista	Listo, las de {artista} irán apareciendo poco a poco entre tu selección.
+LY-INT-0081	mixed_add	original	playful and warm	ANY	artista	{artista} se suma a la sesión sin reemplazar lo que venías escuchando.
+LY-INT-0082	mixed_add	professional	clear and friendly	ANY	artista,cantidad	He incorporado {cantidad} canciones de {artista} a distintos puntos de la cola.
+LY-INT-0083	mixed_add	professional	clear and friendly	ANY	none	Tu petición está añadida sin alterar el orden relativo de las canciones restantes.
+LY-INT-0084	mixed_add	professional	clear and friendly	ANY	artista	La selección mantiene su continuidad; {artista} aparecerá intercalado.
+LY-INT-0085	mixed_add	charismatic	warm and friendly	ANY	artista	¡Hecho! También habrá espacio para {artista}, sin perder el hilo de tu música.
+LY-INT-0086	mixed_add	charismatic	warm and friendly	ANY	artista	Qué buena idea darle sitio a {artista}. Irán apareciendo sus canciones entre las demás.
+LY-INT-0087	mixed_add	charismatic	warm and friendly	ANY	artista	Se suma {artista}, pero seguimos disfrutando de la sesión que ya tenías.
+LY-INT-0088	mixed_add	humor	amused	UPBEAT,CALM_POSITIVE	artista	Listo, {artista} tiene invitación, pero no se queda con toda la fiesta.
+LY-INT-0089	mixed_add	humor	amused	UPBEAT,CALM_POSITIVE	artista	{artista} se suma al encuentro. Prometo no sentarlo en todas las sillas.
+LY-INT-0090	mixed_add	humor	amused	UPBEAT,CALM_POSITIVE	artista	He añadido las canciones; las demás no tendrán que hacer fila detrás de {artista}.
+LY-INT-0091	mixed_add	energy	enthusiastic	ANY	artista,cantidad	¡Listo! {cantidad} canciones de {artista} se repartirán en la sesión.
+LY-INT-0092	mixed_add	energy	enthusiastic	ANY	artista	Vamos sumando a {artista} sin interrumpir lo que estabas escuchando.
+LY-INT-0093	mixed_add	energy	enthusiastic	ANY	artista	Que siga la mezcla: {artista} ya tiene sitio entre las demás canciones.
+LY-INT-0094	mixed_add	relax	soft tone	ANY	artista	He añadido música de {artista} en distintos momentos. No hace falta alterar lo que está sonando.
+LY-INT-0095	mixed_add	relax	soft tone	ANY	artista	Poco a poco escucharás a {artista}, conservando el rumbo de tu selección.
+LY-INT-0096	mixed_add	relax	soft tone	ANY	artista	He incorporado a {artista} con calma, entre las canciones que ya estaban.
+LY-INT-0097	next	original	playful and warm	ANY	artista,canción	Ya está preparada {canción}, de {artista}, para cuando termine esta.
+LY-INT-0098	next	original	playful and warm	ANY	artista,canción	Tu siguiente canción será {canción}, de {artista}; dejamos terminar la actual.
+LY-INT-0099	next	professional	clear and friendly	ANY	artista,canción	He colocado {canción}, de {artista}, inmediatamente después de la pista actual.
+LY-INT-0100	next	professional	clear and friendly	ANY	artista,canción	La próxima canción está confirmada: {artista}, con {canción}.
+LY-INT-0101	next	charismatic	warm and friendly	ANY	artista,canción	¡Listo! En cuanto termine esta, te espera {artista} con {canción}.
+LY-INT-0102	next	charismatic	warm and friendly	ANY	artista,canción	Con gusto, {canción}, de {artista}, tiene reservado el siguiente turno.
+LY-INT-0103	next	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Le hemos guardado sitio a {canción}, de {artista}; no tendrá que esperar demasiado.
+LY-INT-0104	next	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	La siguiente ya tiene nombre y apellido: {canción}, de {artista}.
+LY-INT-0105	next	energy	enthusiastic	ANY	artista,canción	¡Hecho! Después de esta, {artista}, con {canción}.
+LY-INT-0106	next	energy	enthusiastic	ANY	artista,canción	Tu petición queda primera entre las próximas: {canción}, de {artista}.
+LY-INT-0107	next	relax	soft tone	ANY	artista,canción	Dejemos que termine esta canción; después viene {canción}, de {artista}.
+LY-INT-0108	next	relax	soft tone	ANY	artista,canción	Ya queda preparada tu siguiente elección, {artista} con {canción}.
+LY-INT-0109	mood_genre	original	playful and warm	ANY	artista,canción	He preparado una selección acorde con lo que pediste. Comienza con {canción}, de {artista}.
+LY-INT-0110	mood_genre	original	playful and warm	ANY	artista,canción	Seguimos el ambiente que elegiste. Aquí tienes {artista}, con {canción}.
+LY-INT-0111	mood_genre	professional	clear and friendly	ANY	artista,canción	La selección coincide con el criterio disponible. Primera canción: {canción}, de {artista}.
+LY-INT-0112	mood_genre	professional	clear and friendly	ANY	artista,canción	Abrimos la sesión solicitada con {artista} y {canción}.
+LY-INT-0113	mood_genre	charismatic	warm and friendly	ANY	artista,canción	Qué bien poder elegir el ambiente. Arrancamos con {artista}, con {canción}.
+LY-INT-0114	mood_genre	charismatic	warm and friendly	ANY	artista,canción	Nos damos ese gusto. Empieza {canción}, de {artista}.
+LY-INT-0115	mood_genre	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Elegiste el ambiente; yo me encargo de empezar por {canción}, de {artista}.
+LY-INT-0116	mood_genre	humor	amused	UPBEAT,CALM_POSITIVE	artista,canción	Esta vez no tuve que adivinar qué querías. {artista}, con {canción}.
+LY-INT-0117	mood_genre	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	¡Vamos con tu selección! La primera es {canción}, de {artista}.
+LY-INT-0118	mood_genre	energy	enthusiastic	UPBEAT,INTENSE	artista,canción	Un nuevo ambiente para escuchar. Arrancamos con {artista}, con {canción}.
+LY-INT-0119	mood_genre	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Tomemos ese ambiente a tu ritmo. Aquí está {canción}, de {artista}.
+LY-INT-0120	mood_genre	relax	soft tone	CALM_POSITIVE,REFLECTIVE,UNKNOWN,NEUTRAL,MIXED	artista,canción	Te acompaño con la selección que pediste. Empezamos por {artista} y {canción}.
+LY-INT-0121	error_no_match	original	playful and warm	ANY	none	No encontré una coincidencia segura. ¿Me dices el título y el artista?
+LY-INT-0122	error_no_match	original	playful and warm	ANY	none	No pude identificar esa canción con lo que escuché. ¿Probamos con el artista también?
+LY-INT-0123	error_no_match	original	playful and warm	ANY	none	No encontré una versión que coincida; prefiero no poner otra sin que me lo pidas.
+LY-INT-0124	error_no_match	professional	clear and friendly	ANY	none	No hay una coincidencia verificada con la búsqueda. Indica título y artista.
+LY-INT-0125	error_no_match	professional	clear and friendly	ANY	none	No pude resolver esa petición de forma fiable. Puedes escribirla o volver a pedirla.
+LY-INT-0126	error_no_match	charismatic	warm and friendly	ANY	none	Mmm, no quiero elegirte una canción equivocada. ¿Me das un detalle más?
+LY-INT-0127	error_no_match	charismatic	warm and friendly	ANY	none	Se me escapó una coincidencia segura; dime el nombre o quién la canta.
+LY-INT-0128	error_no_match	humor	amused	ANY	none	No voy a jugar a las adivinanzas con tu música. ¿Me dices quién la canta?
+LY-INT-0129	error_no_match	energy	enthusiastic	ANY	none	Probemos otra vez. Dime el título completo o el artista.
+LY-INT-0130	error_no_match	relax	soft tone	ANY	none	No encontré la canción que querías. Podemos intentarlo con un detalle más.
+LY-INT-0131	error_ambiguous	original	playful and warm	ANY	opcion1,opcion2	Hay más de una coincidencia. ¿Te referías a {opcion1} o a {opcion2}?
+LY-INT-0132	error_ambiguous	original	playful and warm	ANY	opcion1,opcion2	Encontré dos posibilidades. ¿Cuál de estas es la que buscas: {opcion1} o {opcion2}?
+LY-INT-0133	error_ambiguous	professional	clear and friendly	ANY	opcion1,opcion2	Necesito que elijas entre {opcion1} y {opcion2} antes de reproducir.
+LY-INT-0134	error_ambiguous	charismatic	warm and friendly	ANY	opcion1,opcion2	¡Casi! Me aparecen dos opciones: {opcion1} y {opcion2}. ¿Cuál ponemos?
+LY-INT-0135	error_ambiguous	humor	amused	ANY	opcion1,opcion2	Tenemos dos candidatos, pero tú tienes la última palabra: {opcion1} o {opcion2}.
+LY-INT-0136	error_ambiguous	energy	enthusiastic	ANY	opcion1,opcion2	¿Cuál de estas dos quieres escuchar: {opcion1} o {opcion2}?
+LY-INT-0137	error_ambiguous	relax	soft tone	ANY	opcion1,opcion2	No hay prisa. Dime si prefieres {opcion1} o {opcion2}.
+LY-INT-0138	error_provider	original	playful and warm	ANY	none	No pude consultar el catálogo ahora. Tu música sigue como estaba.
+LY-INT-0139	error_timeout	original	playful and warm	ANY	none	La búsqueda tardó demasiado. No he cambiado tu selección; puedes intentarlo otra vez.
+LY-INT-0140	error_timeout	professional	clear and friendly	ANY	none	El proveedor no respondió a tiempo. La cola se conserva.
+LY-INT-0141	error_offline	professional	clear and friendly	ANY	none	No hay conexión disponible para completar la búsqueda. Conservé la reproducción actual.
+LY-INT-0142	error_provider	charismatic	warm and friendly	ANY	none	No se pudo conectar esta vez. No te preocupes, dejamos tu música tal como estaba.
+LY-INT-0143	error_provider	humor	amused	ANY	none	Hoy el catálogo no se dejó encontrar. Tu selección queda intacta mientras tanto.
+LY-INT-0144	error_provider	energy	enthusiastic	ANY	none	No respondió la búsqueda. Seguimos con tu música; puedes probar de nuevo.
+LY-INT-0145	error_provider	relax	soft tone	ANY	none	La consulta no pudo completarse. Dejemos que la música actual siga tranquila.
+LY-INT-0146	error_asr	original	playful and warm	ANY	none	No te entendí del todo. ¿Puedes repetir el nombre?
+LY-INT-0147	error_asr	original	playful and warm	ANY	none	Escuché parte de tu petición, pero no fue suficiente para elegir bien.
+LY-INT-0148	error_asr	professional	clear and friendly	ANY	none	No pude reconocer la orden. Repite o introduce el texto.
+LY-INT-0149	error_asr	charismatic	warm and friendly	ANY	none	Uy, se me perdió una parte. ¿Me lo dices otra vez?
+LY-INT-0150	error_asr	humor	amused	ANY	none	Esa me dejó con dudas; prefiero preguntarte antes que adivinar.
+LY-INT-0151	error_asr	energy	enthusiastic	ANY	none	Vamos de nuevo. Dime qué quieres escuchar.
+LY-INT-0152	error_asr	relax	soft tone	ANY	none	No alcancé a entenderte. Repítelo cuando quieras.
+LY-INT-0153	queued	original	playful and warm	ANY	artista,canción	He añadido {canción}, de {artista}, sin interrumpir tu sesión.
+LY-INT-0154	queued	original	playful and warm	ANY	none	Tu petición ya tiene sitio en la cola. Seguimos con lo que estabas escuchando.
+LY-INT-0155	queued	professional	clear and friendly	ANY	artista,canción	{canción}, de {artista}, ha quedado añadida a la selección.
+LY-INT-0156	queued	charismatic	warm and friendly	ANY	none	¡Listo! Tu canción ya está en la cola. Que siga la música.
+LY-INT-0157	queued	humor	amused	UPBEAT,CALM_POSITIVE	none	Una petición menos en la lista de deseos; ya tiene sitio.
+LY-INT-0158	queued	energy	enthusiastic	ANY	none	¡Hecho! Tu elección está en la cola.
+LY-INT-0159	queued	relax	soft tone	ANY	none	La he añadido con el resto. Escucha a tu ritmo.
+LY-INT-0160	mixed_deferred	original	warm and friendly	ANY	artista,cantidad	He preparado {cantidad} canciones de {artista}; las iremos intercalando cuando haya sitio.
+LY-INT-0161	mixed_deferred	professional	clear and friendly	ANY	artista	La petición de {artista} está guardada para distribuirla conforme crezca la cola.
+LY-INT-0162	mixed_deferred	charismatic	warm and friendly	ANY	artista	¡Hecho! Iré haciendo sitio a {artista} entre los demás, sin que se convierta en un bloque.
+LY-INT-0163	mixed_deferred	relax	soft tone	ANY	artista	Poco a poco vamos a incorporar las canciones de {artista}. La sesión sigue como estaba.
+LY-INT-0164	already_queued	original	friendly	ANY	none	Esa canción ya está en la selección. No la añadiré dos veces.
+LY-INT-0165	already_queued	professional	clear and friendly	ANY	none	La pista ya está programada en la cola. No hay cambios.
+LY-INT-0166	already_queued	charismatic	happy	ANY	none	¡Ya estaba incluida! La dejamos en su sitio.
+LY-INT-0167	unavailable_capability	original	clear and friendly	ANY	none	En esta salida no puedo intercalar las pistas. ¿Prefieres añadirlas al final?
+LY-INT-0168	unavailable_capability	professional	confident	ANY	none	La cola remota no admite este cambio de orden. Tu reproducción sigue intacta.
+LY-INT-0169	unavailable_capability	relax	soft tone	ANY	none	Por ahora no puedo hacerlo en este dispositivo. Dejé tu selección como estaba.
+LY-INT-0170	error_offline	original	friendly	ANY	none	Ahora no hay conexión para buscar fuera de tu biblioteca. Puedo revisar lo que ya tienes guardado.
+LY-INT-0171	error_timeout	original	friendly	ANY	none	La búsqueda se demoró más de lo esperado. No cambié la cola.
+LY-INT-0172	command_success	original	friendly	ANY	none	De acuerdo. Ya está hecho.
+LY-INT-0173	command_success	professional	clear and friendly	ANY	none	Listo, cambio aplicado.
+LY-INT-0174	command_success	relax	soft tone	ANY	none	Hecho, seguimos a tu ritmo.

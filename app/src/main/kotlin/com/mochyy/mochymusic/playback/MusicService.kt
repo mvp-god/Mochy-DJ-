@@ -1531,6 +1531,14 @@ class MusicService :
                         }
                     }
                 }
+            }, editorialMood = { item ->
+                // Source-aware cached analysis only; never launches new analysis or uses DJ-boosted BPM.
+                val cached = if (crossmixAnalysisInit && playingStreams[item.mediaId] == null) {
+                    crossmixAnalysisRepository.cached(item)
+                } else null
+                com.mochyy.mochymusic.playback.dj.LyraMoodPolicy.classify(
+                    com.mochyy.mochymusic.playback.dj.LyraMoodPolicy.fromTrackAnalysis(cached)
+                )
             }) {
             fmVolumeRecovery.changed(radioDj?.musicMultiplier ?: 1f)
             fmVolumePending = true

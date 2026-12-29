@@ -1,0 +1,144 @@
+id	intent	execution	entity	example_es
+CMD-001	PLAY_SONG	PLAY_NOW	title_artist	Pon Propuesta Indecente de Romeo Santos
+CMD-002	PLAY_SONG	PLAY_NOW	title_artist	Ponme Propuesta Indecente de Romeo Santos
+CMD-003	PLAY_SONG	PLAY_NOW	title_artist	Quiero escuchar Propuesta Indecente de Romeo Santos
+CMD-004	PLAY_SONG	PLAY_NOW	title_artist	Reproduce Propuesta Indecente de Romeo Santos
+CMD-005	PLAY_SONG	PLAY_NOW	title_artist	Reprodúceme Propuesta Indecente de Romeo Santos
+CMD-006	PLAY_SONG	PLAY_NOW	title_artist	Toca Propuesta Indecente de Romeo Santos
+CMD-007	PLAY_SONG	PLAY_NOW	title_artist	Me apetece escuchar Propuesta Indecente de Romeo Santos
+CMD-008	PLAY_SONG	PLAY_NOW	title_artist	Busca Propuesta Indecente de Romeo Santos y ponla
+CMD-009	PLAY_SONG	PLAY_NOW	title_artist	Pásame la canción Propuesta Indecente de Romeo Santos
+CMD-010	PLAY_SONG	PLAY_NOW	title_artist	Play Propuesta Indecente by Romeo Santos
+CMD-011	PLAY_ARTIST	ARTIST_SESSION	artist	Pon música de Romeo Santos
+CMD-012	PLAY_ARTIST	ARTIST_SESSION	artist	Ponme canciones de Romeo Santos
+CMD-013	PLAY_ARTIST	ARTIST_SESSION	artist	Quiero escuchar a Romeo Santos
+CMD-014	PLAY_ARTIST	ARTIST_SESSION	artist	Reproduce canciones de Romeo Santos
+CMD-015	PLAY_ARTIST	ARTIST_SESSION	artist	Toca algo de Romeo Santos
+CMD-016	PLAY_ARTIST	ARTIST_SESSION	artist	Pon las mejores de Romeo Santos
+CMD-017	PLAY_ARTIST	ARTIST_SESSION	artist	Pon las populares de Romeo Santos
+CMD-018	PLAY_ARTIST	ARTIST_SESSION	artist	Solo quiero escuchar a Romeo Santos
+CMD-019	PLAY_ARTIST	ARTIST_SESSION	artist	Escuchemos a Romeo Santos
+CMD-020	PLAY_ARTIST	ARTIST_SESSION	artist	Play songs by Romeo Santos
+CMD-021	ADD_ARTIST_MIXED	INTERLEAVE	artist	Agrega canciones de Romeo Santos
+CMD-022	ADD_ARTIST_MIXED	INTERLEAVE	artist	Añade canciones de Romeo Santos
+CMD-023	ADD_ARTIST_MIXED	INTERLEAVE	artist	Agrega canciones de Romeo Santos a la cola
+CMD-024	ADD_ARTIST_MIXED	INTERLEAVE	artist	Incluye unas canciones de Romeo Santos
+CMD-025	ADD_ARTIST_MIXED	INTERLEAVE	artist	Suma canciones de Romeo Santos a esta sesión
+CMD-026	ADD_ARTIST_MIXED	INTERLEAVE	artist	Méteme unas de Romeo Santos
+CMD-027	ADD_ARTIST_MIXED	INTERLEAVE	artist	Mete algunas de Romeo Santos en esta lista
+CMD-028	ADD_ARTIST_MIXED	INTERLEAVE	artist	Agrega las más populares de Romeo Santos
+CMD-029	ADD_ARTIST_MIXED	INTERLEAVE	artist	Intercala canciones de Romeo Santos
+CMD-030	ADD_ARTIST_MIXED	INTERLEAVE	artist	Mezcla canciones de Romeo Santos con lo que estoy escuchando
+CMD-031	ADD_ARTIST_MIXED	INTERLEAVE	artist	Agrega unas de Romeo Santos sin cambiar la música
+CMD-032	ADD_ARTIST_MIXED	INTERLEAVE	artist	Quiero que también suene Romeo Santos
+CMD-033	ADD_ARTIST_MIXED	INTERLEAVE	artist	Add songs by Romeo Santos
+CMD-034	ADD_SONG_MIXED	INTERLEAVE_SINGLE	title_artist	Agrega Propuesta Indecente de Romeo Santos
+CMD-035	ADD_SONG_MIXED	INTERLEAVE_SINGLE	title_artist	Añade Propuesta Indecente de Romeo Santos a la cola
+CMD-036	ADD_SONG_MIXED	INTERLEAVE_SINGLE	title_artist	Incluye Propuesta Indecente de Romeo Santos
+CMD-037	ADD_SONG_MIXED	INTERLEAVE_SINGLE	title_artist	Pon Propuesta Indecente de Romeo Santos en la lista, no ahora
+CMD-038	ADD_SONG_MIXED	INTERLEAVE_SINGLE	title_artist	Agrega esa canción a lo que estoy escuchando
+CMD-039	PLAY_NEXT	PIN_NEXT	title_artist	Reproduce Propuesta Indecente de Romeo Santos después de esta
+CMD-040	PLAY_NEXT	PIN_NEXT	title_artist	Pon Propuesta Indecente de Romeo Santos a continuación
+CMD-041	PLAY_NEXT	PIN_NEXT	title_artist	Ponme Propuesta Indecente de Romeo Santos cuando termine esta
+CMD-042	PLAY_NEXT	PIN_NEXT	title_artist	Agrega Propuesta Indecente de Romeo Santos como siguiente
+CMD-043	PLAY_NEXT	PIN_NEXT	title_artist	Que la siguiente sea Propuesta Indecente de Romeo Santos
+CMD-044	PLAY_NEXT	PIN_NEXT	title_artist	Play Propuesta Indecente by Romeo Santos next
+CMD-045	ADD_ARTIST_NEXT	PIN_ONE_ARTIST_TRACK	artist	Pon una canción de Romeo Santos después de esta
+CMD-046	ADD_ARTIST_NEXT	PIN_ONE_ARTIST_TRACK	artist	Reproduce una de Romeo Santos a continuación
+CMD-047	ADD_ARTIST_NEXT	PIN_ONE_ARTIST_TRACK	artist	Que después suene Romeo Santos
+CMD-048	SURPRISE	SURPRISE_NATIVE	context	Sorpréndeme
+CMD-049	SURPRISE	SURPRISE_NATIVE	context	Dame una sorpresa musical
+CMD-050	SURPRISE	SURPRISE_NATIVE	context	Elige tú la música
+CMD-051	SURPRISE	SURPRISE_NATIVE	context	Pon algo que vaya con lo que escucho
+CMD-052	SURPRISE	SURPRISE_NATIVE	context	Descúbreme canciones parecidas
+CMD-053	SURPRISE	SURPRISE_NATIVE	context	Sorpréndeme con música nueva
+CMD-054	SURPRISE	SURPRISE_NATIVE	context	Sorpréndeme con algo del mismo estilo
+CMD-055	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	Pon más canciones como esta
+CMD-056	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	Más música como la que estoy escuchando
+CMD-057	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	Dame canciones parecidas a esta
+CMD-058	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	Crea una radio desde esta canción
+CMD-059	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	Sigue con canciones de este estilo
+CMD-060	SIMILAR_RADIO	CURRENT_TRACK_RADIO	current	More music like this
+CMD-061	GENRE	VERIFIED_GENRE	genre	Pon reguetón
+CMD-062	GENRE	VERIFIED_GENRE	genre	Ponme techno
+CMD-063	GENRE	VERIFIED_GENRE	genre	Quiero escuchar house
+CMD-064	GENRE	VERIFIED_GENRE	genre	Reproduce electro
+CMD-065	GENRE	VERIFIED_GENRE	genre	Toca música electrónica
+CMD-066	GENRE	VERIFIED_GENRE	genre	Pon bachata
+CMD-067	GENRE	VERIFIED_GENRE	genre	Pon salsa
+CMD-068	GENRE	VERIFIED_GENRE	genre	Pon hip hop
+CMD-069	GENRE	VERIFIED_GENRE	genre	Pon rap
+CMD-070	GENRE	VERIFIED_GENRE	genre	Pon rock
+CMD-071	GENRE	VERIFIED_GENRE	genre	Play techno
+CMD-072	MOOD	VERIFIED_MOOD	mood	Pon música tranquila
+CMD-073	MOOD	VERIFIED_MOOD	mood	Quiero escuchar algo relajante
+CMD-074	MOOD	VERIFIED_MOOD	mood	Pon canciones melancólicas
+CMD-075	MOOD	VERIFIED_MOOD	mood	Pon música triste
+CMD-076	MOOD	VERIFIED_MOOD	mood	Quiero algo romántico
+CMD-077	MOOD	VERIFIED_MOOD	mood	Pon música alegre
+CMD-078	MOOD	VERIFIED_MOOD	mood	Pon algo enérgico
+CMD-079	MOOD	VERIFIED_MOOD	mood	Más música para bailar
+CMD-080	ACTIVITY	VERIFIED_ACTIVITY	activity	Pon música para estudiar
+CMD-081	ACTIVITY	VERIFIED_ACTIVITY	activity	Algo para entrenar
+CMD-082	ACTIVITY	VERIFIED_ACTIVITY	activity	Quiero música para trabajar
+CMD-083	ACTIVITY	VERIFIED_ACTIVITY	activity	Pon música para descansar
+CMD-084	ACTIVITY	VERIFIED_ACTIVITY	activity	Pon canciones para viajar
+CMD-085	ACTIVITY	VERIFIED_ACTIVITY	activity	Música para concentrarme
+CMD-086	ERA	VERIFIED_ERA	era	Pon canciones de los noventa
+CMD-087	ERA	VERIFIED_ERA	era	Música de los 2000
+CMD-088	ERA	VERIFIED_ERA	era	Pon éxitos de los ochenta
+CMD-089	ERA	VERIFIED_ERA	era	Quiero escuchar canciones de los 2010
+CMD-090	ERA	VERIFIED_ERA	era	Pon música de mi época de los 2000
+CMD-091	FAVORITES	LIBRARY_FAVORITES	none	Pon mis favoritas
+CMD-092	FAVORITES	LIBRARY_FAVORITES	none	Reproduce las canciones que me gustan
+CMD-093	FAVORITES	LIBRARY_FAVORITES	none	Escucha mis canciones guardadas
+CMD-094	FAVORITES	LIBRARY_FAVORITES	none	Pon mi música favorita
+CMD-095	DOWNLOADS	LIBRARY_DOWNLOADS	none	Pon mi música descargada
+CMD-096	DOWNLOADS	LIBRARY_DOWNLOADS	none	Reproduce mis descargas
+CMD-097	ALBUM	VERIFIED_ALBUM	album_artist	Reproduce el álbum Formula Vol 2 de Romeo Santos
+CMD-098	ALBUM	VERIFIED_ALBUM	album_artist	Pon el álbum Formula Vol 2 de Romeo Santos
+CMD-099	ALBUM	VERIFIED_ALBUM	album_artist	Quiero escuchar el disco Formula Vol 2 de Romeo Santos
+CMD-100	REMOVE_ARTIST	REMOVE_FUTURE_EXACT	artist	Quita las canciones de Romeo Santos de la cola
+CMD-101	REMOVE_ARTIST	REMOVE_FUTURE_EXACT	artist	Retira las canciones de Romeo Santos
+CMD-102	REMOVE_ARTIST	REMOVE_FUTURE_EXACT	artist	Saca a Romeo Santos de lo que viene
+CMD-103	KEEP_ARTIST	KEEP_FUTURE_EXACT_CONFIRM_IF_DESTRUCTIVE	artist	Deja solo las canciones de Romeo Santos en la cola
+CMD-104	KEEP_ARTIST	KEEP_FUTURE_EXACT_CONFIRM_IF_DESTRUCTIVE	artist	Conserva únicamente a Romeo Santos
+CMD-105	PAUSE	TRANSPORT	none	Pausa
+CMD-106	PAUSE	TRANSPORT	none	Pausa la música
+CMD-107	PAUSE	TRANSPORT	none	Detén un momento
+CMD-108	PAUSE	TRANSPORT	none	Ponlo en pausa
+CMD-109	PAUSE	TRANSPORT	none	Pause
+CMD-110	RESUME	TRANSPORT	none	Continúa
+CMD-111	RESUME	TRANSPORT	none	Reanuda la música
+CMD-112	RESUME	TRANSPORT	none	Sigue reproduciendo
+CMD-113	RESUME	TRANSPORT	none	Dale play
+CMD-114	RESUME	TRANSPORT	none	Resume
+CMD-115	NEXT_TRACK	TRANSPORT	none	Siguiente canción
+CMD-116	NEXT_TRACK	TRANSPORT	none	Pasa a la siguiente
+CMD-117	NEXT_TRACK	TRANSPORT	none	Salta esta canción
+CMD-118	NEXT_TRACK	TRANSPORT	none	Next
+CMD-119	NEXT_TRACK	TRANSPORT	none	Cambia de canción
+CMD-120	PREVIOUS_TRACK	TRANSPORT	none	Canción anterior
+CMD-121	PREVIOUS_TRACK	TRANSPORT	none	Vuelve a la anterior
+CMD-122	PREVIOUS_TRACK	TRANSPORT	none	Regresa una canción
+CMD-123	PREVIOUS_TRACK	TRANSPORT	none	Previous
+CMD-124	NOW_PLAYING	CONFIRMED_CURRENT_METADATA	none	Qué canción está sonando
+CMD-125	NOW_PLAYING	CONFIRMED_CURRENT_METADATA	none	Cómo se llama esta canción
+CMD-126	NOW_PLAYING	CONFIRMED_CURRENT_METADATA	none	Quién canta esto
+CMD-127	NOW_PLAYING	CONFIRMED_CURRENT_METADATA	none	Qué artista está sonando
+CMD-128	SHUFFLE_ON	TRANSPORT_STATE	none	Activa la reproducción aleatoria
+CMD-129	SHUFFLE_ON	TRANSPORT_STATE	none	Mezcla la cola
+CMD-130	SHUFFLE_ON	TRANSPORT_STATE	none	Pon el modo aleatorio
+CMD-131	SHUFFLE_OFF	TRANSPORT_STATE	none	Desactiva la reproducción aleatoria
+CMD-132	SHUFFLE_OFF	TRANSPORT_STATE	none	Quita el modo aleatorio
+CMD-133	REPEAT_ONE	TRANSPORT_STATE	none	Repite esta canción
+CMD-134	REPEAT_ONE	TRANSPORT_STATE	none	Pon esta canción en bucle
+CMD-135	REPEAT_OFF	TRANSPORT_STATE	none	Deja de repetir
+CMD-136	REPEAT_OFF	TRANSPORT_STATE	none	Quita la repetición
+CMD-137	VOLUME_UP	ROUTE_COMPATIBLE_VOLUME	none	Sube el volumen un poco
+CMD-138	VOLUME_UP	ROUTE_COMPATIBLE_VOLUME	none	Sube la música
+CMD-139	VOLUME_DOWN	ROUTE_COMPATIBLE_VOLUME	none	Baja el volumen un poco
+CMD-140	VOLUME_DOWN	ROUTE_COMPATIBLE_VOLUME	none	Baja la música
+CMD-141	HELP	GUIDE	none	Qué puedes hacer
+CMD-142	HELP	GUIDE	none	Muéstrame los comandos
+CMD-143	HELP	GUIDE	none	Ayuda con los comandos de Lyra
