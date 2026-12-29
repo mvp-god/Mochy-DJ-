@@ -4068,6 +4068,8 @@ class MusicService :
         return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
     }
 
+    private val lyraMixBacklog = com.mochyy.mochymusic.playback.voice.LyraMixBacklog<MediaItem>()
+
     internal fun addLyraMixed(items: List<MediaItem>): Boolean {
         val count = player.mediaItemCount
         val existing = (0 until count).mapTo(hashSetOf()) { player.getMediaItemAt(it).mediaId }
@@ -4075,7 +4077,9 @@ class MusicService :
             .map { it.withAutoplay(false).withManualQueued(true).withLyraMixed(true) }
         if (additions.isEmpty()) return false
         if (count == 0) {
-            player.addMediaItems(additions)
+            val firstBatch = additions.take(6)
+            player.addMediaItems(firstBatch)
+            lyraMixBacklog.enqueue(additions.drop(firstBatch.size), { it.mediaId }, firstBatch.mapTo(hashSetOf()) { it.mediaId })
             player.prepare()
             return true
         }
@@ -4086,9 +4090,10 @@ class MusicService :
             val item = player.getMediaItemAt(it)
             item.isManualQueued && !item.isAutoplay && !item.isLyraMixed
         }
-        val physical = com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(
-            (0 until count).toList(), current, priority, additionsIds)
-        val shuffle = if (player.shuffleModeEnabled) {
+        if (crossmixDirectorInit && crossmixDirector.isArmingOrRunning) {
+            player.nextMediaItemIndex.takeIf { it in 0 until count }?.let(priority::add)
+        }
+        val shuffleOrder = if (player.shuffleModeEnabled) {
             val timeline = player.currentTimeline
             val order = ArrayList<Int>(count)
             var index = timeline.getFirstWindowIndex(true)
@@ -4097,14 +4102,30 @@ class MusicService :
                 index = timeline.getNextWindowIndex(index, REPEAT_MODE_OFF, true)
             }
             if (order.size != count || order.toSet().size != count || current !in order) return false
-            com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(order, current, priority, additionsIds)
+            order
         } else null
+        val activeOrder = shuffleOrder ?: (0 until count).toList()
+        val bounded = com.mochyy.mochymusic.playback.voice.LyraQueueMix.planBoundedInterleave(
+            activeOrder, current, priority, additionsIds, maxImmediate = 6, maxPerGap = 1,
+        )
+        val immediateAdditions = bounded.inserted.map { additions[it - count] }
+        val deferredAdditions = bounded.deferred.map { additions[it - count] }
+        if (deferredAdditions.isNotEmpty()) {
+            lyraMixBacklog.enqueue(deferredAdditions, { it.mediaId }, existing)
+        }
+        if (immediateAdditions.isEmpty()) return deferredAdditions.isNotEmpty()
+        val immediateIds = (count until count + immediateAdditions.size).toList()
+        val physical = com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(
+            (0 until count).toList(), current, priority, immediateIds)
+        val shuffle = shuffleOrder?.let { order ->
+            com.mochyy.mochymusic.playback.voice.LyraQueueMix.interleave(order, current, priority, immediateIds)
+        }
         // Insert back to front so old positions and the playing item's UID stay intact.
         val groups = linkedMapOf<Int, MutableList<MediaItem>>()
         var index = 0
         for (id in physical) {
             if (id < count) index = id + 1
-            else groups.getOrPut(index) { mutableListOf() }.add(additions[id - count])
+            else groups.getOrPut(index) { mutableListOf() }.add(immediateAdditions[id - count])
         }
         groups.entries.toList().asReversed().forEach { (position, queued) -> player.addMediaItems(position, queued) }
         if (shuffle != null) {
@@ -4112,6 +4133,7 @@ class MusicService :
             player.setShuffleOrder(DefaultShuffleOrder(shuffle.map { newIndices.getValue(it) }.toIntArray(), System.currentTimeMillis()))
         }
         if (player.playbackState == STATE_IDLE) player.prepare()
+        if (crossmixDirectorInit) crossmixDirector.schedule()
         return true
     }
 
