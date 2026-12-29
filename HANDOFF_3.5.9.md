@@ -13,7 +13,7 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 |---|---|
 | A1 | partial: control-cycle phases isolated (checkpoint 2); deck ownership / replan audit pending |
 | A2 | partial: DJ tempo selector done (checkpoint 1); FX/drop presence not started |
-| A3 | not started |
+| A3 | partial: HourSchedule late-slot recovery (checkpoint 3); greeting/handoff recovery pending |
 | A4 | not started |
 | B1 | not started |
 | B2 | not started |
@@ -30,3 +30,7 @@ Candidate: `hiqore-music-3.5.9-session-visual-stability` (versionCode 30429 veri
 - `CrossmixDirector.tickLiveLayers`: wait reasons now explicit (`boundary_reserved`, `track_start`, `no_analysis`, `vocal_window`, `calm_track`); new `crossmix/QoreLiveWindowPolicy.kt` (strict thresholds, relaxed after a track with no intervention; calm / vocal-dominant never forced). Tests: `QoreLiveWindowPolicyTest`.
 - Tests: NOT RUN (CI only at release).
 - Next: A2 per-layer telemetry, A1 owner cleanup/replan audit, then A3.
+
+## Checkpoint 3 — A3 clock slot recovery
+- `playback/dj/HourSchedule.kt`: a boundary crossed while listening intent was briefly absent is recovered within `LateSlotGraceMs` (20 s) only if still the current slot (never stale/wrong hour, never accumulates). Test: `HourScheduleRecoveryTest`.
+- Tests: NOT RUN. Next: greeting recovery after leaving DJ QORE (`RadioDj` NEW_SESSION/restoreNormalVoice), then A4 TSV.

@@ -16,6 +16,8 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
     private var dueAt: Long? = null
     private var retryAt = 0L
     private var failures = 0
+    /** 3.5.9: a slot boundary crossed while listening intent was briefly absent; recovered inside [LateSlotGraceMs]. */
+    private var missedSlot: Long? = null
 
     fun tick(now: Long, wall: Long, playing: Boolean, enabled: Boolean, minutes: Int, clock: Boolean, keepPending: Boolean = playing): Boolean {
         if (!enabled) { reset(); return false }
@@ -48,8 +50,21 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
                     wall - nextSlot < 60_000L) {
                     clearDue()
                     markDue(now - (wall - nextSlot), nextSlot)
+                } else if (slot != null && nextSlot != null && nextSlot > slot!!) {
+                    missedSlot = nextSlot
                 }
                 slot = nextSlot
+            }
+            // A brief loss of listening intent (buffering, focus blip, route change) exactly at the boundary
+            // must not swallow the hour; recover it only while the slot is still fresh and the time is still right.
+            missedSlot?.let { missed ->
+                val late = wall - missed
+                if (late !in 0 until LateSlotGraceMs || missed != nextSlot) missedSlot = null
+                else if (keepPending) {
+                    missedSlot = null
+                    clearDue()
+                    markDue(now - late, missed)
+                }
             }
         } else if (playing && previousPlaying) {
             elapsed += delta
@@ -77,10 +92,11 @@ internal class HourSchedule(private val pendingWindowMs: Long = 60_000L) {
         dueAt = now; dueSlot = wallSlot; retryAt = now; failures = 0
     }
     private fun clearDue() { dueAt = null; dueSlot = null; retryAt = 0L; failures = 0 }
-    fun reset() { config = null; previousNow = null; previousPlaying = false; previousIntent = false; slot = null; zone = null; lastWall = null; elapsed = 0; clearDue() }
+    fun reset() { missedSlot = null; config = null; previousNow = null; previousPlaying = false; previousIntent = false; slot = null; zone = null; lastWall = null; elapsed = 0; clearDue() }
 
     companion object {
         val intervals = listOf(5, 10, 15, 20, 30, 60)
+        const val LateSlotGraceMs = 20_000L
         fun clockSlot(wall: Long, interval: Int): Long {
             val cal = Calendar.getInstance().apply { timeInMillis = wall }
             return wall - cal.get(Calendar.MILLISECOND) - cal.get(Calendar.SECOND) * 1000L -
