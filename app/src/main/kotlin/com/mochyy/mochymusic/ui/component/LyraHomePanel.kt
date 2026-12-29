@@ -320,14 +320,19 @@ internal fun LyraHomePanel(
     }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (listening && recognizer == null) {
-            acceptVoice(if (result.resultCode == Activity.RESULT_OK)
-                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
+            val best = if (result.resultCode == Activity.RESULT_OK) {
+                com.mochyy.mochymusic.playback.voice.LyraCommands.chooseBestHypothesis(
+                    result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS),
+                    result.data?.getFloatArrayExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES),
+                )
+            } else null
+            acceptVoice(best)
         }
     }
     fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, context.resources.configuration.locales[0].toLanguageTag())
-        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     fun startVoice() {
         if (busy || listening || !open) return
@@ -374,7 +379,10 @@ internal fun LyraHomePanel(
                 }
                 override fun onResults(results: Bundle?) {
                     if (recognizer !== engine) return
-                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    val heard = com.mochyy.mochymusic.playback.voice.LyraCommands.chooseBestHypothesis(
+                        results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
+                        results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
+                    )
                     acceptVoice(heard)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {

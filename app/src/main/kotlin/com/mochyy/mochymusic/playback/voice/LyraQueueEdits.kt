@@ -23,23 +23,13 @@ internal object LyraQueueEdits {
     data class Edit(val action: Action, val target: String, val next: Boolean = false)
 
     fun parse(raw: String): Edit? {
-        val input = LyraCommands.cleanInput(raw).replace(Regex("\\s+"), " ")
-        val nextPattern = Regex(" (?:despu[eé]s de (?:esta|este|la canci[oó]n actual|esta canci[oó]n)|a continuaci[oó]n|next|after this(?: song)?)$", RegexOption.IGNORE_CASE)
-        val next = nextPattern.containsMatchIn(input)
-        val text = input.replace(nextPattern, "").trim()
-        val action = when (LyraCommands.normalized(text.substringBefore(' '))) {
-            "agrega", "agregar", "anade", "anadir", "suma", "add", "append" -> Action.Add
-            "reproduce", "reproduceme", "pon", "toca", "play" -> if (next) Action.Add else return null
-            "conserva", "conservar", "manten", "deja", "keep" -> Action.Keep
-            "quita", "quitar", "elimina", "retira", "remove" -> Action.Remove
-            else -> return null
+        val spec = LyraCommandGuide.parseQueueEdit(raw) ?: return null
+        val action = when (spec.action) {
+            LyraCommandGuide.QueueEditAction.Add -> Action.Add
+            LyraCommandGuide.QueueEditAction.Keep -> Action.Keep
+            LyraCommandGuide.QueueEditAction.Remove -> Action.Remove
         }
-        val target = text.substringAfter(' ', "")
-            .replace(Regex("^(?:(?:a|de) la (?:cola|lista) |s[oó]lo |solamente |only |m[aá]s )+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" (?:(?:a|de) la (?:cola|lista)|(?:to|from) (?:the )?queue)$", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("^(?:de|a) ", RegexOption.IGNORE_CASE), "canciones de ")
-            .trim()
-        return Edit(action, target, next = next && action == Action.Add)
+        return Edit(action, spec.target, next = spec.next)
     }
 
     // null means insufficient evidence: never discard unknown recordings on a Keep.
