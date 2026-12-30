@@ -74,6 +74,7 @@ internal data class LyraEditorialRequest(
     val fact: String? = null,
     val weather: String? = null,
     val mood: LyraMoodContext = LyraMoodContext.UNKNOWN,
+    val verifiedGenre: String? = null,
 )
 
 internal class LyraEditorialBank private constructor(val phrases: List<LyraEditorialPhrase>) {
@@ -87,8 +88,11 @@ internal class LyraEditorialBank private constructor(val phrases: List<LyraEdito
     }
 
     companion object {
-        const val Asset = "fm_personality/lyra_4800.tsv"
-        internal val Counts = mapOf("song" to 2400, "temporal" to 800, "greeting" to 600,
+        const val Asset = "fm_personality/lyra_3512_editorial.tsv"
+        const val LegacyAsset = "fm_personality/lyra_4800.tsv"
+        internal val Counts = mapOf("song" to 1619, "temporal" to 345, "greeting" to 433,
+            "context" to 400, "fact" to 300, "weather" to 300)
+        private val LegacyCounts = mapOf("song" to 2400, "temporal" to 800, "greeting" to 600,
             "context" to 400, "fact" to 300, "weather" to 300)
         private val Prefix = mapOf("song" to "SON", "temporal" to "TEM", "greeting" to "GRE",
             "context" to "CON", "fact" to "FAC", "weather" to "WEA")
@@ -115,18 +119,24 @@ internal class LyraEditorialBank private constructor(val phrases: List<LyraEdito
                 .lowercase(Locale.ROOT).replace(Delimiters, " ").trim()
 
         /** Fail closed on malformed assets, duplicate IDs/static text, cardinality or slot changes. */
-        fun parse(raw: String): LyraEditorialBank {
+        fun parse(raw: String): LyraEditorialBank = parseContract(raw, legacy = false)
+        // Explicit archive reader for regression tests; never an automatic runtime fallback.
+        fun parseLegacy(raw: String): LyraEditorialBank = parseContract(raw, legacy = true)
+
+        private fun parseContract(raw: String, legacy: Boolean): LyraEditorialBank {
+            val counts = if (legacy) LegacyCounts else Counts
+            val total = counts.values.sum()
             require(raw.length in 1..2_000_000) { "Editorial bank length" }
             val lines = raw.removePrefix("\uFEFF").lineSequence().filter { it.isNotBlank() }.iterator()
             require(lines.hasNext() && lines.next().split('\t') == Header) { "Editorial header" }
-            val rows = ArrayList<LyraEditorialPhrase>(4800)
+            val rows = ArrayList<LyraEditorialPhrase>(total)
             while (lines.hasNext()) {
-                require(rows.size < 4800) { "Editorial bank overflow" }
+                require(rows.size < total) { "Editorial bank overflow" }
                 val parts = lines.next().split('\t')
                 require(parts.size == Header.size) { "Editorial row shape" }
                 val phrase = LyraEditorialPhrase(parts[0], parts[1], parts[2], parts[3], parts[4],
                     parts[5], parts[6], parts[7], parts[8], parts[9], parts[10])
-                require(phrase.category in Counts && Id.matches(phrase.id) &&
+                require(phrase.category in counts && Id.matches(phrase.id) &&
                     phrase.id.startsWith("LY-" + Prefix.getValue(phrase.category) + "-"))
                 require(phrase.profiles == "compatible" || phrase.profiles.split(',').all { it in Profiles })
                 require(Emotion.matches(phrase.emotion) && Family.matches(phrase.semanticFamily) &&
@@ -149,17 +159,17 @@ internal class LyraEditorialBank private constructor(val phrases: List<LyraEdito
                 }
                 rows += phrase
             }
-            require(rows.size == 4800 && rows.groupingBy { it.category }.eachCount() == Counts)
+            require(rows.size == total && rows.groupingBy { it.category }.eachCount() == counts)
             require(rows.map { it.id }.toSet().size == rows.size)
             require(rows.map { normalized(it.text) }.toSet().size == rows.size)
-            require(Counts.all { (category, count) ->
+            require(counts.all { (category, count) ->
                 rows.filter { it.category == category }.map { it.id.substringAfterLast('-').toInt() }.toSet() ==
                     (1..count).toSet()
             })
             require(rows.filter { it.category == "temporal" }.groupingBy { it.band }.eachCount() ==
-                Bands.associateWith { 200 })
+                (if (legacy) Bands.associateWith { 200 } else mapOf("dawn" to 95, "morning" to 91, "afternoon" to 85, "night" to 74)))
             require(rows.filter { it.category == "greeting" }.groupingBy { it.band }.eachCount() ==
-                Bands.associateWith { 150 })
+                (if (legacy) Bands.associateWith { 150 } else mapOf("dawn" to 113, "morning" to 104, "afternoon" to 121, "night" to 95)))
             return LyraEditorialBank(rows.toList())
         }
 
@@ -202,6 +212,10 @@ internal class LyraEditorialRotation(
     private val write: (String) -> Unit = {},
     private val draw: (Int) -> Int = { Random.nextInt(it) },
     private val sidecar: LyraContextPolicySidecar? = null,
+    private val editorialPolicy: LyraEditorialPolicyV3? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    // new ID -> old source ID; multiple retained ideas can refer to the same old ID.
+    private val migration: Map<String, String> = emptyMap(),
 ) {
     private class State(
         val heard: MutableMap<String, Long> = LinkedHashMap(),
@@ -209,6 +223,12 @@ internal class LyraEditorialRotation(
         val lastIntentOrdinal: MutableMap<String, Long> = LinkedHashMap(),
         var ordinal: Long = 0,
         var songOrdinal: Long = 0,
+        var lastHumorSong: Long = 0,
+        var lastGenreSong: Long = 0,
+        var lastTemporalMs: Long = -1,
+        var lastOrder: String = "none",
+        var orderStreak: Int = 0,
+        var lastFacade: String = "none",
     )
 
     private val publicState by lazy { restore(read()) }
@@ -217,15 +237,50 @@ internal class LyraEditorialRotation(
 
     private fun restore(saved: String?): State {
         val result = State()
-        if (saved == null || saved.length > 300_000 || !saved.startsWith("v1;")) return result
-        saved.substringAfter(';').split(',').take(4800).forEach { encoded ->
+        if (saved == null || saved.length > 300_000) return result
+        val active = editorialPolicy != null
+        val v2 = saved.startsWith("v2;")
+        if (v2 && !active) return result
+        if (!v2 && !saved.startsWith("v1;")) return result
+        val encodedRows = if (v2) {
+            val sections = saved.split(';', limit = 3)
+            if (sections.size != 3) return result
+            val fields = sections[1].split(':')
+            if (fields.size != 7) return result
+            result.songOrdinal = fields[0].toLongOrNull()?.coerceAtLeast(0L) ?: return result
+            result.lastHumorSong = fields[1].toLongOrNull()?.coerceIn(0L, result.songOrdinal) ?: return result
+            result.lastGenreSong = fields[2].toLongOrNull()?.coerceIn(0L, result.songOrdinal) ?: return result
+            result.lastTemporalMs = fields[3].toLongOrNull() ?: return result
+            result.lastOrder = fields[4].takeIf { it in setOf("artist_first", "title_first", "none") } ?: "none"
+            result.orderStreak = fields[5].toIntOrNull()?.coerceIn(0, 2) ?: 0
+            result.lastFacade = fields[6]
+            sections[2]
+        } else saved.substringAfter(';')
+        val old = LinkedHashMap<String, Long>()
+        encodedRows.split(',').take(4800).forEach { encoded ->
             val id = encoded.substringBefore(':')
             val ordinal = encoded.substringAfter(':', "").toLongOrNull()
-            if (id in bank.byId && ordinal != null && ordinal > 0L && ordinal < Long.MAX_VALUE) {
-                result.heard[id] = maxOf(ordinal, result.heard[id] ?: 0L)
+            if (ordinal != null && ordinal > 0L && ordinal < Long.MAX_VALUE) {
+                old[id] = maxOf(ordinal, old[id] ?: 0L)
             }
         }
+        if (active && !v2) {
+            // Reassigned editorial IDs are never copied by identity. Only exact informational
+            // IDs and explicitly mapped retained ideas inherit a previously heard ordinal.
+            for (phrase in bank.phrases) {
+                val source = if (phrase.category in setOf("context", "fact", "weather")) phrase.id
+                    else migration[phrase.id]
+                source?.let { old[it] }?.let { result.heard[phrase.id] = it }
+            }
+            result.songOrdinal = old.keys.count { it.startsWith("LY-SON-") || it.startsWith("LY-TEM-") }.toLong()
+            if (old.isNotEmpty()) {
+                result.lastHumorSong = result.songOrdinal
+                result.lastGenreSong = result.songOrdinal
+                result.lastTemporalMs = clock()
+            }
+        } else old.forEach { (id, ordinal) -> if (id in bank.byId) result.heard[id] = ordinal }
         result.ordinal = result.heard.values.maxOrNull() ?: 0L
+        if (active) return result
         // Rebuild intent cooldowns from persisted heard ordinals when sidecar is active
         val sc = sidecar
         if (sc != null && result.heard.isNotEmpty()) {
@@ -248,15 +303,44 @@ internal class LyraEditorialRotation(
     /** Never reuse a heard ID just because other unused options are staged. */
     private fun options(s: State, request: LyraEditorialRequest, ownEvent: String): List<LyraEditorialPhrase> {
         val rawCandidates = bank.candidates(request)
-        val candidates = if (sidecar != null) {
+        val policy = editorialPolicy
+        val candidates = if (policy != null) {
+            val nextSongOrd = s.songOrdinal + if (request.category in setOf("song", "temporal")) 1L else 0L
+            val otherPending = s.pending.values.filterNot { it.eventKey == ownEvent }
+            val pendingTemporal = otherPending.any { it.phrase.category == "temporal" }
+            val pendingHumor = otherPending.any { policy.get(it.phrase.id)?.facade == "humor" }
+            val pendingGenre = otherPending.any { policy.get(it.phrase.id)?.genreHint?.let { genre -> genre != "ANY" } == true }
+            val now = clock()
+            rawCandidates.filter { ph ->
+                val entry = policy.get(ph.id)
+                if (entry == null) sidecar?.allows(ph, request.mood, request.evidence, nextSongOrd, s.lastIntentOrdinal) != false
+                else {
+                    val temporal = ph.category == "temporal"
+                    val isHumor = entry.facade == "humor"
+                    val genreSpecific = entry.genreHint != "ANY"
+                    policy.genreAllowed(entry, request.verifiedGenre) &&
+                        (!temporal || s.lastTemporalMs < 0L || now - s.lastTemporalMs >= 3_600_000L) &&
+                        (!temporal || !pendingTemporal) &&
+                        (!isHumor || nextSongOrd - s.lastHumorSong >= 7L &&
+                            !pendingHumor) &&
+                        (!genreSpecific || nextSongOrd - s.lastGenreSong >= 15L &&
+                            !pendingGenre)
+                }
+            }
+        } else if (sidecar != null) {
             val nextSongOrd = s.songOrdinal + 1L
             rawCandidates.filter { ph ->
                 sidecar.allows(ph, request.mood, request.evidence, nextSongOrd, s.lastIntentOrdinal)
             }
         } else rawCandidates
         if (candidates.isEmpty()) return emptyList()
-        val unheard = candidates.filterNot { it.id in s.heard }
-        val cycle = unheard.ifEmpty { candidates }
+        // A hard order cap only when the opposite order is genuinely eligible.
+        val ordered = if (policy != null && s.orderStreak >= 2 && request.category in setOf("song", "temporal")) {
+            candidates.filter { policy.get(it.id)?.order?.let { order -> order != "none" && order != s.lastOrder } == true }
+                .ifEmpty { candidates }
+        } else candidates
+        val unheard = ordered.filterNot { it.id in s.heard }
+        val cycle = unheard.ifEmpty { ordered }
         val others = s.pending.values.filterNot { it.eventKey == ownEvent }.map { it.phrase }
         val takenIds = others.map { it.id }.toSet()
         val takenAnchors = others.flatMap(::anchorsOf).toSet()
@@ -300,12 +384,31 @@ internal class LyraEditorialRotation(
             val secondary = (others + recent20.take(4)).map { it.secondaryFamily }.filterNot { it == "none" }.toSet()
             safe.filterNot { it.secondaryFamily != "none" && it.secondaryFamily in secondary }.ifEmpty { safe }
         }
-        if (unheard.isNotEmpty() || diverse.isEmpty()) return diverse
-        val oldest = diverse.minOf { s.heard[it.id] ?: 0L }
-        return diverse.filter { (s.heard[it.id] ?: 0L) == oldest }
+        val rotated = if (policy != null && s.lastFacade != "none")
+            diverse.filter { policy.get(it.id)?.facade != s.lastFacade }.ifEmpty { diverse } else diverse
+        if (unheard.isNotEmpty() || rotated.isEmpty()) return rotated
+        val oldest = rotated.minOf { s.heard[it.id] ?: 0L }
+        return rotated.filter { (s.heard[it.id] ?: 0L) == oldest }
     }
 
-    private fun weight(profile: String, phrase: LyraEditorialPhrase): Int {
+    private fun weight(request: LyraEditorialRequest, phrase: LyraEditorialPhrase): Int {
+        editorialPolicy?.get(phrase.id)?.let { entry ->
+            val preferred = when (request.profile) {
+                "professional" -> "professional"
+                "charismatic" -> "charismatic"
+                "humor" -> "humor"
+                "energy" -> "energy"
+                "relax" -> "reflective"
+                else -> "playful"
+            }
+            // Humor has a low baseline even when profile favors jokes. Mood and profile
+            // are soft preferences; a reflective track never forces a single facade.
+            val base = if (entry.facade == "humor") 1 else 5
+            val affinity = if (entry.facade == preferred) (if (entry.facade == "humor") 1 else 4) else 0
+            val moodAffinity = if (request.mood.name in entry.preferredMoods) 4 else 0
+            return base + affinity + moodAffinity
+        }
+        val profile = request.profile
         val compatible = when (profile) {
             "professional" -> setOf("confident", "neutral", "clear and calm", "clear and friendly", "serious and clear")
             "charismatic" -> setOf("happy", "friendly", "warm and friendly", "delighted", "enthusiastic")
@@ -327,7 +430,7 @@ internal class LyraEditorialRotation(
         s.pending.remove(eventKey)
         val options = options(s, request, eventKey)
         if (options.isEmpty()) return null
-        val weighted = options.map { it to weight(request.profile, it) }
+        val weighted = options.map { it to weight(request, it) }
         val total = weighted.sumOf { it.second }
         var index = Math.floorMod(draw(total), total)
         val phrase = weighted.first { (_, weight) ->
@@ -345,7 +448,7 @@ internal class LyraEditorialRotation(
         if (reservation.remember != remember ||
             (reservation.phrase.band != "all" && reservation.band != request.band) ||
             reservation.profile != request.profile ||
-            reservation.mood != request.mood) return false
+            (editorialPolicy == null && reservation.mood != request.mood)) return false
         val s = state(remember)
         if (s.pending[reservation.eventKey] !== reservation ||
             reservation.phrase.render(request) != reservation.spokenText) return false
@@ -374,10 +477,25 @@ internal class LyraEditorialRotation(
         if (reservation.phrase.category == "song" || reservation.phrase.category == "temporal") {
             s.songOrdinal++
         }
+        editorialPolicy?.get(reservation.phrase.id)?.let { entry ->
+            if (entry.facade == "humor") s.lastHumorSong = s.songOrdinal
+            if (entry.genreHint != "ANY") s.lastGenreSong = s.songOrdinal
+            if (reservation.phrase.category == "temporal") s.lastTemporalMs = clock()
+            if (entry.order != "none") {
+                s.orderStreak = if (entry.order == s.lastOrder) (s.orderStreak + 1).coerceAtMost(2) else 1
+                s.lastOrder = entry.order
+            }
+            s.lastFacade = entry.facade
+        }
         sidecar?.get(reservation.phrase.id)?.intent?.let { intent ->
             s.lastIntentOrdinal[intent] = s.songOrdinal
         }
-        if (reservation.remember) write("v1;" + s.heard.entries.joinToString(",") { it.key + ":" + it.value })
+        if (reservation.remember) {
+            val history = s.heard.entries.joinToString(",") { it.key + ":" + it.value }
+            if (editorialPolicy == null) write("v1;" + history)
+            else write("v2;" + listOf(s.songOrdinal, s.lastHumorSong, s.lastGenreSong,
+                s.lastTemporalMs, s.lastOrder, s.orderStreak, s.lastFacade).joinToString(":") + ";" + history)
+        }
         return true
     }
 
@@ -388,6 +506,12 @@ internal class LyraEditorialRotation(
         privateState.lastIntentOrdinal.clear()
         privateState.ordinal = 0L
         privateState.songOrdinal = 0L
+        privateState.lastHumorSong = 0L
+        privateState.lastGenreSong = 0L
+        privateState.lastTemporalMs = -1L
+        privateState.lastOrder = "none"
+        privateState.orderStreak = 0
+        privateState.lastFacade = "none"
     }
 
     @Synchronized

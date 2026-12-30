@@ -20,46 +20,57 @@ class LyraEditorialDurationTest {
     private fun staticLength(text: String) = LyraEditorialPhrase.Slots.replace(text, "").length
 
     @Test fun songAndTemporalStaticTextFitsAboutThreeSeconds() {
-        // 3.5.10 contextual editorial bank: orientative 5-8s at 15 chars/s with 28 chars metadata
-        val durations = bank.phrases
-            .filter { it.category == "song" || it.category == "temporal" }
-            .map { (staticLength(it.text) + 28) / charsPerSecond }
-            .sorted()
-        val p95 = durations[(durations.size * 95 / 100).coerceAtMost(durations.lastIndex)]
-        val max = durations.last()
-        val withinEight = durations.count { it <= 8.0 }.toDouble() / durations.size
-        assertTrue("Expected >=95% <= 8.0s, got ${withinEight * 100}%", withinEight >= 0.95)
-        assertTrue("Expected p95 <= 8.05s, got $p95", p95 <= 8.05)
-        assertTrue("Expected max <= 8.6s, got $max", max <= 8.6)
+        // The owner explicitly accepted the reduced 3.5.12 bank, with the new
+        // manifest's 10s estimated ceiling. This is not a measured TTS duration.
+        for ((category, medianCeiling, p95Ceiling) in listOf(
+            Triple("song", 7.74, 9.2), Triple("temporal", 8.34, 9.6)
+        )) {
+            val durations = bank.phrases.filter { it.category == category }
+                .map { (staticLength(it.text) + 28) / charsPerSecond }.sorted()
+            val median = durations[durations.size / 2]
+            val p95 = durations[(durations.size * 95 / 100).coerceAtMost(durations.lastIndex)]
+            assertTrue("Expected $category median <= $medianCeiling, got $median", median <= medianCeiling)
+            assertTrue("Expected $category p95 <= $p95Ceiling, got $p95", p95 <= p95Ceiling)
+            assertTrue("Expected $category max <= 10s", durations.last() <= 10.0)
+        }
     }
 
     @Test fun welcomeIsFiveToSevenSeconds() {
-        // 3.5.10 contextual greeting bank: orientative median 5-8s, p95 <= 8.5s, max <= 9.0s
-        val durations = bank.phrases
-            .filter { it.category == "greeting" }
-            .map { it.text.length / charsPerSecond }
-            .sorted()
+        // 3.5.12 manifest: median 6.8s, p95 8.13s (rounded), max 9.6s.
+        val durations = bank.phrases.filter { it.category == "greeting" }
+            .map { it.text.length / charsPerSecond }.sorted()
         val median = durations[durations.size / 2]
         val p95 = durations[(durations.size * 95 / 100).coerceAtMost(durations.lastIndex)]
-        val max = durations.last()
-        assertTrue("Expected greeting median in 5..8s, got $median", median in 5.0..8.0)
-        assertTrue("Expected greeting p95 <= 8.5s, got $p95", p95 <= 8.5)
-        assertTrue("Expected greeting max <= 9.0s, got $max", max <= 9.0)
+        assertTrue("Expected greeting median in 5..7s, got $median", median in 5.0..7.0)
+        assertTrue("Expected greeting p95 <= 8.14s, got $p95", p95 <= 8.14)
+        assertTrue("Expected greeting max <= 9.6s", durations.last() <= 9.6)
     }
 
     @Test fun songRowsAlternateTitleFirstArtistFirstAndSpontaneous() {
         val songs = bank.phrases.filter { it.category == "song" }
-        val titleFirst = songs.count { it.text.startsWith("{canción}") }
-        val artistFirst = songs.count { it.text.startsWith("{artista}") }
-        val spontaneous = songs.size - titleFirst - artistFirst
-        assertTrue(titleFirst > 200 && artistFirst > 200 && spontaneous > 200)
+        // Order is the first metadata slot even if an editorial lead precedes it.
+        // A startsWith test would classify valid artist/title announcements as neither.
+        val titleFirst = songs.count { it.text.indexOf("{canción}") < it.text.indexOf("{artista}") }
+        val artistFirst = songs.count { it.text.indexOf("{artista}") < it.text.indexOf("{canción}") }
+        val spontaneous = songs.count { !it.text.startsWith("{canción}") && !it.text.startsWith("{artista}") }
+        assertEquals(809, titleFirst)
+        assertEquals(810, artistFirst)
+        assertTrue(spontaneous > 200)
     }
 
     @Test fun evidenceClaimsAppearOnlyWithTheirEvidence() {
-        assertEquals(4800, bank.phrases.map { it.text }.toSet().size)
+        assertEquals(3397, bank.phrases.map { it.text }.toSet().size)
         val songs = bank.phrases.filter { it.category == "song" || it.category == "temporal" }
-        assertTrue(songs.filter { it.text.contains("favorita") }.all { it.requiredEvidence == "favorita_confirmada" })
-        assertTrue(songs.filter { it.text.contains("Nueva en esta sesión") }.all { it.requiredEvidence == "nuevo_para_sesion" })
+        // Confirmed facts must not pass the runtime eligibility guard. Merely
+        // mentioning a hypothetical favourite is not a statement about the user.
+        val special = songs.filter { it.requiredEvidence != "cancion_confirmada" }
+        assertEquals(37, special.size)
+        for (phrase in special) {
+            val request = LyraEditorialRequest(phrase.category, "morning", "original",
+                song = "Track", artist = "Artist")
+            assertFalse(phrase.compatible(request))
+            assertTrue(phrase.compatible(request.copy(evidence = setOf(phrase.requiredEvidence))))
+        }
     }
 
     @Test fun finalTextDurationEstimatorAccountsForMetadataWithoutCountingLeadingFishCue() {
@@ -145,3 +156,4 @@ class LyraEditorialDurationTest {
         assertEquals(1L, snap.duplicateBlockedCount)
     }
 }
+

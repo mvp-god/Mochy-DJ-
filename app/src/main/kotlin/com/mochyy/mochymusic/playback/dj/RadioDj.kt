@@ -45,26 +45,35 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     init {
         scope.launch {
             try {
-                val (bank, sidecar, interactive) = withContext(Dispatchers.IO) {
+                val (bank, sidecar, policy) = withContext(Dispatchers.IO) {
                     val parsedBank = app.assets.open(LyraEditorialBank.Asset).bufferedReader().use {
                         LyraEditorialBank.parse(it.readText())
                     }
-                    val parsedSidecar = runCatching {
-                        app.assets.open(LyraContextPolicySidecar.Asset).bufferedReader().use {
-                            LyraContextPolicySidecar.parse(it.readText())
-                        }
-                    }.getOrNull()
-                    val parsedInteractive = runCatching {
+                    val parsedSidecar = app.assets.open(LyraContextPolicySidecar.Asset).bufferedReader().use {
+                        LyraContextPolicySidecar.parse(it.readText())
+                    }
+                    require(parsedSidecar.entries.keys == parsedBank.byId.keys)
+                    val parsedPolicy = app.assets.open(LyraEditorialPolicyV3.Asset).bufferedReader().use {
+                        LyraEditorialPolicyV3.parse(it.readText(), parsedBank)
+                    }
+                    Triple(parsedBank, parsedSidecar, parsedPolicy)
+                }
+                val migration = withContext(Dispatchers.IO) {
+                    app.assets.open(LyraEditorialPolicyV3.MigrationAsset).bufferedReader().use {
+                        LyraEditorialPolicyV3.parseMigration(it.readText(), policy)
+                    }
+                }
+                editorialRotation = LyraEditorialRotation(bank,
+                    read = { prefs.getString("lyraEditorialV2", null) ?: prefs.getString("lyraEditorialV1", null) },
+                    write = { prefs.edit().putString("lyraEditorialV2", it).apply() },
+                    sidecar = sidecar, editorialPolicy = policy, migration = migration)
+                val interactive = withContext(Dispatchers.IO) {
+                    runCatching {
                         app.assets.open(LyraInteractiveBank.Asset).bufferedReader().use {
                             LyraInteractiveBank.parse(it.readText())
                         }
                     }.getOrNull()
-                    Triple(parsedBank, parsedSidecar, parsedInteractive)
                 }
-                editorialRotation = LyraEditorialRotation(bank,
-                    read = { prefs.getString("lyraEditorialV1", null) },
-                    write = { prefs.edit().putString("lyraEditorialV1", it).apply() },
-                    sidecar = sidecar)
                 interactive?.let {
                     interactiveRotation = LyraInteractiveRotation(it,
                         read = { prefs.getString("lyraInteractiveV1", null) },
@@ -79,9 +88,10 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
     private fun requestEditorial(category: String, profile: FmPersonality, hour: Int,
                                  title: String? = null, artist: String? = null, fact: String? = null,
                                  weather: String? = null, evidence: Set<String> = emptySet(),
-                                 mood: LyraMoodContext = LyraMoodContext.UNKNOWN) =
+                                 mood: LyraMoodContext = LyraMoodContext.UNKNOWN,
+                                 verifiedGenre: String? = null) =
         LyraEditorialRequest(category, LyraEditorialBank.band(hour), profile.id, evidence,
-            title, artist, fact, weather, mood)
+            title, artist, fact, weather, mood, verifiedGenre)
     private fun reserveEditorial(event: String, request: LyraEditorialRequest, remember: Boolean): EditorialUse? =
         editorialRotation?.reserve(event, request, remember)?.let { EditorialUse(it, request) }
     private fun editorialSong(event: String, profile: FmPersonality, hour: Int,
@@ -91,15 +101,18 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         // energy level, genre or discovery merely because a template requests it.
         val evidence = item?.let(editorialEvidence).orEmpty()
         val mood = item?.let(editorialMood) ?: LyraMoodContext.UNKNOWN
+        val genre = item?.metadata?.let { contextLoader.snapshot(it).genre?.value }
         val temporal = temporalCadence.prefersTemporal(mediaId)
-        if (temporal) reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence, mood = mood), remember)?.let { return it }
-        return reserveEditorial(event, requestEditorial("song", profile, hour, title, artist, evidence = evidence, mood = mood), remember)
+        if (temporal) reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence, mood = mood, verifiedGenre = genre), remember)?.let { return it }
+        return reserveEditorial(event, requestEditorial("song", profile, hour, title, artist, evidence = evidence, mood = mood, verifiedGenre = genre), remember)
     }
     private fun currentEditorialRequest(use: EditorialUse, hour: Int, item: MediaItem? = null): LyraEditorialRequest {
         val isSongCat = use.request.category in setOf("song", "temporal")
         val evidence = if (item != null && isSongCat) editorialEvidence(item) else use.request.evidence
         val mood = if (item != null && isSongCat) editorialMood(item) else use.request.mood
-        return use.request.copy(band = LyraEditorialBank.band(hour), evidence = evidence, mood = mood)
+        val genre = if (item != null && isSongCat) item.metadata?.let { contextLoader.snapshot(it).genre?.value }
+            else use.request.verifiedGenre
+        return use.request.copy(band = LyraEditorialBank.band(hour), evidence = evidence, mood = mood, verifiedGenre = genre)
     }
     private fun markEditorial(use: EditorialUse) {
         val rotation = editorialRotation ?: return

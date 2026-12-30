@@ -250,3 +250,6 @@ All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkr
 
 ### HiQore Music 3.5.12 — Smart Canvas A/B & Lyra Editorial Intelligence (2026-12-29)
 - Base signed 3.5.11 `27727178ee2c6abd9ba990c26a23a3b898e6ae11`, branch `hiqore-music-3.5.12-smart-canvas-lyra-editorial`. A only as authorized in PARCHE_3.5.12_A_CANVAS.xml. Keep all four Lyra banks and voice implementation byte-identical; no version bump or signed APK for A. Preserve all previous gates. See HANDOFF_3.5.12_A.md for changed behavior and explicitly unverified runtime/device criteria. B must consume exact A commit and await separately authorized scope; do not claim a release from this checkpoint.
+
+### 3.5.12 B — approved reduced editorial bank and signed candidate
+- Owner explicitly accepted 3,397 active records. Exact A checkpoint `20baffce130e337c9d55a87a1bfe67ae8bc11d3b` preserved; B only as in `HANDOFF_3.5.12.md`. Runtime loads exact approved v3 bank and sidecars, old bank archive only, version-aware audible memory and no new inference. Ten B and six A extra JVM declarations, minimum 1,691 total; no gate weakening. Candidate branch only, version 30432, original signature and package; one signed CI run then STOP, await verification. No physical result claim.

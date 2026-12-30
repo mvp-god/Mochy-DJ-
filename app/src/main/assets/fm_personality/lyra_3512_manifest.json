@@ -1,0 +1,85 @@
+{
+  "status": "CANDIDATO_PARCIAL_REQUERIDA_ACEPTACION_ADRIAN",
+  "base": "27727178ee2c6abd9ba990c26a23a3b898e6ae11",
+  "target": "3.5.12",
+  "checkpoint_a": "20baffce130e337c9d55a87a1bfe67ae8bc11d3b",
+  "expected_original_editorial": 3800,
+  "editorial_selected": 2397,
+  "total_active_if_approved": 3397,
+  "category_counts": {
+    "song": 1619,
+    "temporal": 345,
+    "greeting": 433,
+    "context": 400,
+    "fact": 300,
+    "weather": 300
+  },
+  "editorial_by_band": {
+    "song/all": 1619,
+    "temporal/dawn": 95,
+    "temporal/morning": 91,
+    "temporal/afternoon": 85,
+    "temporal/night": 74,
+    "greeting/dawn": 113,
+    "greeting/morning": 104,
+    "greeting/afternoon": 121,
+    "greeting/night": 95
+  },
+  "screened_candidates": 4158,
+  "excluded_candidates": 1761,
+  "max_semantic_cosine": 0.6999915863430686,
+  "max_lexical_cosine": 0.5953152126274514,
+  "semantic_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, local quantized CPU; tokenizers 0.22.2",
+  "manual_review": "Spot review of suspect pairs with recorded editorial exclusions; scores are not proof that every pair expresses different meaning. Physical listening not run.",
+  "duration_rule": "estimated 15 chars/s and song metadata 28 extra chars. Not actual generated voice measurement.",
+  "duration": {
+    "song": {
+      "median": 7.73,
+      "p95": 9.2,
+      "max": 10.0,
+      "over_10": 0
+    },
+    "temporal": {
+      "median": 8.33,
+      "p95": 9.6,
+      "max": 10.0,
+      "over_10": 0
+    },
+    "greeting": {
+      "median": 6.8,
+      "p95": 8.13,
+      "max": 9.6,
+      "over_10": 0
+    }
+  },
+  "order_counts": {
+    "song/all/artist_first": 810,
+    "song/all/title_first": 809,
+    "temporal/dawn/artist_first": 48,
+    "temporal/dawn/title_first": 47,
+    "temporal/morning/artist_first": 46,
+    "temporal/morning/title_first": 45,
+    "temporal/afternoon/artist_first": 43,
+    "temporal/afternoon/title_first": 42,
+    "temporal/night/artist_first": 37,
+    "temporal/night/title_first": 37
+  },
+  "facets": {
+    "professional": 285,
+    "charismatic": 368,
+    "playful": 192,
+    "humor": 1103,
+    "energy": 87,
+    "reflective": 362
+  },
+  "unchanged_informative_entries": 1000,
+  "legacy_old_editorial_fallback": "DISABLED if candidate approved; keep old files solely as archive or explicitly user-selected legacy mode; never use as automatic fallback.",
+  "files": {
+    "lyra_3512_editorial_policy_v3.tsv": "312daf1dd1513bc29f48d03ae4da9ef2d72786e6c928b1c57530fbc471ed2854",
+    "lyra_3512_editorial.tsv": "e1e9c8f54cde4aa52e0bd745e4e0d7a5ff4354d6f12b4e4e8f10f06c08b8b601",
+    "lyra_interactive.tsv": "7b7f0298a6daf87cdd1f861cd16b696e36c4acf181afa4a1133ef842c9686f96",
+    "lyra_commands_v2.tsv": "a6b99e0ee6c6bac2e489a31fcaa3b4d6bd661a61de52027544d6d1f794207196",
+    "lyra_3512_migration.tsv": "de99403c0739a89603851dd850207a0124953114d699c8de9740f17263da71f9",
+    "lyra_3512_context_policy.tsv": "447f1d653ee99b627021b182c0c45861580c653556f19e3ef5305ead0ccfc0e3"
+  }
+}

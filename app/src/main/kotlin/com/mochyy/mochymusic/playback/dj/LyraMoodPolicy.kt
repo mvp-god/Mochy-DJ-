@@ -212,16 +212,19 @@ internal class LyraContextPolicySidecar private constructor(
     }
 
     companion object {
-        const val Asset = "fm_personality/lyra_context_policy.tsv"
+        const val Asset = "fm_personality/lyra_3512_context_policy.tsv"
+        const val LegacyAsset = "fm_personality/lyra_context_policy.tsv"
         private val Header = listOf("id", "allowed_contexts", "intent", "spoken_anchor_a", "spoken_anchor_b", "min_song_gap", "weather_guard")
         private val RestrictedIntents = setOf("humor", "picardia", "dance", "greet_humor", "greet_flirt")
         private val RestrictedEmotions = setOf("amused", "chuckling", "playful", "amused and playful", "excited", "delighted")
         private val RestrictedFamilies = setOf("humor", "picardia", "coqueteria", "fiesta", "baile")
 
-        fun parse(raw: String): LyraContextPolicySidecar {
+        fun parse(raw: String): LyraContextPolicySidecar = parseContract(raw, 3397)
+        fun parseLegacy(raw: String): LyraContextPolicySidecar = parseContract(raw, 4800)
+        private fun parseContract(raw: String, expected: Int): LyraContextPolicySidecar {
             val lines = raw.removePrefix("\uFEFF").lineSequence().filter { it.isNotBlank() }.iterator()
             require(lines.hasNext() && lines.next().split('\t') == Header) { "Context policy header" }
-            val map = LinkedHashMap<String, LyraContextPolicyEntry>(4800)
+            val map = LinkedHashMap<String, LyraContextPolicyEntry>(expected)
             while (lines.hasNext()) {
                 val parts = lines.next().split('\t')
                 require(parts.size == Header.size) { "Context policy row shape" }
@@ -232,7 +235,7 @@ internal class LyraContextPolicySidecar private constructor(
                 val prev = map.put(id, LyraContextPolicyEntry(id, contexts, parts[2], parts[3], parts[4], gap, parts[6]))
                 require(prev == null) { "Duplicate sidecar id $id" }
             }
-            require(map.size == 4800) { "Expected 4800 sidecar rows, got ${map.size}" }
+            require(map.size == expected) { "Expected $expected sidecar rows, got ${map.size}" }
             return LyraContextPolicySidecar(map)
         }
     }

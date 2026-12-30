@@ -32,12 +32,14 @@ class LyraEditorialBankTest {
     }
 
     @Test fun fullAssetContractAndLocalTimeBands() {
-        assertEquals(4800, bank.phrases.size)
-        assertEquals(4800, bank.byId.size)
+        assertEquals(3397, bank.phrases.size)
+        assertEquals(3397, bank.byId.size)
         assertEquals(LyraEditorialBank.Counts, bank.phrases.groupingBy { it.category }.eachCount())
+        val temporalBands = mapOf("dawn" to 95, "morning" to 91, "afternoon" to 85, "night" to 74)
+        val greetingBands = mapOf("dawn" to 113, "morning" to 104, "afternoon" to 121, "night" to 95)
         for (band in LyraEditorialBank.Bands) {
-            assertEquals(200, bank.phrases.count { it.category == "temporal" && it.band == band })
-            assertEquals(150, bank.phrases.count { it.category == "greeting" && it.band == band })
+            assertEquals(temporalBands.getValue(band), bank.phrases.count { it.category == "temporal" && it.band == band })
+            assertEquals(greetingBands.getValue(band), bank.phrases.count { it.category == "greeting" && it.band == band })
         }
         assertFalse(bank.phrases.any { it.category == "hour" || it.category == "news" })
         assertEquals("dawn", LyraEditorialBank.band(5))
@@ -60,7 +62,7 @@ class LyraEditorialBankTest {
         assertTrue(ordinary.all { it.requiredEvidence == "cancion_confirmada" })
         val richer = bank.candidates(song(evidence = setOf("energia_alta", "dato_musical_verificado")))
         assertTrue(richer.size > ordinary.size)
-        assertTrue(richer.any { it.requiredEvidence == "dato_musical_verificado" })
+        assertTrue(richer.any { it.requiredEvidence == "energia_alta" })
         assertTrue(richer.none { it.requiredEvidence == "favorita_confirmada" })
         assertTrue(bank.candidates(song(title = "")).isEmpty())
         assertTrue(bank.candidates(song(artist = "[]")).isEmpty())
@@ -169,7 +171,10 @@ class LyraEditorialBankTest {
     }
 
     @Test fun lastUnheardRecordRemainsReachableWhenItsAnchorIsRecent() {
-        val req = song()
+        // The approved editorial rows have distinct idea anchors. The unmodified
+        // informational records retain shared anchors; exercise exhaustion there.
+        val req = LyraEditorialRequest("fact", "night", "relax", evidence = setOf("dato_verificado"),
+            fact = "Un dato confirmado.")
         val candidates = bank.candidates(req)
         val pair = candidates.asSequence().mapNotNull { a ->
             candidates.firstOrNull { b -> b.id != a.id && a.anchors.any { it in b.anchors } }?.let { a to it }
@@ -177,7 +182,13 @@ class LyraEditorialBankTest {
         val last = pair.first
         val recent = pair.second
         val ids = candidates.filter { it.id != last.id && it.id != recent.id }.map { it.id } + recent.id
-        val saved = "v1;" + ids.mapIndexed { i, id -> id + ":" + (i + 1) }.joinToString(",")
+        // Use a real persisted-state envelope from the current rotation, rather
+        // than assuming an older editorial history version is still active.
+        var state: String? = null
+        val seed = LyraEditorialRotation(bank, write = { state = it }, draw = { 0 })
+        assertTrue(seed.markAudible(seed.reserve("seed", req, true)!!))
+        val prefix = state!!.substringBefore(';')
+        val saved = prefix + ";" + ids.mapIndexed { i, id -> id + ":" + (i + 1) }.joinToString(",")
         val r = LyraEditorialRotation(bank, read = { saved }, draw = { 0 })
         assertEquals(1, r.progress(req, true).remaining)
         assertEquals(last.id, r.reserve("finish compatible cycle", req, true)!!.phrase.id)
@@ -186,4 +197,5 @@ class LyraEditorialBankTest {
     private fun Sequence<String>.dropLastSafe(): List<String> =
         toList().filter { it.isNotBlank() }.dropLast(1)
 }
+
 

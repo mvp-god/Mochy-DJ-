@@ -17,8 +17,10 @@ class LyraMoodPolicyTest {
     private fun assetFile(rel: String): File =
         listOf(File("src/main/assets", rel), File("app/src/main/assets", rel)).first { it.isFile }
 
-    private val bank by lazy { LyraEditorialBank.parse(assetFile(LyraEditorialBank.Asset).readText(Charsets.UTF_8)) }
-    private val sidecar by lazy { LyraContextPolicySidecar.parse(assetFile(LyraContextPolicySidecar.Asset).readText(Charsets.UTF_8)) }
+    // Preserve the 3.5.10 regression as an explicit archive-only check. The
+    // active 3.5.12 bank uses soft facades/mood preferences instead.
+    private val bank by lazy { LyraEditorialBank.parseLegacy(assetFile("fm_personality/lyra_4800.tsv").readText(Charsets.UTF_8)) }
+    private val sidecar by lazy { LyraContextPolicySidecar.parseLegacy(assetFile("fm_personality/lyra_context_policy.tsv").readText(Charsets.UTF_8)) }
 
     @Test fun assetsHaveExactCardinalitiesAndOneToOneSidecarMapping() {
         assertEquals(4800, bank.phrases.size)
@@ -170,3 +172,4 @@ class LyraMoodPolicyTest {
         assertNotNull("Persisted history must be written", persisted)
     }
 }
+
