@@ -486,7 +486,15 @@ fun MorphingCover(
         derivedStateOf { SignaturePresentationPolicy.foregroundArtAlpha(signatureBackdrop, editMode, progressProvider(), lyricsProgressProvider()) > .001f }
     }
     val (storedBackdropMode, setBackdropMode) = rememberPreference(SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name)
-    val signatureMode = SignatureBackdropMode.stored(storedBackdropMode)
+    val savedAutoMode by rememberPreference(SmartCanvasAutoPreferenceKey, defaultValue = SignatureBackdropMode.AUTO.name)
+    val chosenSignatureMode = SignatureBackdropMode.stored(storedBackdropMode)
+    val signatureMode = if (chosenSignatureMode == SignatureBackdropMode.AUTO)
+        SignatureBackdropMode.stored(savedAutoMode) else chosenSignatureMode
+    val smartVideoEnabled by rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
+    val smartVideoSeconds by rememberPreference(SmartCanvasDurationSecondsKey, defaultValue = 8)
+    val smartVideoRequested = !alternateStyle && signatureMode == SignatureBackdropMode.CANVAS && smartVideoEnabled
+    val selectedCanvasMode = signatureMode == SignatureBackdropMode.CANVAS
+    val smartContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(signatureMode) {
         playerMediaGlass?.discard()
         lastMediaCapture[0] = Long.MIN_VALUE
@@ -511,6 +519,12 @@ fun MorphingCover(
         }
     }
     val playVideoBackground = when {
+        smartVideoRequested && !alternateStyle -> automaticLive && !editMode && !appObscured.value &&
+            (if (signatureBackdrop) signatureLookupReady else progressProvider() >= .88f)
+        !alternateStyle && signatureMode == SignatureBackdropMode.COVER -> false
+        !alternateStyle && selectedCanvasMode -> false
+        !alternateStyle && signatureMode == SignatureBackdropMode.VIDEO && !signatureBackdrop ->
+            automaticLive && progressProvider() >= .88f
         alternateStyle -> miniVideo
         signatureBackdrop -> signatureLookupReady &&
             SignaturePlayerPolicy.videoAllowed(signatureMode, automaticLive, forceVideoBackground,
@@ -522,9 +536,9 @@ fun MorphingCover(
         mediaId = trackInfo.mediaId,
         title = trackInfo.title,
         artist = trackInfo.artist,
-        isVideoSong = if (miniVideo || forceVideoBackground || signatureBackdrop && signatureMode == SignatureBackdropMode.VIDEO) songIsVideo else trackIsVideo,
+        isVideoSong = if (miniVideo || forceVideoBackground || (signatureMode == SignatureBackdropMode.VIDEO || smartVideoRequested)) songIsVideo else trackIsVideo,
         enabled = playVideoBackground,
-        independent = signatureBackdrop,
+        independent = signatureBackdrop || smartVideoRequested || (!alternateStyle && signatureMode == SignatureBackdropMode.VIDEO),
     )
     val candidateVideo = candidateVideoLookup.video
     // Keep the selection and its audio/lyric map through a full-page overlay,
@@ -535,9 +549,17 @@ fun MorphingCover(
     val visualConnection = LocalPlayerConnection.current
     val visualOccurrence = com.mochyy.mochymusic.ui.player.video.VisualOccurrence.current(runCatching { visualConnection?.player }.getOrNull())
     var failedBackgroundId by remember(
-        visualOccurrence, trackInfo.mediaId, candidateVideo?.videoId, candidateVideoLookup.selectionRevision,
+        visualOccurrence, trackInfo.mediaId, candidateVideo?.videoId, candidateVideoLookup.selectionRevision, signatureMode, smartVideoRequested, smartVideoSeconds,
     ) { mutableStateOf<String?>(null) }
-    val videoInfo = candidateVideo?.takeUnless { (signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
+    val requestedClipMs = SmartCanvasPolicy.DurationOption.fromSeconds(smartVideoSeconds).ms
+    val videoClip = remember(candidateVideo, requestedClipMs, smartVideoRequested, SmartCanvasStore.revision) {
+        if (smartVideoRequested && candidateVideo != null)
+            SmartCanvasStore.videoClip(smartContext, candidateVideo, requestedClipMs) else null
+    }
+    val verifyAutomaticClip = remember(candidateVideo, requestedClipMs, SmartCanvasStore.revision) {
+        candidateVideo != null && SmartCanvasStore.manualVideoStart(smartContext, candidateVideo, requestedClipMs) == null
+    }
+    val videoInfo = candidateVideo?.takeUnless { smartVideoRequested && videoClip == null }?.takeUnless { (smartVideoRequested || signatureBackdrop || !forceVideoBackground) && it.videoId == failedBackgroundId }
     // with the full video mode opening over it, the mini player's copy steps aside so the mode takes the picture
     val miniVideoShown by remember(alternateStyle) {
         derivedStateOf { !alternateStyle || progressProvider() < MiniVideoUntil }
@@ -880,6 +902,8 @@ fun MorphingCover(
                         if (videoAvailable && videoInfo != null) {
                             YouTubeVideoBackground(
                                 video = videoInfo,
+                                clip = videoClip,
+                                verifyAutomaticScene = verifyAutomaticClip,
                                 isPlaying = isPlaying,
                                 glassState = null,
                                 // The Signature media surface hides the ambient artwork. No
@@ -907,7 +931,7 @@ fun MorphingCover(
                                 onShowingChange = { shown -> liveCanvasShown = shown },
                                 forceEnabled = signatureMode == SignatureBackdropMode.CANVAS,
                                 feedsMenu = true,
-                                smartCanvas = true,
+                                smartCanvas = false,
                             )
                         }
                     }
@@ -1245,7 +1269,9 @@ fun MorphingCover(
                         ) {
                             CoverCanvasLayer(
                                 trackInfo = info,
-                                alternateStyle = alternateStyle || (playing && isVideoActive),
+                                alternateStyle = alternateStyle || (playing && isVideoActive) ||
+                                    signatureMode == SignatureBackdropMode.COVER || signatureMode == SignatureBackdropMode.VIDEO ||
+                                    SmartCanvasPreview.active,
                                 isDiscStyle = isDiscStyle,
                                 editMode = editMode,
                                 progressProvider = progressProvider,
@@ -1257,16 +1283,19 @@ fun MorphingCover(
                                 onLiveEnd = if (playing && feedsAmbient) ambient?.let { it::endLive } else null,
                                 onShowingChange = if (playing) { shown -> liveCanvasShown = shown } else null,
                                 feedsMenu = playing,
+                                forceEnabled = selectedCanvasMode,
                             )
 
-                            if (playing && !isDiscStyle && playVideoBackground && videoInfo != null && miniVideoShown) {
+                            if (playing && !isDiscStyle && playVideoBackground && videoInfo != null && miniVideoShown && !SmartCanvasPreview.active) {
                                 YouTubeVideoBackground(
                                     video = videoInfo,
+                                    clip = videoClip,
+                                    verifyAutomaticScene = verifyAutomaticClip,
                                     isPlaying = isPlaying,
                                     glassState = if (mirrorsOff) null else videoGlassState,
                                     onFrameColors = if (feedsAmbient) ambient?.let { it::live } else null,
                                     onShowingChange = { shown -> liveVideoShown = shown },
-                                    onFailure = if (!forceVideoBackground && !songIsVideo) ({ failedBackgroundId = videoInfo.videoId; liveVideoShown = false }) else null,
+                                    onFailure = if (smartVideoRequested || !forceVideoBackground && !songIsVideo) ({ failedBackgroundId = videoInfo.videoId; liveVideoShown = false }) else null,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {

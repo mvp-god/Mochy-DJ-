@@ -5,12 +5,14 @@ data class VisualPlaybackKey(val songId: String, val videoId: String, val select
 
 /** In-memory only, bounded, and confined to the existing video handler thread. */
 internal class VisualPlaybackCheckpoint(private val capacity: Int = 8) {
-    private val positions = LinkedHashMap<VisualPlaybackKey, Long>(capacity, 0.75f, true)
+    private data class Clock(val key: VisualPlaybackKey, val startMs: Long?, val endMs: Long?)
+    private val positions = LinkedHashMap<Clock, Long>(capacity, 0.75f, true)
 
-    fun save(key: VisualPlaybackKey, positionMs: Long) {
-        positions[key] = positionMs.coerceAtLeast(0L)
+    fun save(key: VisualPlaybackKey, positionMs: Long, startMs: Long? = null, endMs: Long? = null) {
+        positions[Clock(key, startMs, endMs)] = positionMs.coerceAtLeast(0L)
         while (positions.size > capacity) positions.remove(positions.keys.first())
     }
 
-    fun position(key: VisualPlaybackKey): Long? = positions[key]
+    fun position(key: VisualPlaybackKey, startMs: Long? = null, endMs: Long? = null): Long? =
+        positions[Clock(key, startMs, endMs)]
 }

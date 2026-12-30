@@ -78,7 +78,7 @@ fun rememberYouTubeVideoSession(videoId: String): YouTubeVideoSession {
 
 // keeps a session loaded (fresh links when the old ones stop working) and in step with the song; autoCap is the most auto may pick
 @Composable
-fun DriveYouTubeVideo(
+internal fun DriveYouTubeVideo(
     session: YouTubeVideoSession,
     video: SongVideo,
     isPlaying: Boolean,
@@ -86,6 +86,7 @@ fun DriveYouTubeVideo(
     independentVisual: Boolean = false,
     fullScreen: Boolean = false,
     onExhausted: (() -> Unit)? = null,
+    clip: com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.Clip? = null,
 ): Any? {
     val playerConnection = LocalPlayerConnection.current ?: return null
     val (quality) = rememberEnumPreference(VideoQualityKey, VideoQuality.AUTO)
@@ -95,14 +96,15 @@ fun DriveYouTubeVideo(
     val running by rememberUpdatedState(isPlaying && started)
     val positionAt by rememberUpdatedState(video.positionAt)
     val inputStreams by rememberUpdatedState(video.streams)
-    val currentQuality by rememberUpdatedState(quality)
+    val effectiveQuality = if (clip != null) VideoQuality.AUTO else quality
+    val currentQuality by rememberUpdatedState(effectiveQuality)
     val currentAutoCap by rememberUpdatedState(autoCap)
     val currentFailure by rememberUpdatedState(onExhausted)
     val occurrence = VisualOccurrence.current(playerConnection.player)
     val recoveryKey = VisualPlaybackKey(video.songId, video.videoId, video.selectionRevision, occurrence)
     val lease = remember(recoveryKey) { VisualOccurrence.leases.get(recoveryKey) }
     val visualKey = recoveryKey.takeIf { independentVisual }
-    val token = remember(session, recoveryKey, visualKey, fullScreen) { Any() }
+    val token = remember(session, recoveryKey, visualKey, fullScreen, clip) { Any() }
     DisposableEffect(token, started) {
         if (started) YouTubeVideoSessions.registerDriver(token, session, if (fullScreen) 1 else 0)
         onDispose { YouTubeVideoSessions.unregisterDriver(token) }
@@ -132,10 +134,19 @@ fun DriveYouTubeVideo(
 
     fun load(source: VideoStreams, retry: Boolean) {
         if (!session.ownsDriver(token)) return
+        if (clip != null && (source.durationMs < clip.endMs ||
+                source.trackFor(currentAutoCap)?.let {
+                    it.lines > currentAutoCap || !com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.qualityAllowed(it.width, it.height, currentAutoCap > 720)
+                } != false)) {
+            VisualPlaybackDiagnostics.smartCanvasFallback()
+            session.stopAfterRecovery(token)
+            currentFailure?.invoke()
+            return
+        }
         streams = source
         session.load(token, source, currentQuality, currentAutoCap,
             if (visualKey == null) target(playerConnection.player.currentPosition) ?: 0L else 0L,
-            video.selectionRevision, retry = retry, songId = video.songId, visualKey = visualKey, playIndependent = running, occurrence = occurrence)
+            video.selectionRevision, retry = retry, songId = video.songId, visualKey = visualKey, playIndependent = running, occurrence = occurrence, clip = clip)
     }
 
     // One owner loads once per acquisition. Changing local streams after a refresh no
@@ -146,6 +157,7 @@ fun DriveYouTubeVideo(
             session.beginRecoveryOccurrence(recoveryKey)
             fun exhaust() {
                 lease.exhaust()
+                if (clip != null) VisualPlaybackDiagnostics.smartCanvasFallback()
                 session.stopAfterRecovery(token)
                 currentFailure?.invoke()
             }
@@ -194,8 +206,8 @@ fun DriveYouTubeVideo(
         }
     }
 
-    LaunchedEffect(token, active, quality, autoCap) {
-        if (active) session.setQuality(token, quality, autoCap)
+    LaunchedEffect(token, active, effectiveQuality, autoCap) {
+        if (active) session.setQuality(token, effectiveQuality, autoCap)
     }
 
     LaunchedEffect(token, active, syncLifecycle) {
@@ -252,6 +264,7 @@ fun YouTubeVideoSurface(
     // the flagship's moving backdrop, fed four tones from the same frames the bars are read from
     onFrameColors: ((List<Color>) -> Unit)? = null,
     stableBackgroundCrop: Boolean = false,
+    onDarkScene: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -259,6 +272,7 @@ fun YouTubeVideoSurface(
     val activeSurface = driverToken != null && YouTubeVideoSessions.activeDriver === driverToken
     val currentOnAmbient by rememberUpdatedState(onAmbient)
     val currentOnFrameColors by rememberUpdatedState(onFrameColors)
+    val currentOnDarkScene by rememberUpdatedState(onDarkScene)
 
     // the view is stretched over the frame and then scaled as a whole, so the texture itself stays the untouched frame the sampling reads
     val textureView = remember(session, driverToken) {
@@ -303,6 +317,9 @@ fun YouTubeVideoSurface(
         val horizontal = LetterboxStabilizer()
         val zoomSpec = tween<Float>(BarZoomMs, easing = FastOutSlowInEasing)
         var read = false
+        var checked = 0
+        var consecutiveDark = 0
+        var lastSceneTimestamp = Long.MIN_VALUE
         // pause PixelCopy GPU readbacks and pixel scanning whenever the app leaves the screen
         surfaceLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -331,6 +348,19 @@ fun YouTubeVideoSurface(
                     val e = if (wantEdges) edgeColors(pixels, SampleSize, horizontal.inset, vertical.inset) else null
                     val t = if (wantTones) com.mochyy.mochymusic.ui.player.flagship.ambientTones(pixels, SampleSize, SampleSize, horizontal.inset, vertical.inset) else null
                     Triple(r, e, t)
+                }
+                // No new decoder, network request, or extra pixel read. Use only a bounded
+                // set of distinct frames from the existing crop sampler.
+                val sceneTimestamp = textureView.surfaceTexture?.timestamp ?: 0L
+                if (currentOnDarkScene != null && checked < 8 && sceneTimestamp > 0L && sceneTimestamp != lastSceneTimestamp) {
+                    lastSceneTimestamp = sceneTimestamp
+                    checked++
+                    val dark = com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.darkScene(pixels, SampleSize, SampleSize)
+                    consecutiveDark = if (dark) consecutiveDark + 1 else 0
+                    if (consecutiveDark >= 3 && driverToken != null && session.ownsDriver(driverToken)) {
+                        checked = 8
+                        currentOnDarkScene?.invoke()
+                    }
                 }
                 val now = SystemClock.uptimeMillis()
                 if (stableBackgroundCrop) {

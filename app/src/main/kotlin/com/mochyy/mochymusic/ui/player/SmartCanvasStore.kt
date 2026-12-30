@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.security.MessageDigest
 
+internal val SmartCanvasAutoPreferenceKey = stringPreferencesKey("hiqore_smart_canvas_auto_preference")
 internal val SmartCanvasEnabledKey = booleanPreferencesKey("hiqore_smart_canvas_enabled")
 internal val SmartCanvasHighQualityKey = booleanPreferencesKey("hiqore_smart_canvas_1080")
 internal val SmartCanvasDurationSecondsKey = intPreferencesKey("hiqore_smart_canvas_duration_sec")
@@ -63,6 +65,34 @@ internal object SmartCanvasStore {
         prefs(context).edit()
             .putString(key(source.trackId), "${source.identity}:${source.durationMs}:${clip.startMs}:${requestedMs}")
             .apply()
+        revision++
+    }
+
+    // A selected video's stable ID is not its temporary signed stream URL.
+    // Three slots per song, replacing the slot only when the user saves another source.
+    private fun videoKey(trackId: String, requestedMs: Long) = "video:" + fingerprint("$trackId|$requestedMs")
+
+    fun manualVideoStart(context: Context, video: SongVideo, requestedMs: Long): Long? {
+        val duration = video.streams.durationMs
+        val parts = prefs(context).getString(videoKey(video.songId, requestedMs), null)?.split(':')
+        val identity = fingerprint(video.videoId)
+        return parts?.takeIf { it.size == 3 && it[0] == identity && it[1].toLongOrNull() == duration }
+            ?.get(2)?.toLongOrNull()
+    }
+
+    fun videoClip(context: Context, video: SongVideo, requestedMs: Long): SmartCanvasPolicy.Clip? =
+        SmartCanvasPolicy.videoClip(video.streams.durationMs, requestedMs, manualVideoStart(context, video, requestedMs))
+
+    fun saveVideo(context: Context, video: SongVideo, requestedMs: Long, startMs: Long) {
+        val clip = SmartCanvasPolicy.videoClip(video.streams.durationMs, requestedMs, startMs) ?: return
+        val identity = fingerprint(video.videoId)
+        prefs(context).edit().putString(videoKey(video.songId, requestedMs),
+            "$identity:${video.streams.durationMs}:${clip.startMs}").apply()
+        revision++
+    }
+
+    fun resetVideo(context: Context, video: SongVideo, requestedMs: Long) {
+        prefs(context).edit().remove(videoKey(video.songId, requestedMs)).apply()
         revision++
     }
 

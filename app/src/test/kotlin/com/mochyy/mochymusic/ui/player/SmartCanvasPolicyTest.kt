@@ -97,4 +97,50 @@ class SmartCanvasPolicyTest {
         assertTrue(text.contains("eff_s=8"))
         assertTrue(text.contains("fallback=short_source"))
     }
+
+    @Test fun explicitVideoClipFitsEntireMiddleWindow() {
+        for (duration in listOf(80_000L, 150_000L, 240_000L)) {
+            for (opt in SmartCanvasPolicy.DurationOption.entries) {
+                val clip = SmartCanvasPolicy.videoClip(duration, opt.ms)!!
+                assertEquals(opt.ms, clip.lengthMs)
+                assertTrue(clip.startMs >= duration * 3L / 10L)
+                assertTrue(clip.endMs <= duration * 7L / 10L)
+            }
+        }
+    }
+
+    @Test fun videoClipDoesNotSilentlyBecomeFullVideo() {
+        assertNull(SmartCanvasPolicy.videoClip(8_000L, 8_000L))
+        assertNull(SmartCanvasPolicy.videoClip(7_999L, 8_000L))
+        assertNull(SmartCanvasPolicy.videoClip(0L, 8_000L))
+        assertNull(SmartCanvasPolicy.videoClip(40_000L, 5_000L))
+    }
+
+    @Test fun manualVideoIntervalClampsWithinSource() {
+        assertEquals(SmartCanvasPolicy.Clip(0L, 15_000L), SmartCanvasPolicy.videoClip(50_000L, 15_000L, -20L))
+        assertEquals(SmartCanvasPolicy.Clip(35_000L, 50_000L), SmartCanvasPolicy.videoClip(50_000L, 15_000L, 49_000L))
+        assertEquals(SmartCanvasPolicy.Clip(17_000L, 32_000L), SmartCanvasPolicy.videoClip(50_000L, 15_000L, 17_000L))
+    }
+
+    @Test fun requestedDurationLongerThanMiddleWindowStillCenters() {
+        assertEquals(SmartCanvasPolicy.Clip(5_000L, 35_000L), SmartCanvasPolicy.videoClip(40_000L, 30_000L))
+    }
+
+    @Test fun relativeClockDoesNotLeakBetweenFullVideoAndClipIntervals() {
+        val checkpoints = com.mochyy.mochymusic.ui.player.video.VisualPlaybackCheckpoint()
+        val key = com.mochyy.mochymusic.ui.player.video.VisualPlaybackKey("song", "video", 1L, 1L)
+        checkpoints.save(key, 55_000L)
+        checkpoints.save(key, 4_000L, 20_000L, 28_000L)
+        assertEquals(55_000L, checkpoints.position(key))
+        assertEquals(4_000L, checkpoints.position(key, 20_000L, 28_000L))
+        assertNull(checkpoints.position(key, 22_000L, 30_000L))
+        assertNull(checkpoints.position(key.copy(songId = "other"), 20_000L, 28_000L))
+    }
+    @Test fun decodedBlackCentreRejectedButLetterboxNotConfusedForScene() {
+        val frame = IntArray(64)
+        assertTrue(SmartCanvasPolicy.darkScene(frame, 8, 8))
+        for (y in 2..5) for (x in 2..5) frame[y * 8 + x] = 0xffffffff.toInt()
+        assertFalse(SmartCanvasPolicy.darkScene(frame, 8, 8))
+        assertFalse(SmartCanvasPolicy.darkScene(IntArray(0), 0, 0))
+    }
 }

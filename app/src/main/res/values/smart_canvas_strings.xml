@@ -2,18 +2,24 @@
     <string name="smart_canvas_title">Smart Canvas</string>
     <string name="smart_canvas_automatic">Smart Canvas · 8 seconds</string>
     <string name="smart_canvas_original">Original Canvas</string>
-    <string name="smart_canvas_automatic_description">Uses suitable observed frames from a fully cached authorized Canvas. Otherwise shows the original.</string>
+    <string name="smart_canvas_automatic_description">Loops a segment of the selected authorized video. Falls back to original Canvas or cover if unavailable.</string>
     <string name="smart_canvas_original_description">Play the original animation without smart trimming.</string>
     <string name="smart_canvas_manual">Select a segment</string>
-    <string name="smart_canvas_unavailable">Manual preview is available when the authorized Canvas is fully cached in a supported format and resolution.</string>
+    <string name="smart_canvas_unavailable">No compatible video or the selected duration is unavailable.</string>
     <string name="smart_canvas_range">%1$.1f – %2$.1f s</string>
     <string name="smart_canvas_save">Save segment</string>
     <string name="smart_canvas_reset">Reset to automatic</string>
     <string name="smart_canvas_high">Allow 1080p when performance permits</string>
-    <string name="smart_canvas_high_description">720p otherwise; original Canvas is the fallback.</string>
+    <string name="smart_canvas_high_description">720p by default; lower resolution under power or thermal pressure.</string>
     <string name="smart_canvas_duration_option">Smart Canvas · %1$d seconds</string>
     <string name="smart_canvas_no_video">No video (cover art)</string>
     <string name="smart_canvas_no_video_description">Show static album artwork without visual video.</string>
     <string name="smart_canvas_full_video">Full video</string>
     <string name="smart_canvas_full_video_description">Independent silent video background without altering song playback.</string>
+    <string name="smart_canvas_auto_mode">Automatic</string>
+    <string name="smart_canvas_auto_mode_description">Follow the saved playback visual preference.</string>
+    <string name="smart_canvas_resolving">Checking the selected visual source…</string>
+    <string name="smart_canvas_policy_blocked">Preview unavailable under the current visual or data-saving policy.</string>
+    <string name="smart_canvas_clip_failed">The video could not play this segment. Original Canvas or cover will be used.</string>
 </resources>
+

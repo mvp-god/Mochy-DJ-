@@ -36,6 +36,8 @@ internal data class VisualPlaybackSnapshot(
     val smartCanvasFallbacks: Long = 0L,
     val sameSourceRetries: Long = 0L,
     val lastHttpStatus: Long = 0L,
+    val smartCanvasFrames: Long = 0L,
+    val smartCanvasRenderedLoops: Long = 0L,
 )
 
 /** Fixed counters only: no media IDs, origins, URLs or persistent telemetry. */
@@ -73,6 +75,10 @@ internal object VisualPlaybackDiagnostics {
     private val smartCanvasFallbacks = AtomicLong()
     private val sameSourceRetries = AtomicLong()
     private val lastHttpStatus = AtomicLong()
+    private val smartCanvasFrames = AtomicLong()
+    private val smartCanvasRenderedLoops = AtomicLong()
+    fun smartCanvasFrame() { smartCanvasFrames.incrementAndGet() }
+    fun smartCanvasRenderedLoop() { smartCanvasRenderedLoops.incrementAndGet() }
     fun sameSourceRetry() { sameSourceRetries.incrementAndGet() }
     fun errorStatus(status: Int?) { lastHttpStatus.set(status?.toLong() ?: 0L) }
 
@@ -136,5 +142,6 @@ internal object VisualPlaybackDiagnostics {
         expiredSources.get(), refreshAttempts.get(), refreshSuccesses.get(), recoveryExhaustions.get(),
         refreshQuartiles.map { it.get() },
         terminalErrors.get(), lateCallbacksDiscarded.get(), verifiedRecoveries.get(),
-        smartCanvasLoads.get(), smartCanvasCacheHits.get(), smartCanvasFallbacks.get(), sameSourceRetries.get(), lastHttpStatus.get())
+        smartCanvasLoads.get(), smartCanvasCacheHits.get(), smartCanvasFallbacks.get(), sameSourceRetries.get(), lastHttpStatus.get(), smartCanvasFrames.get(), smartCanvasRenderedLoops.get())
 }
+

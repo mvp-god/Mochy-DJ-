@@ -405,3 +405,7 @@ Continuación autorizada del checkpoint A `caaa362b201e3178b0a8e928f0e3f31d8b763
 
 ## 3.5.11 — Corrección y estabilidad (2026-12-29)
 - Signed base 3.5.10 / 30430 `99598b92e272efe381ad6223ccae6a9ca4591297` (run 52527331187); candidate `hiqore-music-3.5.11-correction-stability` / 30431. Visual checkpoint `e957560cfd6f9da6a6ee0d15c4f619501173284b`. Scope and QA in HANDOFF_3.5.11.md. A source lease / local Canvas and B normal Lyra pre-roll/user decision. Exact banks, audio/DJ algorithm, original assets and signing retained. Signed CI required, Android physical test NOT RUN.
+
+
+## 3.5.12 — Smart Canvas A/B checkpoint A (2026-12-29)
+Base verified 3.5.11 `27727178ee2c6abd9ba990c26a23a3b898e6ae11`, successful official run 52612538927. Isolated branch `hiqore-music-3.5.12-smart-canvas-lyra-editorial`. A source checkpoint only, selected-video clipped playback / single existing session and manual preview, stable interval slots, exact requested duration, cover/original fallback, frame and repeat diagnostics. Six added JVM declarations (NOT RUN), EN/ES XML parity PASS. Full Kotlin/Android CI, rendered 20-loop device test, transport and audio continuity NOT RUN; title/credit detection and repeated HTTP-range reuse not verified. No changes to Lyra, version, signing, workflow, DSP or unrelated assets. See root HANDOFF_3.5.12_A.md and preserve every existing gate. Stop at A pending separately authorized B.

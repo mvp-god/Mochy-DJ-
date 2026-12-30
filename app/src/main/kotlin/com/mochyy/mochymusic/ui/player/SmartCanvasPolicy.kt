@@ -63,6 +63,28 @@ internal object SmartCanvasPolicy {
     ): Clip? = choice?.takeIf { it.sourceIdentity == sourceIdentity && it.durationMs == durationMs }
         ?.let { clip(durationMs, it.startMs, requestedMs) }
 
+    /** Selected music-video clips must have the exact requested interval, never the full video. */
+    fun videoClip(durationMs: Long, requestedMs: Long, manualStartMs: Long? = null): Clip? {
+        if (requestedMs !in DurationOption.entries.map { it.ms } || durationMs <= requestedMs) return null
+        val max = durationMs - requestedMs
+        val start = manualStartMs?.coerceIn(0L, max) ?: (max / 2L)
+        return Clip(start, start + requestedMs)
+    }
+
+    /** Inspect only decoded centre pixels; black letterboxing is not scene evidence. */
+    fun darkScene(pixels: IntArray, width: Int, height: Int): Boolean {
+        if (width < 4 || height < 4 || pixels.size != width * height) return false
+        var dark = 0
+        var total = 0
+        for (y in height / 4 until height * 3 / 4) for (x in width / 4 until width * 3 / 4) {
+            val pixel = pixels[y * width + x]
+            val light = .2126 * (pixel ushr 16 and 255) + .7152 * (pixel ushr 8 and 255) + .0722 * (pixel and 255)
+            if (light < 20.0) dark++
+            total++
+        }
+        return total > 0 && dark * 100L >= total * 95L
+    }
+
     fun completeCache(length: Long, contiguous: Boolean): Boolean =
         length in 1..MaxSourceBytes && contiguous
 
