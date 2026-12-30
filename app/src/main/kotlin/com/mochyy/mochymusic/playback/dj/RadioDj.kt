@@ -102,8 +102,9 @@ internal class RadioDj(context: Context, database: MusicDatabase, private val ou
         val evidence = item?.let(editorialEvidence).orEmpty()
         val mood = item?.let(editorialMood) ?: LyraMoodContext.UNKNOWN
         val genre = item?.metadata?.let { contextLoader.snapshot(it).genre?.value }
-        val temporal = temporalCadence.prefersTemporal(mediaId)
-        if (temporal) reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence, mood = mood, verifiedGenre = genre), remember)?.let { return it }
+        // Persistent audible-song ordinal in LyraEditorialRotation controls the fourth-song slot.
+        // Attempt the time-band bank first; unavailable/cancelled/early slots fall back to the normal bank.
+        reserveEditorial(event, requestEditorial("temporal", profile, hour, title, artist, evidence = evidence, mood = mood, verifiedGenre = genre), remember)?.let { return it }
         return reserveEditorial(event, requestEditorial("song", profile, hour, title, artist, evidence = evidence, mood = mood, verifiedGenre = genre), remember)
     }
     private fun currentEditorialRequest(use: EditorialUse, hour: Int, item: MediaItem? = null): LyraEditorialRequest {

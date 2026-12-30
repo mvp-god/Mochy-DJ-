@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.player.video.DriveYouTubeVideo
 import com.mochyy.mochymusic.ui.player.video.VideoRecoveryPolicy
-import com.mochyy.mochymusic.ui.player.video.VisualPlaybackDiagnostics
 import com.mochyy.mochymusic.ui.player.video.VideoLoadingIndicator
 import com.mochyy.mochymusic.ui.player.video.YouTubeVideoSurface
 import com.mochyy.mochymusic.ui.player.video.rememberYouTubeVideoSession
@@ -24,7 +23,7 @@ private const val VideoSettleMs = 700L
 
 
 @Composable
-internal fun YouTubeVideoBackground(
+fun YouTubeVideoBackground(
     video: SongVideo?,
     isPlaying: Boolean,
     // null when nothing mirrors the video, so its picture isn't recorded for nobody
@@ -37,9 +36,6 @@ internal fun YouTubeVideoBackground(
     // 0 zooms the video to fill, 1 shows all of it with room round it
     onFailure: (() -> Unit)? = null,
     fit: () -> Float = { 0f },
-    clip: SmartCanvasPolicy.Clip? = null,
-    preview: Boolean = false,
-    verifyAutomaticScene: Boolean = false,
 ) {
     val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (video == null || !lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
@@ -66,10 +62,8 @@ internal fun YouTubeVideoBackground(
             kotlinx.coroutines.delay(5_000L)
         }
     }
-    val high by com.mochyy.mochymusic.utils.rememberPreference(SmartCanvasHighQualityKey, defaultValue = false)
-    val cap = if (clip != null && high && !economy && !constrained) 1080
-        else VideoRecoveryPolicy.backgroundAutoCap(economy || constrained)
-    val driverToken = DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = clip != null || !video.syncWithSong, clip = clip, fullScreen = preview,
+    val cap = VideoRecoveryPolicy.backgroundAutoCap(economy || constrained)
+    val driverToken = DriveYouTubeVideo(session, video, isPlaying, autoCap = cap, independentVisual = !video.syncWithSong,
         onExhausted = { currentFailure?.invoke() })
     androidx.compose.runtime.LaunchedEffect(session, driverToken) {
         androidx.compose.runtime.snapshotFlow {
@@ -88,15 +82,11 @@ internal fun YouTubeVideoBackground(
             onFrameColors = onFrameColors,
             fit = fit,
             stableBackgroundCrop = true,
-            onDarkScene = if (clip != null && verifyAutomaticScene && !preview) ({
-                VisualPlaybackDiagnostics.smartCanvasFallback()
-                currentFailure?.invoke()
-            }) else null,
             modifier = Modifier.fillMaxSize(),
         )
         // the cover shows until the first picture, so only a picture that froze mid-song gets a loader
         VideoLoadingIndicator(
-            loading = clip == null && session.hasFrameFor(driverToken) && session.isStalled && driverToken != null &&
+            loading = session.hasFrameFor(driverToken) && session.isStalled && driverToken != null &&
                 com.mochyy.mochymusic.ui.player.video.YouTubeVideoSessions.activeDriver === driverToken,
             modifier = Modifier.align(Alignment.Center),
         )

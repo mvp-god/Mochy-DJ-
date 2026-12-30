@@ -95,24 +95,57 @@ class LyraEditorialV3RotationTest {
         }
     }
 
-    @Test fun temporalReferenceOncePerHourPersistsAndCancellationDoesNotConsume() {
+    private fun reservePresentation(rotation: LyraEditorialRotation, i: Int, band: String = "morning",
+                                    remember: Boolean = true): LyraEditorialReservation {
+        val req = request(i, category = "temporal").copy(band = band)
+        return rotation.reserve("p:$i", req, remember)
+            ?: requireNotNull(rotation.reserve("p:$i", req.copy(category = "song"), remember))
+    }
+
+    @Test fun temporalEveryFourthAudiblePresentationAcrossRestartWithoutClockDelay() {
         var saved: String? = null
-        var now = 20_000_000L
         fun rotation() = LyraEditorialRotation(bank, { saved }, { saved = it }, { 0 },
-            sidecar, policy, clock = { now }, migration = migration)
+            sidecar, policy, clock = { 20_000_000L }, migration = migration)
         var current = rotation()
-        val req = request(1, category = "temporal")
-        val first = requireNotNull(current.reserve("t1", req, true))
-        current.cancel(first)
-        assertNull(saved)
-        val next = requireNotNull(current.reserve("t2", req, true))
-        assertTrue(current.markAudible(next))
-        current = rotation()
-        now += 3_599_999L
-        assertNull(current.reserve("t3", req, true))
-        assertNotNull(current.reserve("song", request(2), true))
-        now += 1L
-        assertNotNull(current.reserve("t4", req, true))
+        val heard = mutableSetOf<String>()
+        for (i in 1..16) {
+            if (i == 4 || i == 9) current = rotation()
+            val band = if (i < 9) "morning" else "afternoon"
+            val selected = reservePresentation(current, i, band)
+            assertEquals(if (i % 4 == 0) "temporal" else "song", selected.phrase.category)
+            if (selected.phrase.category == "temporal") assertEquals(band, selected.phrase.band)
+            assertTrue(heard.add(selected.phrase.id))
+            assertTrue(current.markAudible(selected))
+        }
+    }
+
+    @Test fun cancelledTemporalDoesNotConsumeFourthSongSlotOrAllowSecondPendingTemporal() {
+        val rotation = LyraEditorialRotation(bank, draw = { 0 }, sidecar = sidecar, editorialPolicy = policy)
+        for (i in 1..3) assertTrue(rotation.markAudible(reservePresentation(rotation, i)))
+        val pending = reservePresentation(rotation, 4)
+        assertEquals("temporal", pending.phrase.category)
+        assertNull(rotation.reserve("separate-temporal", request(5, category = "temporal"), true))
+        rotation.cancel(pending)
+        assertFalse(rotation.markAudible(pending))
+        val replacement = reservePresentation(rotation, 5, "night")
+        assertEquals("temporal", replacement.phrase.category)
+        assertEquals("night", replacement.phrase.band)
+        assertTrue(rotation.markAudible(replacement))
+        assertNull(rotation.reserve("too-soon", request(6, category = "temporal"), true))
+    }
+
+    @Test fun legacySevenFieldV2HistoryMigratesWithoutResettingHeardIds() {
+        val oldSongIds = bank.phrases.filter { it.category == "song" }.take(3).map { it.id }
+        val historical = oldSongIds.mapIndexed { idx, id -> "$id:${idx+1}" }.joinToString(",")
+        var saved: String? = "v2;3:0:0:20000000:none:0:none;$historical"
+        val rotation = LyraEditorialRotation(bank, { saved }, { saved = it }, { 0 },
+            sidecar, policy, clock = { 20_000_000L }, migration = migration)
+        val fourth = reservePresentation(rotation, 4)
+        assertEquals("temporal", fourth.phrase.category)
+        assertTrue(rotation.markAudible(fourth))
+        val restored = saved!!.split(';', limit = 3)
+        assertEquals(8, restored[1].split(':').size)
+        assertTrue(oldSongIds.all { restored[2].contains(it + ":") })
     }
 
     @Test fun onlyActuallyHeardMigrationAndInformativeIdsSurviveVersionChange() {

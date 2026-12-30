@@ -152,7 +152,7 @@ fun CanvasArtworkPlayer(
     val smartDurationSeconds by rememberPreference(SmartCanvasDurationSecondsKey, defaultValue = 8)
     val smartDurationMs = SmartCanvasPolicy.DurationOption.fromSeconds(smartDurationSeconds).ms
     val preview = previewStartMs != null && previewEndMs != null
-    val smart = smartTrackId != null && smartEnabled && !preview
+    val smart = false // 3.5.13: provider Canvas always plays its original animation
     var measuredSource by remember(attempts, attemptIndex, smartTrackId) { mutableStateOf<SmartCanvasSource?>(null) }
     var autoClip by remember(attempts, attemptIndex, smartTrackId, smartDurationMs) { mutableStateOf<SmartCanvasPolicy.Clip?>(null) }
     var clipFailed by remember(attempts, attemptIndex, smartTrackId, smart, smartDurationMs, previewStartMs, previewEndMs, SmartCanvasStore.revision) { mutableStateOf(false) }
@@ -373,7 +373,7 @@ fun CanvasArtworkPlayer(
 
     val currentOnFrameColors by rememberUpdatedState(onFrameColors)
     val sampling = onFrameColors != null
-    val collecting = smartTrackId != null && keepCanvases && !preview
+    val collecting = false // no derived Canvas analysis
     LaunchedEffect(isVideoReady, sampling, shouldPlay, session, attemptIndex, collecting, smart, cacheClip, highQualityAllowed) {
         if (!isVideoReady || (!sampling && !collecting)) return@LaunchedEffect
         val sampler = com.mochyy.mochymusic.ui.player.video.VideoFrameSampler(CanvasSamplePx)

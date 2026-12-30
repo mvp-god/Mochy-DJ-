@@ -28,8 +28,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.manifest.DashManifestParser
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.ClippingMediaSource
-import com.mochyy.mochymusic.ui.player.SmartCanvasPolicy
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.mochyy.mochymusic.constants.VideoQuality
 import com.mochyy.mochymusic.utils.VideoStreams
@@ -157,9 +155,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     @Volatile private var frameEpoch = 0
     private var attemptSongId: String? = null
     private var visualKey: VisualPlaybackKey? = null
-    @Volatile private var activeClip: SmartCanvasPolicy.Clip? = null
-    private var loopFrameBaseline = 0
-    private fun visualDuration(s: VideoStreams) = activeClip?.lengthMs ?: s.durationMs
     private var independentPlaying = false
     private var endedRestartAttempted = false
     private var lastHardSeek = 0L
@@ -177,7 +172,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             textureToken = token
             textureTimestamp = timestamp
             renderedFrames.incrementAndGet()
-            if (activeClip != null) VisualPlaybackDiagnostics.smartCanvasFrame()
         }
     }
     private var recoveryOccurrence: VisualPlaybackKey? = null
@@ -240,7 +234,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         val p = player
         val pos = if (p != null && p.currentPosition > 0L) p.currentPosition else lastGoodVisualPositionMs
         lastGoodVisualPositionMs = pos.coerceAtLeast(0L)
-        independentCheckpoints.save(key, lastGoodVisualPositionMs, activeClip?.startMs, activeClip?.endMs)
+        independentCheckpoints.save(key, lastGoodVisualPositionMs)
     }
 
     private fun applyIndependentPlayback(p: ExoPlayer) {
@@ -286,16 +280,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 seekStartedAt = 0L
             }
             publishStall()
-        }
-
-        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (activeClip != null && reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                val frames = renderedFrames.get()
-                if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex && frames > loopFrameBaseline) {
-                    VisualPlaybackDiagnostics.smartCanvasRenderedLoop()
-                }
-                loopFrameBaseline = frames
-            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = publishStall()
@@ -405,7 +389,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                         }
                         val posNow = p.currentPosition.coerceAtLeast(0L)
                         if (posNow > 0L) lastGoodVisualPositionMs = posNow
-                        val duration = activeClip?.lengthMs ?: streams?.durationMs?.takeIf { it > 0L } ?: p.duration
+                        val duration = streams?.durationMs?.takeIf { it > 0L } ?: p.duration
                         if (VideoRecoveryPolicy.progressedAfterRecovery(samplePosition, posNow, renderedFrames.get() - sampleFrames, duration)) {
                             currentWasRetry = false
                             VisualPlaybackDiagnostics.verifiedRecovery()
@@ -460,7 +444,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         failures = next
     }
 
-    internal fun load(
+    fun load(
         token: Any,
         streams: VideoStreams,
         quality: VideoQuality,
@@ -472,7 +456,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         visualKey: VisualPlaybackKey? = null,
         playIndependent: Boolean = false,
         occurrence: Long = 0L,
-        clip: SmartCanvasPolicy.Clip? = null,
     ) {
         val key = VisualPlaybackKey(songId, videoId, attemptRevision, occurrence)
         if (!ownsDriver(token) || recoveryExhausted ||
@@ -508,20 +491,16 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 VisualPlaybackDiagnostics.playerStarted()
             }
             val previousKey = this.visualKey
-            val clipChanged = activeClip != clip
-            val sameVisual = visualKey != null && visualKey == previousKey && !clipChanged
-            val keyChanged = visualKey != previousKey || clipChanged
+            val sameVisual = visualKey != null && visualKey == previousKey
+            val keyChanged = visualKey != previousKey
             if (keyChanged) saveVisualPosition()
             val livePos = p.currentPosition.coerceAtLeast(0L)
             val visualPosition = when {
-                clipChanged -> (visualKey?.let { independentCheckpoints.position(it, clip?.startMs, clip?.endMs) }
-                    ?: 0L).also { lastGoodVisualPositionMs = it }
                 sameVisual && hadPlayer && livePos > 0L -> livePos.also { lastGoodVisualPositionMs = it }
                 sameVisual && lastGoodVisualPositionMs > 0L -> lastGoodVisualPositionMs
-                else -> (visualKey?.let { independentCheckpoints.position(it, clip?.startMs, clip?.endMs) } ?: 0L).also { lastGoodVisualPositionMs = it }
+                else -> (visualKey?.let(independentCheckpoints::position) ?: 0L).also { lastGoodVisualPositionMs = it }
             }
             this.visualKey = visualKey
-            activeClip = clip
             independentPlaying = visualKey != null && playIndependent
             if (visualKey != null) applyIndependentPlayback(p)
             // Identical streams are reusable while healthy, but not after a playback error.
@@ -529,9 +508,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             val sameSource = this.streams?.let { old ->
                 old.tracks == streams.tracks && old.sharpTracks == streams.sharpTracks && old.headers == streams.headers
             } == true
-            if (!clipChanged && (VideoRecoveryPolicy.shouldReuseHealthyIndependent(sameVisual, hadPlayer, reusable, p.playerError != null, sameSource, retry) ||
+            if (VideoRecoveryPolicy.shouldReuseHealthyIndependent(sameVisual, hadPlayer, reusable, p.playerError != null, sameSource, retry) ||
                 !VideoRecoveryPolicy.needsReload(retry, newAttempt || !sameSource,
-                    reusable, newAttempt, hadFrame && p.playbackState == Player.STATE_READY))) {
+                    reusable, newAttempt, hadFrame && p.playbackState == Player.STATE_READY)) {
                 this.streams = streams
                 if (p.playbackState == Player.STATE_READY && p.videoFormat != null && owner != null) {
                     val epoch = frameEpoch
@@ -546,10 +525,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 return@post
             }
             currentWasRetry = retry
-            if (clip != null) {
-                loopFrameBaseline = renderedFrames.get()
-                VisualPlaybackDiagnostics.smartCanvasLoad()
-            }
             VisualPlaybackDiagnostics.load(independent = visualKey != null, retry = retry,
                 restored = visualKey != null && visualPosition > 0L)
             this.streams = streams
@@ -559,9 +534,9 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             applyQuality(p)
             invalidateFrame(keepVisible = !newAttempt && hadFrame && owner != null)
             seekStartedAt = SystemClock.elapsedRealtime()
-            val start = if (visualKey != null) VideoRecoveryPolicy.independentStart(visualPosition, visualDuration(streams))
+            val start = if (visualKey != null) VideoRecoveryPolicy.independentStart(visualPosition, streams.durationMs)
                 else VideoRecoveryPolicy.clamp(startMs, streams.durationMs)
-            if (retry && sameSource && hadPlayer && !newAttempt && !clipChanged) {
+            if (retry && sameSource && hadPlayer && !newAttempt) {
                 // Media3 retries the existing MediaSource from its actual position;
                 // never discard buffered data or obtain a new catalog URL for a network hiccup.
                 if (p.playbackState == Player.STATE_IDLE) {
@@ -587,14 +562,8 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         this.quality = quality
         this.autoCap = autoCap
         val p = player ?: return@post
-        val s = streams ?: return@post
-        if (activeClip != null && (s.trackFor(capLines())?.let {
-                it.lines <= capLines() && SmartCanvasPolicy.qualityAllowed(it.width, it.height, capLines() > 720)
-            } != true)) {
-            main.post { if (ownsDriver(token)) terminalFailed = true }
-            return@post
-        }
         applyQuality(p)
+        val s = streams ?: return@post
         // Do not rebuild a healthy AUTO stream to climb back after a transient constraint.
         // Media3 may adapt within the current family; whole-file upshifts wait for a new selection.
         if (s.isExpired) return@post
@@ -607,7 +576,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             if (p.playerError != null) currentWasRetry = true
             invalidateFrame(keepVisible = owner != null)
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, visualDuration(s)))
+            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
             p.prepare()
         }
     }
@@ -738,7 +707,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             if (p.playerError != null) currentWasRetry = true
             invalidateFrame(keepVisible = owner != null)
             seekStartedAt = SystemClock.elapsedRealtime()
-            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, visualDuration(s)))
+            p.setMediaSource(mediaSourceFor(s), VideoRecoveryPolicy.clamp(p.currentPosition, s.durationMs))
             p.prepare()
         }
         return true
@@ -758,12 +727,6 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
     }
 
     private fun mediaSourceFor(s: VideoStreams): MediaSource {
-        val source = untrimmedSourceFor(s)
-        val clip = activeClip ?: return source
-        return ClippingMediaSource(source, clip.startMs * 1000L, clip.endMs * 1000L)
-    }
-
-    private fun untrimmedSourceFor(s: VideoStreams): MediaSource {
         val dataSource = OkHttpDataSource.Factory(YouTubeVideoHttp.client).setDefaultRequestProperties(s.headers)
         val family = s.tracksFor(capLines())
         loadedFamily = family

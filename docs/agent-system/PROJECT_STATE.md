@@ -413,3 +413,7 @@ Base verified 3.5.11 `27727178ee2c6abd9ba990c26a23a3b898e6ae11`, successful offi
 
 ## 3.5.12 — B approved reduced editorial bank (2026-12-29)
 Owner explicitly accepted 3,397 active records (2,397 editorial + 1,000 unchanged info). Exact A checkpoint `20baffce130e337c9d55a87a1bfe67ae8bc11d3b` preserved. New v3 policy, version-aware migration, six weighted facades, verified genre, minimum seven-song humor spacing, hourly temporal category, two-order cap; exact archived prior assets, existing voice/cache and route unaffected. Version 3.5.12 / 30432, candidate-only signed CI floor 1,691 (1,677 + 14). Python active bank/legacy 3.5.8 checks PASS; existing history-dependent validator/local Gradle unavailable; 10 new B and 6 A declarations not locally executed. Android physical NOT RUN. See HANDOFF_3.5.12.md. Stop after run link; no release claim until verified.
+
+
+## 3.5.13 — Full video recovery & Lyra cadence
+Owner requested removal of derived Canvas clips and restoration of complete video, preserving original provider animations. Base signed 3.5.12 SHA 232c7416 (1691 tests); 3.5.13 versionCode 30433. Exact 3.5.11 video driver restored, AUTO no legacy smart mode inheritance, local/remote four-mode background sheet. Exact bank assets preserved; fourth audible musical announcement cadence across restarts, legacy memory migration. 1693 test floor, physical results pending. See HANDOFF_3.5.13.md.

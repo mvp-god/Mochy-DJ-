@@ -253,3 +253,7 @@ All rules above stay in force. HiQore Music is a fork of Mochy Music by realidkr
 
 ### 3.5.12 B — approved reduced editorial bank and signed candidate
 - Owner explicitly accepted 3,397 active records. Exact A checkpoint `20baffce130e337c9d55a87a1bfe67ae8bc11d3b` preserved; B only as in `HANDOFF_3.5.12.md`. Runtime loads exact approved v3 bank and sidecars, old bank archive only, version-aware audible memory and no new inference. Ten B and six A extra JVM declarations, minimum 1,691 total; no gate weakening. Candidate branch only, version 30432, original signature and package; one signed CI run then STOP, await verification. No physical result claim.
+
+
+### 3.5.13 correction
+Owner retired generated Canvas 8/15/30 after physical failure. Keep full video engine restored from 3.5.11 and original provider canvas/cache. Preserve 3.5.12 exact Lyra bank and audio; temporal every fourth audible musical editorial announcement. Follow HANDOFF_3.5.13.md; signed CI floor 1693. Android playback remains unverified until owner tests.

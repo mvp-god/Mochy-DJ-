@@ -225,7 +225,8 @@ internal class LyraEditorialRotation(
         var songOrdinal: Long = 0,
         var lastHumorSong: Long = 0,
         var lastGenreSong: Long = 0,
-        var lastTemporalMs: Long = -1,
+        var lastTemporalMs: Long = -1, // legacy timestamp retained for backward-compatible metadata
+        var lastTemporalSong: Long = 0,
         var lastOrder: String = "none",
         var orderStreak: Int = 0,
         var lastFacade: String = "none",
@@ -246,7 +247,7 @@ internal class LyraEditorialRotation(
             val sections = saved.split(';', limit = 3)
             if (sections.size != 3) return result
             val fields = sections[1].split(':')
-            if (fields.size != 7) return result
+            if (fields.size !in 7..8) return result
             result.songOrdinal = fields[0].toLongOrNull()?.coerceAtLeast(0L) ?: return result
             result.lastHumorSong = fields[1].toLongOrNull()?.coerceIn(0L, result.songOrdinal) ?: return result
             result.lastGenreSong = fields[2].toLongOrNull()?.coerceIn(0L, result.songOrdinal) ?: return result
@@ -254,6 +255,7 @@ internal class LyraEditorialRotation(
             result.lastOrder = fields[4].takeIf { it in setOf("artist_first", "title_first", "none") } ?: "none"
             result.orderStreak = fields[5].toIntOrNull()?.coerceIn(0, 2) ?: 0
             result.lastFacade = fields[6]
+            result.lastTemporalSong = fields.getOrNull(7)?.toLongOrNull()?.coerceIn(0L, result.songOrdinal) ?: -1L
             sections[2]
         } else saved.substringAfter(';')
         val old = LinkedHashMap<String, Long>()
@@ -280,7 +282,18 @@ internal class LyraEditorialRotation(
             }
         } else old.forEach { (id, ordinal) -> if (id in bank.byId) result.heard[id] = ordinal }
         result.ordinal = result.heard.values.maxOrNull() ?: 0L
-        if (active) return result
+        if (active) {
+            // Migrate legacy v1/v2 without losing heard IDs. Count up to three audible musical
+            // announcements following the most recent temporal entry. Make the next due slot reachable.
+            if (result.lastTemporalSong < 0L || !v2) {
+                val lastTemporal = result.heard.filterKeys { bank.byId[it]?.category == "temporal" }.values.maxOrNull()
+                val trailing = result.heard.count { (id, ordinal) ->
+                    bank.byId[id]?.category == "song" && (lastTemporal == null || ordinal > lastTemporal)
+                }.coerceAtMost(3)
+                result.lastTemporalSong = (result.songOrdinal - trailing).coerceAtLeast(0L)
+            }
+            return result
+        }
         // Rebuild intent cooldowns from persisted heard ordinals when sidecar is active
         val sc = sidecar
         if (sc != null && result.heard.isNotEmpty()) {
@@ -310,7 +323,6 @@ internal class LyraEditorialRotation(
             val pendingTemporal = otherPending.any { it.phrase.category == "temporal" }
             val pendingHumor = otherPending.any { policy.get(it.phrase.id)?.facade == "humor" }
             val pendingGenre = otherPending.any { policy.get(it.phrase.id)?.genreHint?.let { genre -> genre != "ANY" } == true }
-            val now = clock()
             rawCandidates.filter { ph ->
                 val entry = policy.get(ph.id)
                 if (entry == null) sidecar?.allows(ph, request.mood, request.evidence, nextSongOrd, s.lastIntentOrdinal) != false
@@ -319,7 +331,7 @@ internal class LyraEditorialRotation(
                     val isHumor = entry.facade == "humor"
                     val genreSpecific = entry.genreHint != "ANY"
                     policy.genreAllowed(entry, request.verifiedGenre) &&
-                        (!temporal || s.lastTemporalMs < 0L || now - s.lastTemporalMs >= 3_600_000L) &&
+                        (!temporal || nextSongOrd - s.lastTemporalSong >= 4L) &&
                         (!temporal || !pendingTemporal) &&
                         (!isHumor || nextSongOrd - s.lastHumorSong >= 7L &&
                             !pendingHumor) &&
@@ -480,7 +492,10 @@ internal class LyraEditorialRotation(
         editorialPolicy?.get(reservation.phrase.id)?.let { entry ->
             if (entry.facade == "humor") s.lastHumorSong = s.songOrdinal
             if (entry.genreHint != "ANY") s.lastGenreSong = s.songOrdinal
-            if (reservation.phrase.category == "temporal") s.lastTemporalMs = clock()
+            if (reservation.phrase.category == "temporal") {
+                s.lastTemporalMs = clock()
+                s.lastTemporalSong = s.songOrdinal
+            }
             if (entry.order != "none") {
                 s.orderStreak = if (entry.order == s.lastOrder) (s.orderStreak + 1).coerceAtMost(2) else 1
                 s.lastOrder = entry.order
@@ -494,7 +509,7 @@ internal class LyraEditorialRotation(
             val history = s.heard.entries.joinToString(",") { it.key + ":" + it.value }
             if (editorialPolicy == null) write("v1;" + history)
             else write("v2;" + listOf(s.songOrdinal, s.lastHumorSong, s.lastGenreSong,
-                s.lastTemporalMs, s.lastOrder, s.orderStreak, s.lastFacade).joinToString(":") + ";" + history)
+                s.lastTemporalMs, s.lastOrder, s.orderStreak, s.lastFacade, s.lastTemporalSong).joinToString(":") + ";" + history)
         }
         return true
     }
@@ -509,6 +524,7 @@ internal class LyraEditorialRotation(
         privateState.lastHumorSong = 0L
         privateState.lastGenreSong = 0L
         privateState.lastTemporalMs = -1L
+        privateState.lastTemporalSong = 0L
         privateState.lastOrder = "none"
         privateState.orderStreak = 0
         privateState.lastFacade = "none"

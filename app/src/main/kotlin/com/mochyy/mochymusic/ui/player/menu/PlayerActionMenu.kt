@@ -73,8 +73,6 @@ import com.mochyy.mochymusic.constants.VideoQualityKey
 import com.mochyy.mochymusic.ui.menu.songedit.SongEditSheet
 import com.mochyy.mochymusic.ui.menu.songedit.VideoPickerSheet
 import com.mochyy.mochymusic.ui.player.PlayerCanvasPlayback
-import com.mochyy.mochymusic.ui.player.SmartCanvasEnabledKey
-import com.mochyy.mochymusic.ui.player.SmartCanvasPreview
 import com.mochyy.mochymusic.ui.player.SignatureBackdropMode
 import com.mochyy.mochymusic.ui.player.SignatureBackdropModeKey
 import com.mochyy.mochymusic.ui.player.hasFoundVideo
@@ -150,8 +148,6 @@ fun PlayerActionMenu(
     var showSkinCustomise by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showCanvasQuality by remember { mutableStateOf(false) }
-    var showSmartCanvas by remember(songId) { mutableStateOf(false) }
-    val smartCanvasEnabled by rememberPreference(SmartCanvasEnabledKey, defaultValue = true)
     var showSignatureBackdrop by remember { mutableStateOf(false) }
     val (signatureBackdropStored, setSignatureBackdrop) = rememberPreference(
         SignatureBackdropModeKey, SignatureBackdropMode.AUTO.name
@@ -361,25 +357,11 @@ fun PlayerActionMenu(
                     Spacer(modifier = Modifier.height(SectionGap))
 
                     if (songId != null) {
-                        val smartDurationSec by rememberPreference(
-                            com.mochyy.mochymusic.ui.player.SmartCanvasDurationSecondsKey,
-                            defaultValue = 8,
-                        )
-                        val smartTrailing = when {
-                            signatureMode == SignatureBackdropMode.COVER -> stringResource(R.string.smart_canvas_no_video)
-                            signatureMode == SignatureBackdropMode.VIDEO -> stringResource(R.string.smart_canvas_full_video)
-                            smartCanvasEnabled -> stringResource(
-                                R.string.smart_canvas_duration_option,
-                                com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.DurationOption.fromSeconds(smartDurationSec).seconds,
-                            )
-                            else -> stringResource(R.string.smart_canvas_original)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
                         MenuRow(
                             icon = R.drawable.image,
-                            title = stringResource(R.string.smart_canvas_title),
-                            trailing = { TrailingValue(smartTrailing) },
-                            onClick = { showSmartCanvas = true },
+                            title = stringResource(R.string.hiqore_player32_background),
+                            trailing = { TrailingValue(stringResource(signatureMode.labelRes())) },
+                            onClick = { showSignatureBackdrop = true },
                         )
                     }
                     if (onSongDetails != null) {
@@ -521,7 +503,7 @@ fun PlayerActionMenu(
                     )
                 }
 
-                if (signatureBackdrop && !fromLyrics) {
+                if (!fromLyrics && songId != null) {
                     Spacer(modifier = Modifier.height(SectionGap))
                     MenuRow(
                         icon = R.drawable.image,
@@ -538,29 +520,6 @@ fun PlayerActionMenu(
                             onClick = { onDismiss(); onSongDetails() },
                         )
                     }
-                }
-
-                if (songId != null) {
-                    val smartDurationSec by rememberPreference(
-                        com.mochyy.mochymusic.ui.player.SmartCanvasDurationSecondsKey,
-                        defaultValue = 8,
-                    )
-                    val smartTrailing = when {
-                        signatureMode == SignatureBackdropMode.COVER -> stringResource(R.string.smart_canvas_no_video)
-                        signatureMode == SignatureBackdropMode.VIDEO -> stringResource(R.string.smart_canvas_full_video)
-                        smartCanvasEnabled -> stringResource(
-                            R.string.smart_canvas_duration_option,
-                            com.mochyy.mochymusic.ui.player.SmartCanvasPolicy.DurationOption.fromSeconds(smartDurationSec).seconds,
-                        )
-                        else -> stringResource(R.string.smart_canvas_original)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    MenuRow(
-                        icon = R.drawable.image,
-                        title = stringResource(R.string.smart_canvas_title),
-                        trailing = { TrailingValue(smartTrailing) },
-                        onClick = { showSmartCanvas = true },
-                    )
                 }
 
                 if (onFullVideo != null) {
@@ -744,9 +703,6 @@ fun PlayerActionMenu(
     }
     if (showVideoQuality) {
         VideoQualitySheet(session = YouTubeVideoSessions.showing, onDismiss = { showVideoQuality = false })
-    }
-    if (showSmartCanvas && songId != null) {
-        SmartCanvasSheet(songId, onDismiss = { showSmartCanvas = false })
     }
     if (showCanvasQuality) {
         CanvasQualitySheet(onDismiss = { showCanvasQuality = false })
